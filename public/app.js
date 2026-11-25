@@ -206,36 +206,35 @@ const rateText = (avg, n) => (n ? `★ ${String(avg).replace('.', ',')} · ${n} 
 const who = (u, sub, size = 36) =>
   `<a class="who" href="${userLink(u)}">${ava(u, size)}<span class="t"><b>${esc(u?.name || u?.username)}${vmark(u)}</b><span>@${esc(u?.username)}${sub ? ' · ' + esc(sub) : ''}</span></span></a>`;
 
-// Фото персонажа: обложка модератора → лучший косплей участников → свободное фото с Wikimedia Commons → эмблема
-const charData = { site: {}, commons: {}, art: new Set(), loaded: false };
+// Фото персонажа. Показываем только фото косплея с понятным происхождением:
+//  1) обложка модератора — с автором, лицензией и источником (сервер отдаёт только такие);
+//  2) свободное фото с Wikimedia Commons (автор, лицензия, страница файла в credits.json);
+//  3) косплей участника из его публикации.
+// Официальные арты, кадры и скриншоты не используем. Если подходящего фото нет — нейтральная эмблема.
+// Ответ: { src, kind: 'cosplay', credit, href? } — credit всегда показывается рядом с фото.
+const charData = { site: {}, commons: {}, loaded: false, failed: false };
 async function loadChars(force) {
   if (charData.loaded && !force) return charData;
-  const [site, commons, art] = await Promise.all([
-    api('/characters').then((r) => r.characters).catch(() => ({})),
-    fetch('/chars/credits.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
-    fetch('/chars/art.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+  const [site, commons] = await Promise.all([
+    api('/characters').then((r) => r.characters).catch(() => null),
+    fetch('/chars/credits.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
-  Object.assign(charData, { site, commons, art: new Set(art), loaded: true });
+  Object.assign(charData, { site: site || {}, commons: commons || {}, loaded: true, failed: !site && !commons });
   return charData;
 }
-// Превью карточки: только изображение самого персонажа (арт, загруженный в админ-панели), иначе эмблема.
-// Любые косплеи — участников и свободные фото с Commons — по нажатию на карточку.
+const commonsCredit = (c) => `Фото: ${c.author}, ${c.license}`;
 function charArt(id) {
   const s = charData.site[id];
-  if (s?.cover && s.photo) return { src: s.photo, credit: '' };
-  if (charData.art.has(id)) return { src: `/chars/art/${id}.jpg`, credit: '' };
-  // картинки персонажа нет — лучше свободное фото косплея с Commons, чем пустая карточка
+  if (s?.cover && s.photo && s.credit) return { src: s.photo, kind: 'cosplay', credit: `Фото: ${s.credit.author}, ${s.credit.license}`, href: s.credit.page };
   const c = charData.commons[id];
-  return c ? { src: `/chars/${id}.jpg`, credit: `Фото: ${c.author}, ${c.license}` } : null;
+  if (c) return { src: `/chars/${id}.jpg`, kind: 'cosplay', credit: commonsCredit(c), href: c.page };
+  if (s?.photo && s.by) return { src: s.photo, kind: 'cosplay', credit: `Косплей @${s.by}` };
+  return null;
 }
 function charPhoto(id) {
   const ct = CG.get(id);
-  if (ct.custom && ct.id === id && ct.photo) return { src: ct.photo, credit: `Косплей: @${ct.by}` };
-  const s = charData.site[id];
-  if (s?.photo) return { src: s.photo, credit: s.cover ? 'Обложка Cosplaygram' : `Косплей: @${s.by}` };
-  const c = charData.commons[id];
-  if (c) return { src: `/chars/${id}.jpg`, credit: `Фото: ${c.author}, ${c.license}` };
-  return null;
+  if (ct.custom && ct.id === id && ct.photo) return { src: ct.photo, kind: 'cosplay', credit: `Косплей @${ct.by}` };
+  return charArt(id);
 }
 const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 
@@ -244,20 +243,22 @@ function charCard(t, on) {
   const st = charStats(t.id);
   const kind = [t.cat ? CG.CATS[t.cat] : '', st.cosplays ? `${st.cosplays} ${plural(st.cosplays, 'косплей', 'косплея', 'косплеев')}` : ''].filter(Boolean).join(', ');
   return `<button type="button" class="char ${on ? 'on' : ''} ${ph ? 'has-photo' : ''}" data-char="${t.id}" style="${CG.styleAttr(t)}" aria-pressed="${!!on}" aria-label="${esc(t.name)}${t.from ? ', ' + esc(t.from) : ''}">
-    <span class="art">${ph ? `<img src="${esc(ph.src)}" alt="" loading="lazy" decoding="async">${ph.credit ? `<span class="cr">${esc(ph.credit)}</span>` : ''}` : `<i class="mono" aria-hidden="true">${esc(t.name.trim().charAt(0))}</i><b>${esc(t.name.trim().charAt(0))}</b>`}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
+    <span class="art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(t.name)}" loading="lazy" decoding="async"><span class="cr">${esc(ph.credit)}</span>` : `<i class="mono" aria-hidden="true">${esc(t.name.trim().charAt(0))}</i><b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
     <span class="meta"><span class="nm">${esc(t.name)}</span>${t.from ? `<span class="fr">${esc(t.from)}</span>` : ''}${kind ? `<span class="fr k">${esc(kind)}</span>` : ''}</span>
     <span class="ok">${ic.check}</span></button>`;
 }
 const CHAR_TABS = [['', 'Популярные'], ['anime', 'Аниме'], ['manga', 'Манга'], ['book', 'Книги'], ['film', 'Фильмы и сериалы'], ['game', 'Игры'], ['classic', 'Классика']];
 const charTabList = () => (state.me ? [CHAR_TABS[0], ['mine', 'Свои'], ...CHAR_TABS.slice(1)] : CHAR_TABS);
+// Персонажи вкладки cat ('' — весь каталог), с поиском по всем названиям (см. shared/search.js).
+// Поиск идёт внутри выбранной вкладки; на «Популярных» — по всему каталогу.
+const inCat = (t, cat) => (cat === '' ? true : cat === 'classic' ? !t.cat : cat === 'mine' ? t.custom && t.mine : t.cat === cat);
 function charsFor(cat, query = '') {
-  const qq = query.trim().toLowerCase();
   // свои персонажи участников видны всем после проверки модератором; свои — всегда во вкладке «Свои»
-  const pub = CG.THEMES.filter((t) => t.id !== 'my-preview' && (!t.custom || t.status === 'public'));
-  if (cat === 'mine') return CG.THEMES.filter((t) => t.custom && t.mine && t.id !== 'my-preview');
-  let list = pub.filter((t) => (cat === '' ? true : cat === 'classic' ? !t.cat : t.cat === cat));
-  if (qq) list = CG.THEMES.filter((t) => t.id !== 'my-preview' && (!t.custom || t.status === 'public' || t.mine) && (t.name + ' ' + t.from).toLowerCase().includes(qq));
-  if (cat === '' && !qq) {
+  const visible = CG.THEMES.filter((t) => t.id !== 'my-preview' && (!t.custom || t.status === 'public' || t.mine));
+  let list = visible.filter((t) => inCat(t, cat) && (cat === 'mine' || !t.custom || t.status === 'public'));
+  const qq = query.trim();
+  if (qq) return CGSearch.search(list.map((t) => ({ item: t, terms: CGNames.searchTerms(t) })), qq);
+  if (cat === '') {
     // «Популярные»: сначала те, кого чаще косплеят и выбирают на Cosplaygram, затем общий рейтинг каталога
     const rank = (t) => charStats(t.id).cosplays * 3 + charStats(t.id).fans;
     const order = new Map(CG.THEMES.map((t, i) => [t.id, i]));
@@ -265,8 +266,11 @@ function charsFor(cat, query = '') {
   }
   return list;
 }
-const charTabs = () => `<input class="input" type="search" data-csearch placeholder="Найти персонажа или произведение" aria-label="Найти персонажа" style="margin-bottom:10px">
-  <div class="chips" role="tablist" aria-label="Категории персонажей">${charTabList().map(([k, v], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-ctab="${k}">${v}</button>`).join('')}</div>`;
+const charTabs = () => `<div class="csearch"><label class="sr-only" for="cs-${charTabs.n = (charTabs.n || 0) + 1}">Найти персонажа или произведение</label>
+    <input class="input" type="search" id="cs-${charTabs.n}" data-csearch placeholder="Персонаж или произведение, например Miku" autocomplete="off" enterkeyhint="search">
+    <button type="button" class="iconbtn csearch-x" data-cclear hidden aria-label="Очистить поиск">${ic.close}</button></div>
+  <div class="chips" role="group" aria-label="Категории персонажей">${charTabList().map(([k, v], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-ctab="${k}" aria-pressed="${!i}">${v}</button>`).join('')}</div>
+  <p class="csearch-status small muted" data-cstatus role="status" aria-live="polite"></p>`;
 
 // Сетка выбора: поиск, вкладки и живой предпросмотр темы. holder хранит выбор в data-sel.
 // limit — сколько персонажей показать сразу (на главной для гостей); остальные по кнопке.
@@ -282,9 +286,20 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
   moreBtn.hidden = true;
   moreBtn.onclick = () => { expanded = true; draw(); };
   grid.after(moreBtn);
+  const status = $('[data-cstatus]', holder);
+  const clearBtn = $('[data-cclear]', holder);
+  const catName = () => (charTabList().find(([k]) => k === cat) || [, ''])[1];
   const draw = () => {
-    const all = charsFor(cat, search?.value || '');
-    const clip = limit && !expanded && !(search?.value || '').trim() && all.length > limit;
+    const q = (search?.value || '').trim();
+    const all = charsFor(cat, q);
+    if (clearBtn) clearBtn.hidden = !q;
+    // где ищем и сколько нашли — чтобы было ясно, что поиск идёт внутри вкладки
+    if (status) {
+      const where = cat === '' ? 'по всему каталогу' : `в разделе «${catName()}»`;
+      status.innerHTML = q ? `${all.length ? `Найдено ${where}: ${all.length}` : `Ничего не найдено ${where}`}.${cat !== '' ? ' <button type="button" class="link-btn" data-call>Искать по всему каталогу</button>' : ''}` : '';
+      $('[data-call]', status)?.addEventListener('click', () => selectTab(''));
+    }
+    const clip = limit && !expanded && !q && all.length > limit;
     const list = clip ? all.slice(0, limit) : all;
     moreBtn.hidden = !clip;
     moreBtn.textContent = `Показать всех персонажей: ${all.length}`;
@@ -292,16 +307,24 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
       ? `<button type="button" class="char char-new" data-newchar><span class="art">${ic.plus}</span><span class="meta"><span class="nm">Свой персонаж</span><span class="fr">Тема из фото вашего косплея</span></span></button>` : '';
     const cards = list.map((t) => charCard(t, t.id === holder.dataset.sel)).join('');
     // во вкладке «Свои» — кнопка создания первой, в поиске — последней
-    grid.innerHTML = (cat === 'mine' ? mk + cards : cards + mk) || '<p class="muted">Такого персонажа пока нет в каталоге. Выберите похожий стиль, «Классику» или создайте своего во вкладке «Свои».</p>';
+    grid.innerHTML = (cat === 'mine' ? mk + cards : cards + mk) || (q
+      ? `<div class="empty char-empty"><p>По запросу «${esc(q)}» персонажей нет. Проверьте написание, попробуйте имя по-английски или название произведения.</p>
+          <div class="row"><button type="button" class="btn sm" data-cclear2>Очистить поиск</button>${cat !== '' ? '<button type="button" class="btn sm" data-call2>Искать по всему каталогу</button>' : ''}</div></div>`
+      : '<p class="muted">В этом разделе пока нет персонажей.</p>');
+    $('[data-cclear2]', grid)?.addEventListener('click', clearSearch);
+    $('[data-call2]', grid)?.addEventListener('click', () => selectTab(''));
   };
-  if (search) search.oninput = draw;
-  $$('[data-ctab]', holder).forEach((b) => (b.onclick = () => {
-    cat = b.dataset.ctab;
+  // смена вкладки сохраняет запрос: ищем то же самое в другом разделе
+  const selectTab = (k) => {
+    cat = k;
     expanded = false;
-    if (search) search.value = '';
-    $$('[data-ctab]', holder).forEach((x) => x.classList.toggle('on', x === b));
+    $$('[data-ctab]', holder).forEach((x) => { const on = x.dataset.ctab === k; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     draw();
-  }));
+  };
+  const clearSearch = () => { if (search) { search.value = ''; search.focus(); } draw(); };
+  if (search) search.oninput = draw;
+  clearBtn?.addEventListener('click', clearSearch);
+  $$('[data-ctab]', holder).forEach((b) => (b.onclick = () => selectTab(b.dataset.ctab)));
   loadChars().then(draw);
   // Детали персонажа: сам персонаж сверху, ниже — косплеи участников; стиль включается кнопкой
   const detail = document.createElement('div');
@@ -325,20 +348,22 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     detail.hidden = false;
     CG.apply(id);
     detail.innerHTML = `<button type="button" class="btn sm ghost" data-back>${ic.left || '←'} Все персонажи</button>
-      <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${ph ? `<img src="${esc(ph.src)}" alt="">` : `<b>${esc(t.name.trim().charAt(0))}</b>`}</span>
+      <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(t.name)}">` : `<b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}</span>
         <span class="cd-t"><span class="small">${t.cat ? esc(CG.CATS[t.cat]) : 'Стиль Cosplaygram'}</span><b>${esc(t.name)}</b><span>${esc(t.from)}</span></span></div>
+      ${ph ? `<p class="cd-credit small muted">Фото косплея. ${ph.href ? `<a class="link" href="${esc(ph.href)}" target="_blank" rel="noopener noreferrer">${esc(ph.credit.replace(/^Фото: /, ''))}</a>` : esc(ph.credit)}. <button type="button" class="link-btn" data-photo-report="${esc(id)}">Ошибка в подписи или просьба убрать фото</button></p>` : ''}
       <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `Выбрать стиль «${esc(t.name)}»`}</button>
       <h3 class="cd-h">Косплеи</h3><div class="cd-grid" id="cdG"><div class="skel" style="height:140px"></div></div>`;
     $('[data-back]', detail).onclick = showGrid;
     $('[data-choose]', detail).onclick = () => choose(id);
+    $('[data-photo-report]', detail)?.addEventListener('click', () => openPhotoReport(id));
     detail.scrollIntoView({ block: 'nearest' });
     let posts = [];
     if (t.cat) { try { posts = (await api(feedQuery('char:' + id))).posts || []; } catch {} }
     if (detail.hidden) return;
     const tiles = posts.map((p) => `<button type="button" class="cd-tile" ${inOverlay ? '' : `data-open="${p.id}"`} aria-label="${esc(p.character)} — @${esc(p.author?.username)}"><img src="${esc(p.slides?.[0]?.image || '')}" alt="" loading="lazy"><span>@${esc(p.author?.username || '')}</span></button>`);
     const c = charData.commons[id];
-    if (c) tiles.push(`<span class="cd-tile"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></span>`);
-    if (t.custom && t.photo) tiles.unshift(`<span class="cd-tile"><img src="${esc(t.photo)}" alt="" loading="lazy"><span>@${esc(t.by)}</span></span>`);
+    if (c) tiles.push(`<a class="cd-tile" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer" aria-label="Фото косплея с Wikimedia Commons: ${esc(c.author)}, ${esc(c.license)}"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></a>`);
+    if (t.custom && t.photo) tiles.unshift(`<span class="cd-tile"><img src="${esc(t.photo)}" alt="Косплей @${esc(t.by)}" loading="lazy"><span>@${esc(t.by)}</span></span>`);
     $('#cdG', detail).innerHTML = tiles.join('') || `<p class="muted" style="grid-column:1/-1">Пока никто не показал косплей ${esc(t.name)}. Станьте первым!</p>`;
     if (!inOverlay) bindCards(detail);
   }
@@ -2448,13 +2473,13 @@ async function pageAdmin() {
       <input class="input" id="auQ" type="search" placeholder="Ник или имя" aria-label="Найти участника" style="margin-bottom:8px">
       <div class="list" id="auL"><div class="skel" style="height:120px"></div></div></section>
     <h2 style="margin-bottom:4px">Открытые жалобы · ${reports.length}</h2>
-    <div class="list section">${reports.map((r) => `<div class="item">${ava(r.reporter, 36)}<span style="min-width:0"><b>${esc(r.reason)}</b>
-      <span class="meta" style="display:block">${kinds[r.type] || r.type} · от @${esc(r.reporter?.username)}, ${ago(r.createdAt)}</span>
+    <div class="list section">${reports.map((r) => `<div class="item">${r.reporter ? ava(r.reporter, 36) : `<span class="ava" style="width:36px;height:36px" aria-hidden="true">${ic.image}</span>`}<span style="min-width:0"><b>${esc(r.reason)}</b>
+      <span class="meta" style="display:block">${r.type === 'photo' ? `Фото персонажа «${esc(CG.get(r.targetId).name)}»` : kinds[r.type] || r.type} · ${r.reporter ? `от @${esc(r.reporter.username)}` : 'от гостя'}${r.contact ? `, контакт: ${esc(r.contact)}` : ''}, ${ago(r.createdAt)}</span>
       ${r.type === 'post' ? `<button class="btn sm" style="margin-top:6px" data-open="${esc(r.targetId)}">Открыть</button>` : r.type === 'thread' ? `<a class="btn sm" style="margin-top:6px" href="#/forum/${esc(r.targetId)}">Открыть</a>` : ''}</span>
       <button class="btn sm" data-res="${r.id}">Закрыть</button></div>`).join('') || '<div class="empty"><p>Жалоб нет.</p></div>'}</div>
     <section class="section"><h2 style="margin-bottom:6px">Персонажи от участников</h2><p class="muted small" style="margin-bottom:12px">Свои персонажи, которых участники предложили в общий каталог. После одобрения появятся у всех в выборе стиля.</p>
       <div class="list" id="adThemes"><div class="skel" style="height:80px"></div></div></section>
-    <section class="section"><h2>Арт персонажей</h2><p class="muted small" style="margin:6px 0 12px">Картинка на карточке персонажа вместо эмблемы. Загружайте только изображения, на которые у вас есть права: официальные арты и кадры из аниме, фильмов и игр защищены авторским правом. Косплеи участников показываются по нажатию на карточку.</p>
+    <section class="section"><h2>Обложки персонажей</h2><p class="muted small" style="margin:6px 0 12px">Фото на карточке персонажа. Подходит только фото косплея, на которое есть права: своё, с письменного разрешения автора или под свободной лицензией. Официальные арты, кадры и скриншоты не принимаются. Без автора, лицензии и ссылки на источник обложка не показывается.</p>
       <div class="char-grid" id="adChars"></div><input type="file" id="adFile" accept="image/*" hidden></section>
   </div>`;
   bindCards(view());
@@ -2529,27 +2554,79 @@ async function pageAdmin() {
     $$('[data-rmc]').forEach((b) => (b.onclick = async () => { await api(`/admin/characters/${b.dataset.rmc}/photo`, { method: 'DELETE' }); await loadChars(true); drawAd(); toast('Обложка убрана'); }));
   };
   drawAd();
+  // Перед загрузкой обложки модератор подтверждает происхождение фото
   $('#adFile').onchange = async (e) => {
-    try {
-      const image = await readImage(e.target.files[0], 900);
-      await api(`/admin/characters/${target}/photo`, { body: { image } });
-      await loadChars(true);
-      drawAd();
-      toast('Обложка загружена');
-    } catch (err) { toast(err.message); }
+    const file = e.target.files[0];
     e.target.value = '';
+    if (!file) return;
+    const t = CG.get(target);
+    const o = openOverlay(sheet(`Обложка: ${t.name}`, `<form id="cvMeta" class="stack">
+      <label class="check"><input type="checkbox" name="cosplay" required> Это фото косплея, а не официальный арт, кадр или скриншот</label>
+      <div class="field"><label for="cvA">Автор фото</label><input class="input" id="cvA" name="author" required maxlength="120"></div>
+      <div class="field"><label for="cvL">Лицензия или разрешение</label><input class="input" id="cvL" name="license" required maxlength="60" placeholder="CC BY-SA 4.0 или «С разрешения автора»"></div>
+      <div class="field"><label for="cvS">Ссылка на источник или разрешение</label><input class="input" id="cvS" name="sourceUrl" type="url" required placeholder="https://"></div>
+      <button class="btn primary block" type="submit">Загрузить обложку</button></form>`));
+    $('#cvMeta', o).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target);
+      try {
+        const image = await readImage(file, 900);
+        await api(`/admin/characters/${target}/photo`, { body: { image, kind: f.get('cosplay') ? 'cosplay' : '', author: f.get('author'), license: f.get('license'), sourceUrl: f.get('sourceUrl') } });
+        closeOverlay();
+        await loadChars(true);
+        drawAd();
+        toast('Обложка загружена');
+      } catch (err) { toast(err.message); }
+    };
   };
 }
 
 /* ================= авторы фото ================= */
 async function pageCredits() {
   await loadChars(true);
-  const rows = Object.entries(charData.commons).filter(([id]) => CG.get(id).id === id);
+  const rows = Object.entries(charData.commons).filter(([id]) => CG.get(id).id === id)
+    .sort(([a], [b]) => CG.get(a).name.localeCompare(CG.get(b).name, 'ru'));
+  const covers = Object.entries(charData.site).filter(([, s]) => s.cover && s.credit);
+  const row = (id, src, c) => `<li class="item credit-row"><img class="thumb" src="${esc(src)}" alt="Фото косплея: ${esc(CG.get(id).name)}" loading="lazy">
+      <span style="min-width:0;flex:1"><h3>${esc(CG.get(id).name)}</h3><span class="meta">Фото косплея. Автор: ${esc(c.author)}. Лицензия: ${esc(c.license)}</span>
+        <span class="credit-acts"><a class="link" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer">Страница фото</a><button type="button" class="link-btn" data-photo-report="${esc(id)}">Сообщить об ошибке</button></span></span></li>`;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Авторы фото</h1>
-    <p class="muted">Фото косплея на карточках персонажей взяты с Wikimedia Commons под свободными лицензиями. Спасибо фотографам и косплеерам! Официальные изображения персонажей мы не используем.</p></div></div>
-    <div class="list">${rows.map(([id, c]) => `<a class="item" href="${esc(c.page)}" target="_blank" rel="noopener"><img class="thumb" src="/chars/${id}.jpg" alt="">
-      <span style="min-width:0"><h3>${esc(CG.get(id).name)}</h3><span class="meta">${esc(c.author)} · ${esc(c.license)}</span></span><span class="muted" style="width:18px;display:inline-flex">${ic.right}</span></a>`).join('') || '<div class="empty"><p>Фото пока не загружены.</p></div>'}</div>
-    <p class="hint" style="margin-top:16px">Если вы автор фото и хотите его убрать, напишите модератору в чате «Срочная помощь».</p></div>`;
+    <p class="muted">На карточках персонажей — только фотографии косплея: свободные фото с Wikimedia Commons, фото с разрешения авторов и косплеи участников. Официальные арты, кадры из аниме, фильмов и игр мы не показываем. Если фото подходящего нет, на карточке эмблема персонажа.</p></div></div>
+    <ul class="list" role="list">${[...covers.map(([id, s]) => row(id, s.photo, s.credit)), ...rows.map(([id, c]) => row(id, `/chars/${id}.jpg`, c))].join('') || '<li class="empty"><p>Фото пока не загружены.</p></li>'}</ul>
+    <p class="hint" style="margin-top:16px">Вы автор фото, подпись неверная или хотите убрать снимок? Нажмите «Сообщить об ошибке» рядом с фото — обращение получат модераторы, аккаунт не нужен.</p></div>`;
+  $$('[data-photo-report]').forEach((b) => (b.onclick = () => openPhotoReport(b.dataset.photoReport)));
+}
+
+// Обращение о фото персонажа: неверная подпись автора или просьба убрать фото.
+// Ничего не отправляется до нажатия «Отправить»; аккаунт не нужен.
+function openPhotoReport(charId) {
+  const t = CG.get(charId);
+  const o = openOverlay(sheet('Обращение о фото', `<form id="prF" class="stack" novalidate>
+    <p class="muted small">Фото: ${esc(t.name)}. Модераторы проверят обращение и исправят подпись или уберут фото.</p>
+    <fieldset class="field"><legend class="label">Что не так</legend>
+      <label class="check"><input type="radio" name="kind" value="credit" checked> Неверный автор или лицензия</label>
+      <label class="check"><input type="radio" name="kind" value="remove"> Я автор и прошу убрать фото</label>
+      <label class="check"><input type="radio" name="kind" value="other"> Другое</label></fieldset>
+    <div class="field"><label for="prM">Подробности</label><textarea class="input" id="prM" name="message" rows="4" maxlength="1000" required aria-describedby="prMe"></textarea>
+      <p class="field-err" id="prMe" hidden>Опишите проблему хотя бы парой предложений.</p></div>
+    <div class="field"><label for="prC">Как с вами связаться <span class="muted">(необязательно)</span></label><input class="input" id="prC" name="contact" maxlength="160" autocomplete="email" placeholder="Почта или ник в Telegram">
+      <p class="hint">Контакт увидят только модераторы.</p></div>
+    <button class="btn primary block" type="submit">Отправить обращение</button></form>`));
+  $('#prF', o).onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const message = String(f.get('message') || '').trim();
+    const err = $('#prMe', o);
+    err.hidden = message.length >= 10;
+    $('#prM', o).setAttribute('aria-invalid', String(message.length < 10));
+    if (message.length < 10) return $('#prM', o).focus();
+    const btn = e.target.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      await api('/photo-reports', { body: { charId, kind: f.get('kind'), message, contact: f.get('contact') } });
+      $('.sh-body', o).innerHTML = '<div class="empty" role="status"><h2>Обращение получено</h2><p>Модераторы проверят его в ближайшее время. Если вы оставили контакт, мы напишем, когда исправим.</p></div>';
+    } catch (err2) { toast(err2.message); btn.disabled = false; }
+  };
 }
 
 /* ================= подписки ================= */

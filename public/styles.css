@@ -875,3 +875,22 @@ button.cd-tile { cursor: pointer; }
 .cover.own::after { background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.35)); }
 .cover.own .cv-img { object-position: 50% 50%; }
 @media (min-width: 720px) { .cover { height: 200px; } }
+
+/* ----- фото персонажей: подпись, обращения ----- */
+.link-btn { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.link-btn:hover { color: var(--accent); }
+.cd-credit { margin: -4px 0 4px; line-height: 1.5; }
+.credit-row { align-items: flex-start; }
+.credit-acts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: var(--t-sm); }
+.field-err { color: var(--danger, #e5484d); font-size: var(--t-xs); margin-top: 4px; }
+.input[aria-invalid="true"] { border-color: var(--danger, #e5484d); }
+
+/* ----- поиск персонажей ----- */
+.csearch { position: relative; margin-bottom: 10px; }
+.csearch .input { padding-right: 48px; }
+.csearch-x { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+.csearch-status { min-height: 1.2em; margin: 6px 0 10px; }
+.csearch-status:empty { display: none; }
+.char-empty { grid-column: 1 / -1; text-align: left; align-items: flex-start; }
+.char-empty .row { gap: 8px; flex-wrap: wrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

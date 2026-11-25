@@ -1,5 +1,6 @@
 // Cosplaygram — сервер: Express + PostgreSQL
 const express = require('express');
+const { safeHttpUrl, stripTracking } = require('./public/shared/urls.js');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -1089,11 +1090,12 @@ async function main() {
        WHERE p.char_id <> '' ORDER BY p.char_id, lk DESC, p.created_at DESC`);
     const counts = await q("SELECT char_id, count(*)::int AS n FROM posts WHERE char_id <> '' GROUP BY char_id");
     const fans = await q("SELECT theme, count(*)::int AS n FROM users WHERE theme <> '' GROUP BY theme");
-    const covers = await q('SELECT char_id, image_id FROM char_covers');
+    // только обложки с подтверждённым происхождением: фото косплея, автор, лицензия, источник
+    const covers = await q("SELECT char_id, image_id, author, license, source_url FROM char_covers WHERE kind = 'cosplay' AND author <> '' AND license <> '' AND source_url <> ''");
     const out = {};
     const slot = (id) => (out[id] ||= { photo: null, by: null, postId: null, cosplays: 0, fans: 0, cover: false });
     for (const r of best) Object.assign(slot(r.char_id), { photo: imgUrl(r.image_id), by: r.username, postId: r.post_id });
-    for (const r of covers) Object.assign(slot(r.char_id), { photo: imgUrl(r.image_id), by: null, postId: null, cover: true });
+    for (const r of covers) Object.assign(slot(r.char_id), { photo: imgUrl(r.image_id), by: null, postId: null, cover: true, credit: { author: r.author, license: r.license, page: r.source_url } });
     for (const r of counts) slot(r.char_id).cosplays = r.n;
     for (const r of fans) slot(r.theme).fans = r.n;
     res.setHeader('Cache-Control', 'no-cache');
@@ -1102,9 +1104,16 @@ async function main() {
   app.post('/api/admin/characters/:id/photo', auth, admin, wrap(async (req, res) => {
     const cid = themeId(req.params.id);
     if (!cid) throw new HttpError(400, 'Неизвестный персонаж');
+    // обложка — только фото косплея с понятным происхождением; официальные арты и кадры не принимаем
+    const author = clean(req.body.author, 120);
+    const license = clean(req.body.license, 60);
+    const sourceUrl = safeHttpUrl(req.body.sourceUrl);
+    if (req.body.kind !== 'cosplay') throw new HttpError(400, 'Обложкой может быть только фото косплея. Официальные арты и кадры из аниме, фильмов и игр не подходят');
+    if (!author || !license || !sourceUrl) throw new HttpError(400, 'Укажите автора фото, лицензию или разрешение и ссылку на источник');
     const imageId = await saveImage(req.body.image, req.user.id);
-    await q(`INSERT INTO char_covers (char_id, image_id, updated_at) VALUES ($1,$2,$3)
-      ON CONFLICT (char_id) DO UPDATE SET image_id = EXCLUDED.image_id, updated_at = EXCLUDED.updated_at`, [cid, imageId, now()]);
+    await q(`INSERT INTO char_covers (char_id, image_id, updated_at, kind, author, license, source_url) VALUES ($1,$2,$3,'cosplay',$4,$5,$6)
+      ON CONFLICT (char_id) DO UPDATE SET image_id = EXCLUDED.image_id, updated_at = EXCLUDED.updated_at, kind = 'cosplay',
+        author = EXCLUDED.author, license = EXCLUDED.license, source_url = EXCLUDED.source_url`, [cid, imageId, now(), author, license, sourceUrl]);
     res.json({ ok: true, photo: imgUrl(imageId) });
   }));
   app.delete('/api/admin/characters/:id/photo', auth, admin, wrap(async (req, res) => {
@@ -1403,9 +1412,31 @@ async function main() {
     ]);
     res.json({ ok: true });
   }));
+  // Обращение о фото персонажа: неверная подпись автора или просьба убрать фото.
+  // Можно без аккаунта (автор фото не обязан регистрироваться); не чаще 5 раз в час с одного адреса
+  const photoReportHits = new Map();
+  app.post('/api/photo-reports', wrap(async (req, res) => {
+    const ip = req.ip || 'x';
+    const hour = Date.now() - 3600e3;
+    const hits = (photoReportHits.get(ip) || []).filter((t) => t > hour);
+    if (hits.length >= 5) throw new HttpError(429, 'Слишком много обращений. Попробуйте через час');
+    const charId = themeId(req.body.charId);
+    if (!charId) throw new HttpError(400, 'Не указано, о каком фото речь');
+    const kind = ['credit', 'remove', 'other'].includes(req.body.kind) ? req.body.kind : null;
+    if (!kind) throw new HttpError(400, 'Выберите, что не так с фото');
+    const message = clean(req.body.message, 1000);
+    if (message.length < 10) throw new HttpError(400, 'Опишите проблему хотя бы парой предложений');
+    hits.push(Date.now());
+    photoReportHits.set(ip, hits);
+    const id = newId();
+    await q('INSERT INTO reports (id, reporter_id, target_type, target_id, reason, created_at, contact) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+      id, req.user?.id || null, 'photo', charId, `[${kind}] ${message}`, now(), clean(req.body.contact, 160),
+    ]);
+    res.json({ ok: true, id });
+  }));
   app.get('/api/admin/reports', auth, admin, wrap(async (_req, res) => {
     const rows = await q(
-      `SELECT r.*, ${authorCols()} FROM reports r JOIN users u ON u.id = r.reporter_id
+      `SELECT r.*, ${authorCols()} FROM reports r LEFT JOIN users u ON u.id = r.reporter_id
        WHERE r.resolved = FALSE ORDER BY r.created_at DESC LIMIT 100`
     );
     const stats = await one(
@@ -1414,7 +1445,7 @@ async function main() {
     );
     res.json({
       stats,
-      reports: rows.map((r) => ({ id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, createdAt: r.created_at, reporter: userView(r, 'a_') })),
+      reports: rows.map((r) => ({ id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, contact: r.contact, createdAt: r.created_at, reporter: r.reporter_id ? userView(r, 'a_') : null })),
     });
   }));
   app.post('/api/admin/reports/:id/resolve', auth, admin, wrap(async (req, res) => {
