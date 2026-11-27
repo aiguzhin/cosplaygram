@@ -31,11 +31,19 @@
     const dark = mode === 'dark';
     const ink = dark ? mix('#FFFFFF', accent, 0.06) : mix('#14141F', accent, 0.08);
     const surface = dark ? mix(bg, '#FFFFFF', 0.05) : '#FFFFFF';
-    const muted = mix(bg, ink, dark ? 0.62 : 0.6);
+    // второстепенный текст: не меньше 4.6:1 и на фоне, и на поверхности (WCAG AA с запасом)
+    let k = dark ? 0.62 : 0.6;
+    let muted = mix(bg, ink, k);
+    while (k < 0.95 && Math.min(contrast(muted, bg), contrast(muted, surface)) < 4.6) { k += 0.02; muted = mix(bg, ink, k); }
     // на светлых темах акцент должен читаться как текст: затемняем, пока контраст не станет ≥ 3.6
     let acc = accent;
     if (!dark) for (let i = 0; i < 12 && contrast(acc, bg) < 3.6; i++) acc = mix(acc, '#000000', 0.08);
-    const onAccent = contrast(acc, '#FFFFFF') >= 3.2 ? '#FFFFFF' : mix('#000000', acc, 0.18);
+    // текст на кнопке цвета акцента: белый или почти чёрный — что контрастнее; если обоих мало,
+    // чуть сдвигаем сам акцент, пока не будет 4.5:1 (обычный текст кнопок по WCAG AA)
+    const dark2 = (a) => mix('#000000', a, 0.18);
+    const best = (a) => (contrast(a, '#FFFFFF') >= contrast(a, dark2(a)) ? '#FFFFFF' : dark2(a));
+    for (let i = 0; i < 14 && contrast(acc, best(acc)) < 4.5; i++) acc = mix(acc, best(acc) === '#FFFFFF' ? '#000000' : '#FFFFFF', 0.06);
+    const onAccent = best(acc);
     return { id, name, from, cat, mode, bg, surface, ink, muted, accent: acc, onAccent, accent2, font, pattern };
   }
 

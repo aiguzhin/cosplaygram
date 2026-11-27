@@ -244,6 +244,12 @@ CREATE TABLE IF NOT EXISTS char_covers (
   image_id TEXT NOT NULL,
   updated_at DOUBLE PRECISION NOT NULL
 );
+-- Происхождение обложки персонажа. Обложка показывается, только если это фото косплея
+-- с указанными автором, лицензией и источником (старые обложки без этих данных скрыты до проверки)
+ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS author TEXT NOT NULL DEFAULT '';
+ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS license TEXT NOT NULL DEFAULT '';
+ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS notif_user ON notifications(user_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY,
@@ -254,6 +260,9 @@ CREATE TABLE IF NOT EXISTS reports (
   resolved BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DOUBLE PRECISION NOT NULL
 );
+-- Обращения о фото (неверная подпись, просьба убрать) может оставить и гость — например, автор фото без аккаунта
+ALTER TABLE reports ALTER COLUMN reporter_id DROP NOT NULL;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS contact TEXT NOT NULL DEFAULT '';
 -- Вход через Google, Telegram и т. п.: какой внешний аккаунт к какому участнику привязан
 CREATE TABLE IF NOT EXISTS identities (
   provider TEXT NOT NULL,

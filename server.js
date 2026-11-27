@@ -1,5 +1,6 @@
 // Cosplaygram — сервер: Express + PostgreSQL
 const express = require('express');
+const { safeHttpUrl, stripTracking } = require('./public/shared/urls.js');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -87,6 +88,15 @@ function redirectOnly() {
   app.use((req, res) => res.redirect(301, to + req.originalUrl));
   const port = process.env.PORT || 3000;
   app.listen(port, () => console.log(`Пересылка на ${to} запущена на порту ${port}`));
+}
+
+// Регистрация: человек подтверждает, что ему есть 14 лет (дату рождения не спрашиваем),
+// и принимает правила и политику конфиденциальности. Без этого профиль не создаётся.
+const MIN_AGE = 14;
+function requireConsent(body) {
+  const yes = (v) => v === true || v === 'on' || v === '1' || v === 1;
+  if (!yes(body.ageOk)) throw new HttpError(400, `Cosplaygram для тех, кому есть ${MIN_AGE} лет. Подтвердите возраст, чтобы создать профиль`);
+  if (!yes(body.termsOk)) throw new HttpError(400, 'Чтобы создать профиль, примите правила и политику конфиденциальности');
 }
 
 async function main() {
@@ -357,6 +367,7 @@ async function main() {
     const username = clean(req.body.username, 30).toLowerCase();
     const password = String(req.body.password || '');
     const email = normEmail(req.body.email);
+    requireConsent(req.body);
     if (!okEmail(email)) throw new HttpError(400, 'Укажите почту, например name@mail.ru');
     if (!/^[a-z0-9_.]{3,30}$/.test(username)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _');
     if (password.length < 8) throw new HttpError(400, 'Пароль должен быть не короче 8 символов');
@@ -440,6 +451,43 @@ async function main() {
     if (u.password && !checkPassword(String(req.body.current || ''), u.password)) throw new HttpError(400, 'Текущий пароль указан неверно');
     if (String(req.body.next || '').length < 8) throw new HttpError(400, 'Новый пароль должен быть не короче 8 символов');
     await q('UPDATE users SET password = $2 WHERE id = $1', [req.user.id, hashPassword(String(req.body.next))]);
+    res.json({ ok: true });
+  }));
+
+  // Копия своих данных одним файлом JSON: профиль, публикации, комментарии, сообщения, заказы, услуги
+  app.get('/api/me/export', auth, wrap(async (req, res) => {
+    const id = req.user.id;
+    const pick = (sql) => q(sql, [id]);
+    const data = {
+      exported_at: new Date().toISOString(),
+      profile: await one('SELECT id, username, name, email, city, country, specialty, bio, socials, kind, plan, theme, created_at FROM users WHERE id = $1', [id]),
+      sign_in: await pick('SELECT provider, created_at FROM identities WHERE user_id = $1'),
+      posts: await pick('SELECT id, character, fandom, caption, materials, hours, kind, created_at FROM posts WHERE author_id = $1 ORDER BY created_at'),
+      comments: await pick('SELECT id, post_id, text, created_at FROM comments WHERE author_id = $1 ORDER BY created_at'),
+      chat_messages: await pick('SELECT id, room, text, created_at FROM messages WHERE author_id = $1 ORDER BY created_at'),
+      private_messages: await pick('SELECT id, from_id, to_id, text, created_at FROM dms WHERE from_id = $1 OR to_id = $1 ORDER BY created_at'),
+      forum_threads: await pick('SELECT id, title, body, created_at FROM threads WHERE author_id = $1 ORDER BY created_at'),
+      forum_replies: await pick('SELECT id, thread_id, text, created_at FROM replies WHERE author_id = $1 ORDER BY created_at'),
+      services: await pick('SELECT id, title, price, currency, days, note, created_at FROM services WHERE user_id = $1'),
+      orders: await pick('SELECT * FROM orders WHERE client_id = $1 OR master_id = $1 ORDER BY created_at'),
+      following: await pick('SELECT u.username FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = $1'),
+    };
+    res.setHeader('Content-Disposition', `attachment; filename="cosplaygram-${data.profile.username}.json"`);
+    res.type('application/json').send(JSON.stringify(data, null, 2));
+  }));
+
+  // Удаление профиля: необратимо. Подтверждение — пароль, а у профилей без пароля (Google/Telegram) — ник.
+  // Связанные записи удаляются каскадом (см. db.js), загруженные фото — по владельцу.
+  app.delete('/api/me', auth, wrap(async (req, res) => {
+    const u = await one('SELECT id, username, password, role FROM users WHERE id = $1', [req.user.id]);
+    if (u.password) {
+      if (!checkPassword(String(req.body.password || ''), u.password)) throw new HttpError(400, 'Пароль указан неверно');
+    } else if (String(req.body.confirm || '').trim().toLowerCase().replace(/^@/, '') !== u.username) {
+      throw new HttpError(400, 'Введите свой ник, чтобы подтвердить удаление');
+    }
+    await q('DELETE FROM images WHERE owner_id = $1', [u.id]);
+    await q('DELETE FROM users WHERE id = $1', [u.id]);
+    res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
     res.json({ ok: true });
   }));
 
@@ -563,6 +611,7 @@ async function main() {
   app.post('/api/auth/complete', wrap(async (req, res) => {
     const t = readTicket(req.body.ticket);
     if (!PROVIDERS[t.provider]) throw new HttpError(400, 'Начните вход заново');
+    requireConsent(req.body);
     if (tooMany('reg:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.');
     const username = clean(req.body.username, 30).toLowerCase().replace(/^@/, '');
     if (!/^[a-z0-9_.]{3,30}$/.test(username)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _');
@@ -1012,9 +1061,11 @@ async function main() {
     const rows = await q(
       `SELECT e.*, (SELECT count(*)::int FROM event_going g WHERE g.event_id = e.id) AS going_count,
          (SELECT count(*)::int FROM event_results x WHERE x.event_id = e.id) AS results_count,
-         EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going
-       FROM events e ORDER BY e.date`, [req.user?.id || '']);
-    res.json({ events: rows.map((e) => ({ ...e, authorId: e.author_id, goingCount: e.going_count, resultsCount: e.results_count })) });
+         EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going,
+         u.username AS author_username
+       FROM events e LEFT JOIN users u ON u.id = e.author_id ORDER BY e.date`, [req.user?.id || '']);
+    // ссылка отдаётся без меток отслеживания (utm_*, fbclid…); адрес и переход не меняются
+    res.json({ events: rows.map(({ author_username, ...e }) => ({ ...e, link: stripTracking(e.link), authorId: e.author_id, author: author_username || null, goingCount: e.going_count, resultsCount: e.results_count })) });
   }));
   app.post('/api/events/:id/going', auth, wrap(async (req, res) => {
     if (!(await one('SELECT 1 FROM events WHERE id = $1', [req.params.id]))) throw new HttpError(404, 'Мероприятие не найдено');
@@ -1028,7 +1079,8 @@ async function main() {
     const date = clean(req.body.date, 10);
     if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw new HttpError(400, 'Укажите название и дату мероприятия');
     const type = EVENT_TYPES.includes(req.body.type) ? req.body.type : 'festival';
-    const link = /^https?:\/\//.test(req.body.link || '') ? clean(req.body.link, 300) : '';
+    const link = req.body.link ? stripTracking(clean(req.body.link, 600)) : '';
+    if (req.body.link && !link) throw new HttpError(400, 'Ссылка на сайт мероприятия должна начинаться с https://');
     await q(
       'INSERT INTO events (id, title, date, city, place, type, link, note, author_id, created_at, country, major) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [newId(), title, date, clean(req.body.city, 40), clean(req.body.place, 120), type, link, clean(req.body.note, 300), req.user.id, now(),
@@ -1089,11 +1141,12 @@ async function main() {
        WHERE p.char_id <> '' ORDER BY p.char_id, lk DESC, p.created_at DESC`);
     const counts = await q("SELECT char_id, count(*)::int AS n FROM posts WHERE char_id <> '' GROUP BY char_id");
     const fans = await q("SELECT theme, count(*)::int AS n FROM users WHERE theme <> '' GROUP BY theme");
-    const covers = await q('SELECT char_id, image_id FROM char_covers');
+    // только обложки с подтверждённым происхождением: фото косплея, автор, лицензия, источник
+    const covers = await q("SELECT char_id, image_id, author, license, source_url FROM char_covers WHERE kind = 'cosplay' AND author <> '' AND license <> '' AND source_url <> ''");
     const out = {};
     const slot = (id) => (out[id] ||= { photo: null, by: null, postId: null, cosplays: 0, fans: 0, cover: false });
     for (const r of best) Object.assign(slot(r.char_id), { photo: imgUrl(r.image_id), by: r.username, postId: r.post_id });
-    for (const r of covers) Object.assign(slot(r.char_id), { photo: imgUrl(r.image_id), by: null, postId: null, cover: true });
+    for (const r of covers) Object.assign(slot(r.char_id), { photo: imgUrl(r.image_id), by: null, postId: null, cover: true, credit: { author: r.author, license: r.license, page: r.source_url } });
     for (const r of counts) slot(r.char_id).cosplays = r.n;
     for (const r of fans) slot(r.theme).fans = r.n;
     res.setHeader('Cache-Control', 'no-cache');
@@ -1102,9 +1155,16 @@ async function main() {
   app.post('/api/admin/characters/:id/photo', auth, admin, wrap(async (req, res) => {
     const cid = themeId(req.params.id);
     if (!cid) throw new HttpError(400, 'Неизвестный персонаж');
+    // обложка — только фото косплея с понятным происхождением; официальные арты и кадры не принимаем
+    const author = clean(req.body.author, 120);
+    const license = clean(req.body.license, 60);
+    const sourceUrl = safeHttpUrl(req.body.sourceUrl);
+    if (req.body.kind !== 'cosplay') throw new HttpError(400, 'Обложкой может быть только фото косплея. Официальные арты и кадры из аниме, фильмов и игр не подходят');
+    if (!author || !license || !sourceUrl) throw new HttpError(400, 'Укажите автора фото, лицензию или разрешение и ссылку на источник');
     const imageId = await saveImage(req.body.image, req.user.id);
-    await q(`INSERT INTO char_covers (char_id, image_id, updated_at) VALUES ($1,$2,$3)
-      ON CONFLICT (char_id) DO UPDATE SET image_id = EXCLUDED.image_id, updated_at = EXCLUDED.updated_at`, [cid, imageId, now()]);
+    await q(`INSERT INTO char_covers (char_id, image_id, updated_at, kind, author, license, source_url) VALUES ($1,$2,$3,'cosplay',$4,$5,$6)
+      ON CONFLICT (char_id) DO UPDATE SET image_id = EXCLUDED.image_id, updated_at = EXCLUDED.updated_at, kind = 'cosplay',
+        author = EXCLUDED.author, license = EXCLUDED.license, source_url = EXCLUDED.source_url`, [cid, imageId, now(), author, license, sourceUrl]);
     res.json({ ok: true, photo: imgUrl(imageId) });
   }));
   app.delete('/api/admin/characters/:id/photo', auth, admin, wrap(async (req, res) => {
@@ -1403,9 +1463,31 @@ async function main() {
     ]);
     res.json({ ok: true });
   }));
+  // Обращение о фото персонажа: неверная подпись автора или просьба убрать фото.
+  // Можно без аккаунта (автор фото не обязан регистрироваться); не чаще 5 раз в час с одного адреса
+  const photoReportHits = new Map();
+  app.post('/api/photo-reports', wrap(async (req, res) => {
+    const ip = req.ip || 'x';
+    const hour = Date.now() - 3600e3;
+    const hits = (photoReportHits.get(ip) || []).filter((t) => t > hour);
+    if (hits.length >= 5) throw new HttpError(429, 'Слишком много обращений. Попробуйте через час');
+    const charId = themeId(req.body.charId);
+    if (!charId) throw new HttpError(400, 'Не указано, о каком фото речь');
+    const kind = ['credit', 'remove', 'other'].includes(req.body.kind) ? req.body.kind : null;
+    if (!kind) throw new HttpError(400, 'Выберите, что не так с фото');
+    const message = clean(req.body.message, 1000);
+    if (message.length < 10) throw new HttpError(400, 'Опишите проблему хотя бы парой предложений');
+    hits.push(Date.now());
+    photoReportHits.set(ip, hits);
+    const id = newId();
+    await q('INSERT INTO reports (id, reporter_id, target_type, target_id, reason, created_at, contact) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+      id, req.user?.id || null, 'photo', charId, `[${kind}] ${message}`, now(), clean(req.body.contact, 160),
+    ]);
+    res.json({ ok: true, id });
+  }));
   app.get('/api/admin/reports', auth, admin, wrap(async (_req, res) => {
     const rows = await q(
-      `SELECT r.*, ${authorCols()} FROM reports r JOIN users u ON u.id = r.reporter_id
+      `SELECT r.*, ${authorCols()} FROM reports r LEFT JOIN users u ON u.id = r.reporter_id
        WHERE r.resolved = FALSE ORDER BY r.created_at DESC LIMIT 100`
     );
     const stats = await one(
@@ -1414,7 +1496,7 @@ async function main() {
     );
     res.json({
       stats,
-      reports: rows.map((r) => ({ id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, createdAt: r.created_at, reporter: userView(r, 'a_') })),
+      reports: rows.map((r) => ({ id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, contact: r.contact, createdAt: r.created_at, reporter: r.reporter_id ? userView(r, 'a_') : null })),
     });
   }));
   app.post('/api/admin/reports/:id/resolve', auth, admin, wrap(async (req, res) => {

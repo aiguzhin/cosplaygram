@@ -1,0 +1,202 @@
+// Браузерная проверка интерфейса на локальном сервере с временной базой и вымышленными данными.
+// Ничего не отправляет на рабочий сайт, не открывает внешние ссылки, не создаёт реальных аккаунтов.
+// Нужен Playwright: npm i -D playwright && npx playwright install chromium
+// Запуск: npm run test:e2e
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+let chromium;
+try { ({ chromium } = require('playwright')); } catch {
+  console.log('Playwright не установлен — браузерная проверка пропущена (см. комментарий вверху файла).');
+  process.exit(0);
+}
+
+const ROOT = path.join(__dirname, '..', '..');
+const PORT = 3900 + Math.floor(Math.random() * 90);
+const U = `http://localhost:${PORT}`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-e2e-'));
+let passed = 0;
+const failed = [];
+const check = (ok, msg) => { if (ok) passed++; else failed.push(msg); };
+
+async function startServer() {
+  const srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DATA, NODE_ENV: 'test' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  await new Promise((ok, fail) => {
+    const t = setTimeout(() => fail(new Error('сервер не запустился за 30 с')), 30000);
+    srv.stdout.on('data', (d) => { if (/запущен/.test(String(d))) { clearTimeout(t); ok(); } });
+    srv.on('exit', (c) => fail(new Error('сервер завершился с кодом ' + c)));
+  });
+  return srv;
+}
+
+// Вымышленные участники и данные
+async function seed(api) {
+  const people = [
+    ['site.admin', 'Команда Cosplaygram', 'cosplayer'], ['aru.wigs', 'Ару Сейткали', 'master'],
+    ['dana.cos', 'Дана Ержанова', 'cosplayer'], ['timur.foto', 'Тимур Ахметов', 'photographer'], ['ast.fest', 'AnimeFest Astana', 'organizer'],
+  ];
+  for (const [u, name, kind] of people) {
+    await api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name, kind, country: 'KZ', city: 'Алматы', ageOk: true, termsOk: true });
+  }
+  await api('aru.wigs', '/me/services', { title: 'Парик с укладкой', price: 18000, currency: 'KZT', days: 7 });
+  const d = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  await api('ast.fest', '/events', { title: 'Сходка в парке', date: d(3), city: 'Алматы', country: 'KZ', type: 'meetup', link: 'https://fest.example.kz/meet?utm_source=ig&fbclid=abc&id=3' });
+  await api('ast.fest', '/events', { title: 'Косплей-шоу «Зима»', date: d(-20), city: 'Алматы', country: 'KZ', type: 'contest' });
+  await api('dana.cos', '/chat/general', { text: 'Кто едет на фест?' });
+  await api('timur.foto', '/dm/dana.cos', { text: 'Привет! Свободна в субботу?' });
+}
+
+(async () => {
+  const srv = await startServer();
+  const jars = {};
+  const api = async (who, p, body, method) => {
+    const r = await fetch(U + '/api' + p, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', cookie: jars[who] || '' }, body: body ? JSON.stringify(body) : undefined });
+    const sc = r.headers.get('set-cookie'); if (sc) jars[who] = sc.split(';')[0];
+    return { status: r.status, json: await r.json().catch(() => ({})) };
+  };
+  const browser = await chromium.launch();
+  try {
+    await seed(api);
+
+    // ---- сервер: регистрация без подтверждения возраста и правил не проходит
+    const noAge = await api('x', '/register', { username: 'no.age', password: 'password123', email: 'noage@example.com', termsOk: true });
+    check(noAge.status === 400 && /14/.test(noAge.json.error), 'регистрация без подтверждения возраста отклоняется');
+    const noTerms = await api('x', '/register', { username: 'no.terms', password: 'password123', email: 'noterms@example.com', ageOk: true });
+    check(noTerms.status === 400, 'регистрация без принятия правил отклоняется');
+    const ev = (await api('x', '/events')).json.events.find((e) => e.title === 'Сходка в парке');
+    check(ev.link === 'https://fest.example.kz/meet?id=3', 'метки отслеживания удалены из ссылки мероприятия');
+
+    const ctxFor = async (vp, extra = {}) => {
+      const c = await browser.newContext({ viewport: vp, locale: 'ru-RU', ...extra });
+      await c.route(/fonts\.googleapis|fonts\.gstatic|translate\.google|accounts\.google|telegram\.org/, (r) => r.abort());
+      return c;
+    };
+
+    // ---- гость: каталог и поиск
+    let c = await ctxFor({ width: 1280, height: 900 });
+    let p = await c.newPage();
+    const errs = [];
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(U + '/');
+    await p.waitForSelector('#land .char');
+    check(await p.locator('#land .char').count() === 18, 'сначала показаны 18 персонажей');
+    await p.click('.char-more');
+    check(await p.locator('#land .char').count() > 100, 'кнопка «Показать всех персонажей» открывает весь каталог');
+    for (const q of ['Miku', 'Hatsune Miku', 'Хацунэ Мику', '  hatsune MIKU ']) {
+      await p.fill('[data-csearch]', q);
+      check((await p.locator('#land .char .nm').first().innerText()).includes('Мику'), `поиск «${q.trim()}» находит Хацунэ Мику`);
+    }
+    await p.fill('[data-csearch]', 'Nonexistentxyz');
+    check(await p.locator('.char-empty').isVisible(), 'пустой результат поиска объясняет, что делать');
+    await p.click('[data-cclear2]');
+    check((await p.inputValue('[data-csearch]')) === '', 'кнопка «Очистить поиск» очищает запрос');
+    await p.click('[data-ctab=film]');
+    await p.fill('[data-csearch]', 'Miku');
+    check((await p.locator('[data-cstatus]').innerText()).includes('Фильмы'), 'поиск внутри раздела сообщает, где искали');
+    await p.click('[data-call2]');
+    check(await p.locator('#land .char').count() === 1, '«Искать по всему каталогу» находит персонажа из другого раздела');
+    await p.locator('#land .char').first().click();
+    check(await p.locator('[data-choose]').isVisible(), 'карточка персонажа открывает детали с кнопкой выбора стиля');
+    check(await p.locator('.land-links a[href="#/events"]').count() === 1, 'гостю видны ссылки на разделы');
+
+    // ---- регистрация: проверки формы без создания аккаунта
+    await p.goto(U + '/');
+    await p.locator('[data-act=register]:visible').first().click();
+    await p.click('#authForm [type=submit]');
+    check(!(await p.locator('#authErr').isHidden()), 'пустая форма регистрации показывает ошибки');
+    check(await p.getAttribute('#au-mail', 'aria-invalid') === 'true', 'неверное поле помечено для скринридера');
+    check(await p.locator('#au-age').count() === 1 && await p.locator('#au-terms').count() === 1, 'есть подтверждение возраста и принятие правил');
+    check(await p.locator('#authForm a[href="/terms"]').count() === 1 && await p.locator('#authForm a[href="/privacy"]').count() === 1, 'в форме есть ссылки на правила и политику');
+    await p.click('[data-eye=au-pass]');
+    check(await p.getAttribute('#au-pass', 'type') === 'text' && await p.getAttribute('[data-eye=au-pass]', 'aria-pressed') === 'true', 'кнопка показа пароля работает');
+    const opener = p.locator('[data-act=register]:visible').first();
+    await p.keyboard.press('Escape');
+    check(await p.locator('#overlay').isHidden(), 'Escape закрывает окно');
+    check(await opener.evaluate((el) => el === document.activeElement), 'после закрытия фокус возвращается на кнопку');
+    for (const url of ['/terms', '/privacy']) check((await fetch(U + url)).status === 200, `страница ${url} открывается`);
+    const privacy = await (await fetch(U + '/privacy')).text();
+    check(/Google Fonts/.test(privacy) && /Google Переводчик/.test(privacy) && /Удалить профиль/.test(privacy), 'политика называет сторонние сервисы и способ удалить профиль');
+
+    // ---- подписки: нет кнопок, похожих на покупку
+    await p.goto(U + '/#/plans');
+    await p.waitForSelector('.plan');
+    check(await p.locator('[data-plan]').count() === 0, 'на странице подписок нет кнопок покупки');
+    check(await p.locator('.plan-state.soon').count() === 2, 'Про и Макс помечены как «Скоро»');
+
+    // ---- мероприятия: фильтры и пустой список
+    await p.goto(U + '/#/events?major=1');
+    await p.waitForSelector('.ev-empty');
+    check((await p.locator('.ev-empty').innerText()).includes('крупные'), 'пустой список объясняет выбранные фильтры');
+    await p.goto(U + '/#/events?past=1');
+    await p.waitForSelector('.ev');
+    check((await p.locator('.ev .ev-status').first().innerText()) === 'Прошло', 'прошедшее мероприятие помечено «Прошло»');
+    check(/\d{4}/.test(await p.locator('.ev .ev-when').first().innerText()), 'в дате мероприятия есть год');
+    await p.goto(U + '/#/events');
+    await p.waitForSelector('.ev');
+    const text = await p.locator('.ev').first().innerText();
+    check(!/utm_|fbclid/.test(text), 'в карточке нет длинной ссылки с метками отслеживания');
+
+    // ---- клавиатура: видимый фокус
+    await p.goto(U + '/');
+    await p.waitForSelector('#land .char');
+    await p.locator('[data-csearch]').focus();
+    await p.keyboard.press('Tab');
+    const ring = await p.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; });
+    check(ring, 'у элемента в фокусе видна рамка');
+    check(errs.length === 0, 'ошибки JS у гостя: ' + errs.join(' | '));
+    await c.close();
+
+    // ---- английский интерфейс: официальные названия, личные сообщения не переводятся
+    c = await ctxFor({ width: 1280, height: 900 });
+    await c.addCookies([{ name: 'googtrans', value: '/ru/en', url: U }]);
+    p = await c.newPage();
+    await p.goto(U + '/');
+    await p.waitForSelector('#land .char');
+    await p.fill('[data-csearch]', 'Miku');
+    check((await p.locator('#land .char .nm').first().innerText()) === 'Hatsune Miku', 'на английском показано официальное имя Hatsune Miku');
+    check(await p.locator('#land .char .nm').first().getAttribute('translate') === 'no', 'имя персонажа не отдаётся машинному переводчику');
+    check(await p.locator('#mtBar').isVisible(), 'видно предупреждение о машинном переводе с кнопкой «Оригинал»');
+    await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
+    await p.goto(U + '/#/messages/timur.foto');
+    await p.reload();
+    await p.waitForSelector('.bubble');
+    check(await p.locator('.bubble').first().getAttribute('translate') === 'no', 'личные сообщения не отправляются в переводчик');
+    await c.close();
+
+    // ---- адаптивность: нет прокрутки вбок, закреплённая панель не закрывает кнопку «Показать всех»
+    for (const [w, h] of [[360, 740], [390, 844], [768, 1024], [1280, 800]]) {
+      c = await ctxFor({ width: w, height: h }, { isMobile: w < 800, hasTouch: w < 800 });
+      p = await c.newPage();
+      await p.goto(U + '/');
+      await p.waitForSelector('#land .char');
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check(over <= 1, `${w}px: нет горизонтальной прокрутки на главной`);
+      await p.locator('.char-more').scrollIntoViewIfNeeded();
+      const covered = await p.evaluate(() => {
+        const b = document.querySelector('.char-more').getBoundingClientRect();
+        const bar = document.querySelector('.land-cta').getBoundingClientRect();
+        return b.bottom > bar.top && b.top < bar.bottom;
+      });
+      check(!covered, `${w}px: закреплённая панель не закрывает кнопку «Показать всех»`);
+      await c.close();
+    }
+
+    // ---- данные: копия и удаление профиля (вымышленный участник во временной базе)
+    const exp = await fetch(U + '/api/me/export', { headers: { cookie: jars['aru.wigs'] } });
+    const data = await exp.json();
+    check(exp.status === 200 && data.profile.username === 'aru.wigs' && data.services.length === 1, 'копия данных содержит профиль и услуги');
+    const wrong = await api('aru.wigs', '/me', { password: 'wrong-password' }, 'DELETE');
+    check(wrong.status === 400, 'удаление профиля с неверным паролем отклоняется');
+    const del = await api('aru.wigs', '/me', { password: 'password123' }, 'DELETE');
+    check(del.status === 200 && (await fetch(U + '/api/users/aru.wigs')).status === 404, 'профиль удаляется после подтверждения паролем');
+  } finally {
+    await browser.close();
+    srv.kill();
+    fs.rmSync(DATA, { recursive: true, force: true });
+  }
+  console.log(`Проверено: ${passed}`);
+  if (failed.length) { console.log('Не прошло:\n- ' + failed.join('\n- ')); process.exit(1); }
+  console.log('Все проверки прошли');
+})().catch((e) => { console.error(e); process.exit(1); });
