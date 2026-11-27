@@ -1,0 +1,5 @@
+{
+ "alice": {"q": "Tenniel Alice illustration", "must": ["alice"], "prefer": ["tenniel"]},
+ "vermouth": {"q": "Vermouth Detective Conan", "must": ["vermouth", "sharon vineyard"]},
+ "inej": {"q": "Inej Ghafa", "must": ["inej"]}
+}

@@ -1,0 +1,29 @@
+name: Изображения персонажей из открытых источников
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Только эти персонажи (id через пробел), пусто — все из scripts/art_sources.json'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  art:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pillow
+      - name: Найти изображения со свободной лицензией
+        run: python3 scripts/art_photos.py ${{ github.event.inputs.only }}
+      - name: Сохранить в репозиторий
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add public/chars scripts/art_log.txt
+          git diff --cached --quiet || git commit -m "Изображения персонажей из открытых источников"
+          git pull --rebase
+          git push
