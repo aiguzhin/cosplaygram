@@ -214,15 +214,16 @@ const who = (u, sub, size = 36) =>
 //  3) косплей участника из его публикации.
 // На карточке — изображение персонажа (chars/art), без него — эмблема из мотивов; фото косплея — внутри карточки.
 // Ответ: { src, kind: 'cosplay', credit, href? } — credit всегда показывается рядом с фото.
-const charData = { site: {}, commons: {}, art: new Set(), loaded: false, failed: false };
+const charData = { site: {}, commons: {}, art: new Set(), artCredits: {}, loaded: false, failed: false };
 async function loadChars(force) {
   if (charData.loaded && !force) return charData;
-  const [site, commons, art] = await Promise.all([
+  const [site, commons, art, artCredits] = await Promise.all([
     api('/characters').then((r) => r.characters).catch(() => null),
     fetch('/chars/credits.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     fetch('/chars/art.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    fetch('/chars/art-credits.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   ]);
-  Object.assign(charData, { site: site || {}, commons: commons || {}, art: new Set(art), loaded: true, failed: !site && !commons });
+  Object.assign(charData, { site: site || {}, commons: commons || {}, art: new Set(art), artCredits: artCredits || {}, loaded: true, failed: !site && !commons });
   return charData;
 }
 const commonsCredit = (c) => `Фото: ${c.author}, ${c.license}`;
@@ -249,15 +250,18 @@ const motifList = (t) => {
 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
-const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">` : emblem(t));
+const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=40" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
   const st = charStats(t.id);
-  const kind = [t.cat ? CG.CATS[t.cat] : '', st.cosplays ? `${st.cosplays} ${plural(st.cosplays, 'косплей', 'косплея', 'косплеев')}` : ''].filter(Boolean).join(', ');
+  // Под каждой карточкой одинаковые три строки: имя, произведение, раздел и число косплеев
+  const work = t.from ? charWork(t) : t.custom ? 'Свой персонаж' : 'Стиль Cosplaygram';
+  const kind = `${t.cat ? CG.CATS[t.cat] : t.custom ? 'Свои' : 'Классика'} · ${st.cosplays ? `${st.cosplays} ${plural(st.cosplays, 'косплей', 'косплея', 'косплеев')}` : 'косплеев пока нет'}`;
   return `<button type="button" class="char ${on ? 'on' : ''} ${charPic(t) ? 'has-photo' : ''}" data-char="${t.id}" style="${CG.styleAttr(t)}" aria-pressed="${!!on}" aria-label="${esc(charName(t))}${t.from ? ', ' + esc(charWork(t)) : ''}">
     <span class="art">${charIcon(t)}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
-    <span class="meta"><span class="nm notranslate" translate="no">${esc(charName(t))}</span>${t.from ? `<span class="fr notranslate" translate="no" title="${esc(charWork(t))}">${esc(charWork(t))}</span>` : ''}${kind ? `<span class="fr k">${esc(kind)}</span>` : ''}</span>
+    <span class="meta"><span class="nm notranslate" translate="no">${esc(charName(t))}</span><span class="fr notranslate" translate="no" title="${esc(work)}">${esc(work)}</span><span class="fr k">${esc(kind)}</span></span>
     <span class="ok">${ic.check}</span></button>`;
 }
 const CHAR_TABS = [['', 'Популярные'], ['anime', 'Аниме'], ['manga', 'Манга'], ['book', 'Книги'], ['film', 'Фильмы и сериалы'], ['game', 'Игры'], ['classic', 'Классика']];
@@ -380,7 +384,9 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     detail.innerHTML = `<button type="button" class="btn sm ghost" data-back>${ic.left || '←'} Все персонажи</button>
       <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${charIcon(t)}</span>
         <span class="cd-t"><span class="small">${t.cat ? esc(CG.CATS[t.cat]) : 'Стиль Cosplaygram'}</span><b>${nt(charName(t))}</b><span>${nt(charWork(t))}</span></span></div>
-      ${charPic(t) ? `<p class="cd-credit small muted">Изображение персонажа — права у авторов «${nt(charWork(t))}». <button type="button" class="link-btn" data-art-report="${esc(id)}">Попросить убрать</button></p>` : ''}
+      ${charPic(t) ? `<p class="cd-credit small muted">${charData.artCredits[id]
+        ? `Иллюстрация: <a class="link" href="${esc(charData.artCredits[id].page)}" target="_blank" rel="noopener noreferrer">${esc(charData.artCredits[id].author)}, ${esc(charData.artCredits[id].license)}</a> (Wikimedia Commons).`
+        : `Изображение персонажа — права у авторов «${nt(charWork(t))}».`} <button type="button" class="link-btn" data-art-report="${esc(id)}">${charData.artCredits[id] ? 'Сообщить об ошибке' : 'Попросить убрать'}</button></p>` : ''}
       <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `<span>Выбрать стиль «${nt(charName(t))}»</span>`}</button>
       <h3 class="cd-h" id="cdUh">Работы участников</h3><div class="cd-grid" id="cdG" aria-labelledby="cdUh"><div class="skel" style="height:140px"></div></div>
       <div id="cdC"></div>`;

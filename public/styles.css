@@ -1050,3 +1050,13 @@ button.cd-tile { cursor: pointer; }
   .picker .foot:has(#pkClear) .btn { flex: 1 1 0; }
 }
 .picker .foot #pkClear { margin-inline-start: auto; }
+
+/* Подписи карточек персонажей: один шрифт и одинаковые три строки у всех */
+.char .meta { flex: 1; justify-content: flex-start; }
+.char .meta .nm { font-family: var(--font-body); font-weight: 600; font-size: 1rem; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; letter-spacing: 0; text-transform: none; }
+.char .meta .fr { font-family: var(--font-body); -webkit-line-clamp: 1; min-height: 1.3em; }
+.char .meta .fr.k { margin-top: auto; padding-top: 2px; }
+.char .art .ch-logo { width: 46%; height: auto; filter: drop-shadow(0 8px 20px rgba(0,0,0,.35)); position: relative; z-index: 1; margin: auto; }
+.char:has(.ch-logo) .art { align-items: center; justify-content: center; }
+@media (max-width: 520px) { .char .meta .nm { font-size: .93rem; } }
+.char:has(.ch-logo) .sw { position: absolute; bottom: 8px; left: 10px; }
