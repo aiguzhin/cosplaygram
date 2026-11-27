@@ -38,8 +38,12 @@ async function seed(api) {
     ['dana.cos', 'Дана Ержанова', 'cosplayer'], ['timur.foto', 'Тимур Ахметов', 'photographer'], ['ast.fest', 'AnimeFest Astana', 'organizer'],
   ];
   for (const [u, name, kind] of people) {
-    await api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name, kind, country: 'KZ', city: 'Алматы', ageOk: true, termsOk: true });
+    // новые профили по умолчанию видны только участникам; мастера и организатор открывают профиль для всех
+    await api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name, kind, country: 'KZ', city: 'Алматы', ageOk: true, termsOk: true, ...(kind === 'cosplayer' ? {} : { visibility: 'all', cityVisible: true }) });
   }
+  // личные сообщения — между взаимными подписчиками
+  await api('timur.foto', '/users/dana.cos/follow', {});
+  await api('dana.cos', '/users/timur.foto/follow', {});
   await api('aru.wigs', '/me/services', { title: 'Парик с укладкой', price: 18000, currency: 'KZT', days: 7 });
   const d = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   await api('ast.fest', '/events', { title: 'Сходка в парке', date: d(3), city: 'Алматы', country: 'KZ', type: 'meetup', link: 'https://fest.example.kz/meet?utm_source=ig&fbclid=abc&id=3' });
@@ -195,6 +199,51 @@ async function seed(api) {
     await p.waitForSelector('.bubble');
     check(await p.locator('.bubble').first().getAttribute('translate') === 'no', 'личные сообщения не отправляются в переводчик');
     await c.close();
+
+    // ---- безопасность в интерфейсе: блокировка из профиля, меню сообщения, жалоба, страница настроек
+    await api('dana.cos', '/me', { theme: 'classic' }, 'PATCH'); // без выбранного стиля сначала открылся бы выбор персонажа
+    for (const [w, h] of [[390, 844], [1280, 900]]) {
+      const tag = `${w}px`;
+      c = await ctxFor({ width: w, height: h }, { hasTouch: w < 800 });
+      p = await c.newPage();
+      const perr = [];
+      p.on('pageerror', (e) => perr.push(e.message));
+      await p.goto(U + '/');
+      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
+      await p.goto(U + '/#/u/ast.fest');
+      await p.reload();
+      await p.click('#uMore');
+      await p.click('[data-ua=block]');
+      await p.click('#cbOk');
+      await p.waitForSelector('#unbHere');
+      check((await api('dana.cos', '/blocks')).json.users.some((u) => u.username === 'ast.fest'), `${tag}: «Заблокировать» в профиле блокирует на сервере`);
+      await p.goto(U + '/#/messages/ast.fest');
+      await p.waitForSelector('#thr .notice');
+      check(await p.locator('#mf').isHidden(), `${tag}: в переписке с заблокированным вместо поля ввода объяснение`);
+      await p.click('#unbHere');
+      await p.waitForTimeout(300);
+      check(!(await api('dana.cos', '/blocks')).json.users.length, `${tag}: «Разблокировать» снимает блокировку`);
+      await p.goto(U + '/#/messages/timur.foto');
+      await p.waitForSelector('.msg:not(.mine)');
+      await p.locator('.msg:not(.mine)').first().evaluate((el) => openReactPick(el));
+      check(await p.locator('[data-mact=report]').isVisible() && !(await p.locator('[data-mact=delete]').count()), `${tag}: у чужого сообщения есть «Пожаловаться» и нет «Удалить»`);
+      await p.click('[data-mact=report]');
+      await p.locator('#repF input[value=personal]').check();
+      await p.click('#repF button.primary');
+      await p.waitForSelector('.sh-body .empty');
+      check((await p.locator('.sh-body').innerText()).includes('Жалоба'), `${tag}: после жалобы видно подтверждение`);
+      await p.keyboard.press('Escape');
+      await p.goto(U + '/#/safety');
+      await p.waitForSelector('#rpL .item');
+      check((await p.locator('#rpL').innerText()).includes('На проверке'), `${tag}: своя жалоба видна со статусом`);
+      check(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, `${tag}: страница безопасности без прокрутки вбок`);
+      await p.locator('#prF input[name=dmPolicy][value=none]').check();
+      await p.waitForTimeout(400);
+      check((await api('dana.cos', '/me')).json.user.dmPolicy === 'none', `${tag}: настройка «Кто может писать» сохраняется`);
+      await api('dana.cos', '/me/privacy', { dmPolicy: 'mutual' });
+      check(perr.length === 0, `${tag}: ошибки JS: ` + perr.join(' | '));
+      await c.close();
+    }
 
     // ---- адаптивность: нет прокрутки вбок, закреплённая панель не закрывает кнопку «Показать всех»
     for (const [w, h] of [[360, 740], [390, 844], [768, 1024], [1280, 800]]) {

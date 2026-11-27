@@ -975,3 +975,51 @@ button.cd-tile { cursor: pointer; }
 /* Карточка персонажа: пусто в работах участников */
 .cd-empty { grid-column: 1 / -1; margin: 0; }
 .char-more { white-space: normal; max-width: 100%; text-align: center; height: auto; min-height: 44px; }
+
+/* ================= безопасность (safety.js) ================= */
+/* меню сообщения: реакции сверху, действия под ними */
+.react-pick:has(.rp-acts) { border-radius: 16px; }
+.rp-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.react-pick .rp-acts button { width: auto; height: 36px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: .84rem; font-weight: 500; color: var(--ink); }
+.react-pick .rp-acts button svg { width: 16px; height: 16px; }
+@media (hover: hover) { .react-pick .rp-acts button:hover { transform: none; } }
+.msg.deleted .bubble { background: transparent !important; color: var(--muted) !important; box-shadow: inset 0 0 0 1px var(--line); }
+.msg.deleted .bubble i { font-style: italic; }
+/* выбор из вариантов с пояснением */
+.opts { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.opts legend { padding: 0; margin-bottom: 8px; }
+.opts legend h2 { margin: 0; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.opt input { margin-top: 3px; accent-color: var(--accent); flex: none; }
+.opt:has(input:checked) { border-color: var(--ink); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.opt > span { min-width: 0; }
+.opt-d { display: block; color: var(--muted); font-size: .86rem; margin-top: 2px; font-weight: 400; }
+/* список действий с человеком */
+.act-list { display: grid; gap: 4px; }
+.act { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; text-decoration: none; }
+.act:hover, .act:focus-visible { background: var(--surface-2); }
+.act > svg { flex: none; margin-top: 2px; }
+.act.danger b { color: var(--danger); }
+.what-list { padding-inline-start: 1.2em; display: grid; gap: 6px; margin: 0; }
+.notice { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: .9rem; margin: 8px 0; }
+.notice.warn { box-shadow: inset 3px 0 0 var(--danger); }
+.thread .notice { margin: 8px 12px; }
+.chat-rules { padding: 4px 14px 0; margin: 0; }
+.iconbtn.sm { width: 32px; height: 32px; opacity: .7; }
+.iconbtn.sm svg { width: 16px; height: 16px; }
+.iconbtn.sm:hover, .iconbtn.sm:focus-visible { opacity: 1; }
+.reply { position: relative; }
+/* очередь жалоб */
+.rq.urgent { box-shadow: inset 3px 0 0 var(--danger); }
+.rq-h { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill.danger { background: var(--danger); color: #fff; }
+.snap { margin: 8px 0; padding: 8px 12px; border-inline-start: 2px solid var(--line); background: var(--surface-2); border-radius: 0 8px 8px 0; display: grid; gap: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ava.sys { display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; background: var(--surface-2); color: var(--ink); flex: none; }
+.prof.locked { margin-top: 24px; padding-top: 0; }
+.empty > svg { width: 32px; height: 32px; color: var(--muted); }
+.safety .section h2 { font-size: 1.15rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.item.plain { grid-template-columns: minmax(0, 1fr) auto; }
+.rq { padding-inline: 12px; }
+.act > svg { width: 20px; height: 20px; }

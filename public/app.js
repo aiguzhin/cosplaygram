@@ -118,6 +118,8 @@ function readImage(file, max = 1440) {
 /* ================= иконки ================= */
 const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ic = {
+  more: I('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
+  lock: I('<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'),
   home: I('<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
   needle: I('<path d="M4 20 18 6"/><ellipse cx="19.5" cy="4.5" rx="1.6" ry="2.6" transform="rotate(45 19.5 4.5)"/><path d="M8 13c-3 1-4 4-2 5s5-1 6-3" stroke-dasharray="2 2.4"/>'),
   calendar: I('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
@@ -732,6 +734,7 @@ function openMenu() {
     <div class="sep"></div>
     <button class="mi" data-act="picker">${ic.palette}Сменить персонажа<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
     <a href="#/settings">${ic.gear}Настройки профиля</a>
+    <a href="#/safety">${ic.shield}Безопасность и приватность</a>
     <a href="#/plans">${ic.verified}Подписка: ${planOf(state.me).name}</a>
     <button class="mi" data-act="lang">${ic.globe}Язык<span class="r notranslate" translate="no">${esc(CGLang.name(CGLang.current()))}</span></button>
     ${canInstall ? `<button class="mi" data-act="install">${ic.phone}Установить приложение</button>` : ''}
@@ -809,8 +812,8 @@ function requireAuth(fn) { if (state.me) return fn(); openAuth('register', fn); 
 // Перед созданием профиля: возрастное правило, что увидят другие, согласие с правилами.
 // Флажки обязательны и на сервере (requireConsent). Дату рождения не спрашиваем.
 const consentBlock = (p) => `<details class="visibility"><summary>Что увидят другие участники</summary>
-    <p>Видно всем: ник, имя, фото профиля, роль, страна и город, «лучшее качество», публикации и комментарии.</p>
-    <p>Не видно никому: почта и пароль. Личные сообщения видят только собеседники.</p></details>
+    <p>Сначала ваш профиль и работы видят только участники Cosplaygram — не гости и не поисковики. Город скрыт. Написать вам в личку могут только взаимные подписчики.</p>
+    <p>Не видно никому: почта и пароль. Личные сообщения видят только собеседники. Всё это можно изменить в настройках, в разделе «Безопасность и приватность».</p></details>
   <div class="consent" role="group" aria-label="Подтверждения">
     <label class="check"><input type="checkbox" name="ageOk" id="${p}-age" required> <span>Мне есть 14 лет</span></label>
     <label class="check"><input type="checkbox" name="termsOk" id="${p}-terms" required> <span>Принимаю <a href="/terms" target="_blank" rel="noopener">правила</a> и <a href="/privacy" target="_blank" rel="noopener">политику конфиденциальности</a></span></label>
@@ -1223,7 +1226,8 @@ const commentHtml = (c, p) => {
   const can = state.me && (state.me.id === c.authorId || state.me.id === p.authorId || isMod(state.me));
   return `<div class="comment">${ava(c.author, 30)}<div class="t"><a href="${userLink(c.author)}"><b>${esc(c.author?.username)}</b></a><span ${ugcAttr}>${esc(c.text)}</span>
     <div class="small muted">${ago(c.createdAt)}</div></div>
-    ${can ? `<button class="iconbtn" data-delc="${c.id}" aria-label="Удалить комментарий">${ic.trash}</button>` : ''}</div>`;
+    ${can ? `<button class="iconbtn" data-delc="${c.id}" aria-label="Удалить комментарий">${ic.trash}</button>` : ''}
+    ${state.me && state.me.id !== c.authorId ? `<button class="iconbtn sm" data-report="comment:${c.id}" aria-label="Пожаловаться на комментарий">${ic.flag}</button>` : ''}</div>`;
 };
 
 function detailHtml(p, page) {
@@ -1292,6 +1296,7 @@ function bindDetail(root, p) {
         $('#noC', root)?.remove();
         $('#cmts', root).insertAdjacentHTML('beforeend', commentHtml(comment, p));
         bindDelComments(root);
+        bindReports($('#cmts', root));
         $('#cmts', root).lastElementChild.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } catch (err) { toast(err.message); }
     });
@@ -1336,22 +1341,9 @@ function confirmTwice(fn, msg) {
   };
 }
 
+// Кнопки «Пожаловаться» (data-report="тип:id") открывают форму жалобы из safety.js
 function bindReports(root) {
-  $$('[data-report]', root).forEach((b) => (b.onclick = () => requireAuth(() => {
-    const [type, id] = b.dataset.report.split(':');
-    const o = openOverlay(sheet('Пожаловаться', `<form class="form" id="repF">
-      <div class="field"><label for="rep-r">Что не так?</label><select class="input" id="rep-r" name="reason">
-        <option>Спам или реклама</option><option>Оскорбления</option><option>Чужие фото без указания автора</option><option>Неприемлемый контент</option><option>Другое</option></select></div>
-      <button class="btn primary block">Отправить жалобу</button></form>`));
-    $('#repF', o).onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api('/reports', { body: { type, id, reason: e.target.elements.reason.value } });
-        closeOverlay();
-        toast('Жалоба отправлена модераторам');
-      } catch (err) { toast(err.message); }
-    };
-  })));
+  $$('[data-report]', root).forEach((b) => (b.onclick = () => { const [type, id] = b.dataset.report.split(':'); openReport(type, id); }));
 }
 
 /* ================= создание и редактирование ================= */
@@ -1550,7 +1542,7 @@ function pageLanding() {
         <div class="land-acts"><button class="btn primary lg" data-act="register">Зарегистрироваться</button><button class="btn lg" data-act="login">Войти</button></div>
       </div>
     </header>
-    <nav class="land-links" aria-label="Разделы для гостей"><a href="#/people?kind=master">Мастера и фотографы</a><a href="#/events">Мероприятия</a><a href="#/forum">Форум</a><a href="#/plans">Подписки</a><a href="/terms" target="_blank" rel="noopener">Правила</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a></nav>
+    <nav class="land-links" aria-label="Разделы для гостей"><a href="#/people?kind=master">Мастера и фотографы</a><a href="#/events">Мероприятия</a><a href="#/forum">Форум</a><a href="#/plans">Подписки</a><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a></nav>
     <div id="land" data-sel="${sel}">${charTabs()}<p class="small muted land-how">Нажмите на персонажа: сайт примет его цвета, а ниже появятся кнопка «Выбрать стиль», работы участников и фото с Wikimedia Commons — отдельными разделами.</p><div class="char-grid"></div></div>
     <div class="land-cta" aria-live="polite"><div class="t"><span class="small muted">Ваш стиль</span><b id="lnN" class="notranslate" translate="no">${esc(charName(CG.get(sel)))}</b></div>
       <div class="acts"><button class="btn" data-act="login">Войти</button><button class="btn primary" data-act="register">Зарегистрироваться</button></div></div>
@@ -1781,6 +1773,19 @@ async function pageProfile(username) {
   const services = d.services || [], reviews = d.reviews || [], rating = d.rating || { count: 0 };
   let following = d.isFollowing;
   const mine = state.me?.id === u.id;
+  const rel = d.relation || {};
+  // Профиль открыт не всем: показываем только имя, фото и роль и честно объясняем почему
+  if (d.locked && !mine) {
+    view().innerHTML = `<div class="narrow"><div class="prof locked">${ava(u, 96)}<div class="nm"><h1>${esc(u.name)}${vmark(u)}</h1><div class="muted">@${esc(u.username)} ${kindPill(u)}</div></div></div>
+      <div class="empty">${ic.lock}<h2>Профиль закрыт</h2><p>${d.locked === 'friends' ? 'Работы видят только взаимные подписчики. Подпишитесь — если человек подпишется в ответ, профиль откроется.' : 'Работы этого участника видны только зарегистрированным участникам Cosplaygram.'}</p>
+        <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap">${state.me ? `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>` : '<button class="btn primary" data-act="register">Зарегистрироваться</button><button class="btn" data-act="login">Войти</button>'}</div></div></div>`;
+    $('#uMore')?.addEventListener('click', () => openUserActions(u, rel));
+    $('#fol')?.addEventListener('click', async () => {
+      try { const r = await api(`/users/${encodeURIComponent(u.username)}/follow`, { method: 'POST' }); following = r.following; $('#fol').textContent = following ? 'Вы подписаны' : 'Подписаться'; $('#fol').classList.toggle('primary', !following); }
+      catch (e) { toast(e.message); }
+    });
+    return;
+  }
   await ensureTheme(u.theme);
   const t = themeOf(u);
   const procN = posts.filter((p) => p.kind === 'process').length;
@@ -1798,7 +1803,8 @@ async function pageProfile(username) {
     </div>
     <div class="prof-acts">${mine
       ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a><button class="btn" data-act="picker">${ic.palette}Сменить персонажа</button><button class="btn" id="shP">${ic.share}Поделиться</button>`
-      : `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><a class="btn" href="#/messages/${encodeURIComponent(u.username)}">${ic.mail}Написать</a><button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button><button class="btn ghost ic" data-report="user:${u.id}" aria-label="Пожаловаться">${ic.flag}</button>`}</div>
+      : `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><a class="btn" href="#/messages/${encodeURIComponent(u.username)}">${ic.mail}Написать</a><button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>`}</div>
+    ${rel.blocked ? '<p class="notice">Вы заблокировали этого человека: он не может писать вам, комментировать и подписываться. <button type="button" class="link-btn" id="unbHere">Разблокировать</button></p>' : rel.muted ? '<p class="notice">Без звука: уведомления от этого человека не приходят.</p>' : ''}
     ${u.ordersOpen || (isSeller(u) && services.length) || reviews.length ? `<section class="ach"><div class="ach-h"><h2>${ic.bag}Услуги и цены</h2>${mine ? '<a class="btn sm" href="#/settings">Изменить</a>' : u.ordersOpen ? '<button class="btn sm primary" data-order="">Заказать</button>' : ''}</div>
       ${!u.ordersOpen ? '<p class="muted small" style="margin-bottom:8px">Сейчас не принимает заказы.</p>' : ''}
       ${services.length ? `<ul class="price-list">${services.map((x) => priceRow(x, !mine && u.ordersOpen)).join('')}</ul>` : u.ordersOpen ? '<p class="muted small">Цены по договорённости — опишите задачу в заявке.</p>' : ''}
@@ -1821,6 +1827,8 @@ async function pageProfile(username) {
   fill('all');
   $$('.tabs-line button').forEach((b) => (b.onclick = () => { $$('.tabs-line button').forEach((x) => x.classList.toggle('on', x === b)); fill(b.dataset.f); }));
   bindReports(view());
+  $('#uMore')?.addEventListener('click', () => requireAuth(() => openUserActions(u, rel)));
+  $('#unbHere')?.addEventListener('click', () => unblock(u, () => route()));
   $('#shP').onclick = () => share(`#/u/${u.username}`, u.name);
   $('#addAch')?.addEventListener('click', openAchievement);
   $$('[data-order]').forEach((b) => (b.onclick = () => requireAuth(() => openOrder(u, services, b.dataset.order))));
@@ -1864,22 +1872,30 @@ async function pageMessages(username) {
       const box = $('#convs');
       if (!box) return;
       box.innerHTML = friendsHtml + (conversations.map((c) => `<a class="conv ${c.user.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(c.user.username)}">${ava(c.user, 44)}
-        <span class="t"><b>${esc(c.user.name)}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${c.unread && c.user.username !== username ? `<span class="dotn">${c.unread}</span>` : ''}</a>`).join('')
+        <span class="t"><b>${esc(c.user.name)}${c.muted ? ` <span class="muted" aria-label="без звука">${ic.bell}</span>` : ''}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${c.unread && c.user.username !== username ? `<span class="dotn">${c.unread}</span>` : ''}</a>`).join('')
         || '<div class="empty"><h2>Пока нет сообщений</h2><p>Напишите другу выше или мастеру из его профиля.</p><a class="btn" href="#/people?kind=master">Найти мастеров</a></div>');
     } catch {}
   };
   drawConvs();
   state.timers.convs = setInterval(drawConvs, 12000);
   if (!username) return;
-  let other;
-  try { ({ user: other } = await api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`)); }
+  let other, info;
+  try { info = await api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`); other = info.user; }
   catch { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого косплеера нет</h2></div>'; return; }
   if (other.id === state.me.id) { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Это вы</h2><p>Себе написать нельзя.</p></div>'; return; }
-  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages" aria-label="Все диалоги">${ic.back}</a><div style="min-width:0;flex:1">${who(other, other.specialty || other.city)}</div><button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button></div>
+  const rel = info.relation || {};
+  // Почему нельзя написать — показываем вместо поля ввода, а не после неудачной отправки
+  const blockedNote = rel.blocked ? `<div class="notice">Вы заблокировали этого человека. <button type="button" class="link-btn" id="unbHere">Разблокировать</button></div>` : '';
+  const whyNote = !rel.blocked && !info.canWrite ? `<div class="notice">${esc(info.why)}</div>` : '';
+  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages" aria-label="Все диалоги">${ic.back}</a><div style="min-width:0;flex:1">${who(other, other.specialty || other.city)}</div>${rel.muted ? `<span class="muted" title="Без звука" aria-label="Без звука">${ic.bell}</span>` : ''}<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button><button type="button" class="iconbtn" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button></div>
     <div class="msgs" id="ml" aria-live="polite"></div>
-    <form class="composer" id="mf"><textarea class="input" id="mt" rows="1" maxlength="2000" enterkeyhint="send" placeholder="Сообщение" aria-label="Сообщение"></textarea>
+    ${restrictionNotice()}${blockedNote}${whyNote}
+    <form class="composer" id="mf" ${blockedNote || whyNote ? 'hidden' : ''}><textarea class="input" id="mt" rows="1" maxlength="2000" enterkeyhint="send" placeholder="Сообщение" aria-label="Сообщение"></textarea>
       <button class="btn primary" aria-label="Отправить">${ic.send}</button></form>`;
+  $('#uMore').onclick = () => openUserActions(other, rel);
+  $('#unbHere')?.addEventListener('click', () => unblock(other, () => route()));
   await threadLoop({
+    kind: 'dm',
     load: (after) => api(`/dm/${encodeURIComponent(username)}?after=${after}`),
     send: (text) => api(`/dm/${encodeURIComponent(username)}`, { body: { text } }),
     mineOf: (m) => m.mine,
@@ -1887,7 +1903,7 @@ async function pageMessages(username) {
     thr: $('#thr'),
   });
   $('#ctBtn').onclick = () => chatThemePicker($('#thr'), 'dm:' + other.username, true);
-  if (!isMobile()) $('#mt').focus({ preventScroll: true });
+  if (!isMobile() && !$('#mf').hidden) $('#mt').focus({ preventScroll: true });
 }
 
 // Темы чата: общая на диалог (видят оба) и личная (видите только вы, она главнее общей)
@@ -2027,7 +2043,7 @@ function openReactPick(msgEl, byKeyboard = false) {
   bar.setAttribute('role', 'menu');
   const quick = [...new Set([...REACTIONS, ...recentEmoji()])];
   bar.innerHTML = `<div class="rp-scroll">${quick.map((e) => `<button type="button" role="menuitem" class="${e === cur ? 'on' : ''}" data-pick="${esc(e)}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}
-    <button type="button" role="menuitem" class="rp-more" data-more aria-label="Все эмодзи"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
+    <button type="button" role="menuitem" class="rp-more" data-more aria-label="Все эмодзи"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>${messageActionsHtml(msgEl)}`;
   document.body.append(bar);
   const r = msgEl.querySelector('.bubble').getBoundingClientRect();
   const w = bar.offsetWidth, h = bar.offsetHeight;
@@ -2039,6 +2055,8 @@ function openReactPick(msgEl, byKeyboard = false) {
   bar.style.top = y + 'px';
   bar.onclick = (e) => {
     if (e.target.closest('[data-more]')) { closeReactPick(); return openEmojiSheet((em) => sendReact(msgEl, em), cur); }
+    const act = e.target.closest('[data-mact]');
+    if (act) { closeReactPick(); return messageAction(act.dataset.mact, msgEl); }
     const b = e.target.closest('[data-pick]');
     if (b) { closeReactPick(); sendReact(msgEl, b.dataset.pick); }
   };
@@ -2056,7 +2074,7 @@ function bindReacts(ml) {
   let timer = null, lastTap = 0, lastEl = null, longFired = false;
   ml.addEventListener('click', (e) => {
     const msg = e.target.closest('.msg[data-mid]');
-    if (!msg) return;
+    if (!msg || msg.classList.contains('deleted')) return;
     if (e.target.closest('[data-react]')) return openReactPick(msg, e.detail === 0);
     const rc = e.target.closest('[data-rc]');
     if (rc) { if (rc.classList.contains('mine')) sendReact(msg, rc.dataset.rc); else openReactPick(msg); return; }
@@ -2067,7 +2085,7 @@ function bindReacts(ml) {
   });
   ml.addEventListener('pointerdown', (e) => {
     const b = e.target.closest('.bubble');
-    if (!b || e.pointerType === 'mouse') return;
+    if (!b || e.pointerType === 'mouse' || b.closest('.msg.deleted')) return;
     longFired = false;
     timer = setTimeout(() => { longFired = true; navigator.vibrate?.(10); openReactPick(b.closest('.msg')); }, 450);
   });
@@ -2080,8 +2098,9 @@ function bindReacts(ml) {
 }
 
 // Общая лента сообщений для личных и чата: опрос раз в 3 секунды, отправка по Enter
-async function threadLoop({ load, send, mineOf, authorOf, after, thr }) {
+async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
   const ml = $('#ml');
+  ml.dataset.kind = kind;
   let last = 0, lastDay = '', firstAfter = true;
   const add = (msgs) => {
     const fresh = msgs.filter((m) => m.createdAt > last);
@@ -2093,7 +2112,11 @@ async function threadLoop({ load, send, mineOf, authorOf, after, thr }) {
       const dl = dayLabel(m.createdAt);
       if (dl !== lastDay) { html += `<div class="day">${dl}</div>`; lastDay = dl; }
       const a = authorOf?.(m);
-      html += `<div class="msg ${mineOf(m) ? 'mine' : ''}" data-mid="${esc(m.id)}">${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${esc(m.text)}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me ? `<button type="button" class="react-btn" data-react aria-label="Реакция">${REACT_ICON}</button>` : ''}</div>`;
+      const mine = mineOf(m);
+      // data-* нужны меню сообщения (safety.js): чьё сообщение и где оно
+      const meta = `data-mid="${esc(m.id)}" data-kind="${kind}" data-mine="${mine ? 1 : 0}" data-uid="${esc(m.authorId || '')}" data-uname="${esc(a?.username || '')}"`;
+      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : esc(m.text);
+      html += `<div class="msg ${mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''}" ${meta}>${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${body}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me && !m.deleted ? `<button type="button" class="react-btn" data-react aria-label="Реакция и действия">${REACT_ICON}</button>` : ''}</div>`;
     }
     ml.insertAdjacentHTML('beforeend', html);
     last = Math.max(last, ...fresh.map((m) => m.createdAt));
@@ -2106,6 +2129,8 @@ async function threadLoop({ load, send, mineOf, authorOf, after, thr }) {
     try {
       const r = await load(last);
       const got = add(r.messages);
+      // удалённые после показа: заменяем текст отметкой
+      for (const id of r.gone || []) markDeleted(ml.querySelector(`.msg[data-mid="${CSS.escape(id)}"]`));
       if (r.reactions) drawReacts(ml, r.reactions);
       if (r.theme && thr && JSON.stringify(r.theme) !== thr.dataset.themeState) applyChatTheme(thr, r.theme);
       if ((got || firstAfter) && after) after();
@@ -2114,7 +2139,7 @@ async function threadLoop({ load, send, mineOf, authorOf, after, thr }) {
   };
   bindReacts(ml);
   await poll();
-  if (!last) ml.innerHTML = '<div class="empty" id="mEmpty" style="margin:auto"><p>Здесь пока тихо. Напишите первым!</p></div>';
+  if (!last) ml.innerHTML = `<div class="empty" id="mEmpty" style="margin:auto"><p>${$('#mf')?.hidden || !state.me ? 'Сообщений пока нет.' : 'Здесь пока тихо. Напишите первым!'}</p></div>`;
   clearInterval(state.timers.thread);
   state.timers.thread = setInterval(poll, 3000);
   const ta = $('#mt');
@@ -2149,11 +2174,13 @@ async function pageChat(params) {
   view().innerHTML = `<div class="msgr chat in-thread"><nav class="rooms" aria-label="Комнаты">${state.me ? `<a class="room dm-link" href="#/messages">${ic.mail} Личные</a>` : ''}${shown.map(link).join('')}
       <select class="input room-pick" id="roomPick" aria-label="Чат другой страны"><option value="">🌐 Другая страна…</option>${C.sorted().map(([c, n]) => `<option value="${c.toLowerCase()}">${C.flag(c)} ${n}</option>`).join('')}</select>${link('help')}</nav>
     <section class="thread" id="thr"><div class="msgs" id="ml" aria-live="polite"></div>
+      ${restrictionNotice()}<p class="chat-rules small muted">Общий чат видят все участники. Не публикуйте адрес, телефон и другие личные данные. <a class="link" href="/rules" target="_blank" rel="noopener">Правила</a></p>
       <form class="composer" id="mf">${state.me ? `<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button>` : ''}<textarea class="input" id="mt" rows="1" maxlength="1000" enterkeyhint="send" placeholder="Сообщение: ${esc(ROOMS[room].replace(/^\S+ /, ''))}" aria-label="Сообщение"></textarea>
         <button class="btn primary" aria-label="Отправить">${ic.send}</button></form></section></div>`;
   $('.room.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   $('#roomPick').onchange = (e) => { if (e.target.value) location.hash = '#/chat?r=' + e.target.value; };
   await threadLoop({
+    kind: 'message',
     load: (after) => api(`/chat/${room}?after=${after}`),
     send: (text) => api(`/chat/${room}`, { body: { text } }),
     mineOf: (m) => state.me && m.authorId === state.me.id,
@@ -2169,6 +2196,9 @@ async function pageNotifications() {
   const { items } = await api('/notifications');
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Уведомления</h1></div></div>
     <div class="list">${items.map((n) => {
+      // уведомления от Cosplaygram: безопасность аккаунта и решения модераторов
+      if (SYS_NOTES[n.type]) return `<a class="item sys-note" href="${n.type.startsWith('sec_link') || n.type === 'sec_unlinked' ? '#/settings' : '#/safety'}"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.shield}</span>
+        <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>Cosplaygram</b> ${SYS_NOTES[n.type]}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
       const inner = `${ava(n.actor, 42)}<span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.actor?.name)}</b> ${NTEXT[n.type] || ''}${n.threadTitle ? ` «${esc(n.threadTitle)}»` : ''}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span>
         ${n.postImage ? `<img class="thumb" src="${esc(n.postImage)}" alt="">` : '<span></span>'}`;
       return n.postId ? `<button class="item" data-open="${n.postId}">${inner}</button>` : `<a class="item" href="${n.type === 'review' ? userLink(state.me) : n.type.startsWith('order') ? '#/orders' : n.threadId ? '#/forum/' + n.threadId : userLink(n.actor)}">${inner}</a>`;
@@ -2245,8 +2275,8 @@ async function pageThread(id) {
       ${own ? `<button class="iconbtn" id="dT" aria-label="Удалить тему">${ic.trash}</button>` : `<button class="iconbtn" data-report="thread:${t.id}" aria-label="Пожаловаться">${ic.flag}</button>`}</div>
     <div style="margin:16px 0 22px"><p ${ugcAttr} style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.body)}</p>${mtLink(t.title + '\n\n' + t.body)}</div>
     <h2>${t.replies.length} ${plural(t.replies.length, 'ответ', 'ответа', 'ответов')}</h2>
-    <div>${t.replies.map((r) => `<div class="reply">${ava(r.author, 34)}<div style="min-width:0"><a href="${userLink(r.author)}"><b>${esc(r.author?.name)}</b></a> <span class="small muted">${ago(r.createdAt)}</span><p ${ugcAttr}>${esc(r.text)}</p></div></div>`).join('')}</div>
-    <form class="form" id="rF" style="margin-top:14px"><label class="label" for="r-t">Ваш ответ</label>
+    <div>${t.replies.map((r) => `<div class="reply">${ava(r.author, 34)}<div style="min-width:0;flex:1"><a href="${userLink(r.author)}"><b>${esc(r.author?.name)}</b></a> <span class="small muted">${ago(r.createdAt)}</span><p ${ugcAttr}>${esc(r.text)}</p></div>${state.me && state.me.id !== r.authorId ? `<button class="iconbtn sm" data-report="reply:${r.id}" aria-label="Пожаловаться на ответ">${ic.flag}</button>` : ''}</div>`).join('')}</div>
+    ${restrictionNotice()}<form class="form" id="rF" style="margin-top:14px"><label class="label" for="r-t">Ваш ответ</label>
       <textarea class="input" id="r-t" name="text" maxlength="2000" placeholder="Подскажите, где найти, или предложите помощь"></textarea>
       <button class="btn primary" style="align-self:flex-start">Ответить</button></form></article>`;
   bindReports(view());
@@ -2583,6 +2613,9 @@ async function pageSettings() {
     <section class="section" id="idSec" hidden><h2 style="margin-bottom:6px">Вход через Google и Telegram</h2>
       <p class="muted" style="margin-bottom:10px">Привяжите аккаунт — и входите в Cosplaygram одной кнопкой, без пароля.</p>
       <div class="ach-list" id="idL"></div><div class="social" id="idBox" hidden style="margin-top:12px"></div></section>
+    <section class="section"><h2 style="margin-bottom:6px">Безопасность и приватность</h2>
+      <p class="muted" style="margin-bottom:10px">Кто видит профиль и может писать, показывать ли город, заблокированные, жалобы, решения модераторов и сеансы входа.</p>
+      <a class="btn" href="#/safety">${ic.shield}Открыть</a></section>
     <section class="section"><h2 style="margin-bottom:6px">Подписка</h2>
       <p class="muted" style="margin-bottom:10px">Сейчас: <b style="color:var(--ink)">${planOf(u).name}</b>. Про и Макс — значок у имени, статистика и больше заметности для мастеров.</p>
       <a class="btn" href="#/plans">Сравнить подписки</a></section>
@@ -2684,9 +2717,9 @@ async function pageSettings() {
   $('#pw').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api('/me/password', { body: Object.fromEntries(new FormData(e.target)) });
+      const r = await api('/me/password', { body: Object.fromEntries(new FormData(e.target)) });
       e.target.reset();
-      toast('Пароль изменён');
+      toast(r.endedSessions ? `Пароль изменён. Завершено других сеансов: ${r.endedSessions}` : 'Пароль изменён');
     } catch (err) { toast(err.message); }
   };
 }
@@ -2695,11 +2728,10 @@ async function pageSettings() {
 async function pageAdmin() {
   if (!isMod(state.me)) { view().innerHTML = '<div class="empty"><h2>Раздел только для администрации</h2></div>'; return; }
   const dev = state.me.role === 'dev';
-  const { stats, reports } = await api('/admin/reports');
-  const kinds = { post: 'Публикация', comment: 'Комментарий', thread: 'Тема форума', message: 'Сообщение', user: 'Профиль', event: 'Мероприятие' };
+  const { stats } = await api('/admin/reports');
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Админ-панель</h1><p class="muted">Вы: ${ROLE_LABEL[state.me.role]}. Участники, галочки, жалобы и фото персонажей.</p></div></div>
     <div class="tiles-stats"><div><b class="num">${stats.users}</b><span class="small muted">участников</span></div><div><b class="num">${stats.posts}</b><span class="small muted">публикаций</span></div>
-      <div><b class="num">${stats.threads}</b><span class="small muted">тем</span></div><div><b class="num">${stats.messages}</b><span class="small muted">сообщений в чате</span></div></div>
+      <div><b class="num">${stats.threads}</b><span class="small muted">тем</span></div><div><b class="num">${stats.messages}</b><span class="small muted">сообщений в чате</span></div><div><b class="num">${stats.appeals}</b><span class="small muted">обжалований</span></div></div>
     ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Резервная копия</h2><p class="muted small" style="margin-bottom:10px">Все данные сайта одним файлом (без самих фото и паролей). Скачивайте раз в неделю.</p>
       <a class="btn" href="/api/admin/backup" download>${ic.save}Скачать копию</a></section>` : ''}
     ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Вход через Google и Telegram</h2>
@@ -2708,11 +2740,7 @@ async function pageAdmin() {
     <section class="section"><h2 style="margin-bottom:8px">Участники</h2>
       <input class="input" id="auQ" type="search" placeholder="Ник или имя" aria-label="Найти участника" style="margin-bottom:8px">
       <div class="list" id="auL"><div class="skel" style="height:120px"></div></div></section>
-    <h2 style="margin-bottom:4px">Открытые жалобы · ${reports.length}</h2>
-    <div class="list section">${reports.map((r) => `<div class="item">${r.reporter ? ava(r.reporter, 36) : `<span class="ava" style="width:36px;height:36px" aria-hidden="true">${ic.image}</span>`}<span style="min-width:0"><b>${esc(r.reason)}</b>
-      <span class="meta" style="display:block">${r.type === 'photo' ? `Фото персонажа «${esc(CG.get(r.targetId).name)}»` : kinds[r.type] || r.type} · ${r.reporter ? `от @${esc(r.reporter.username)}` : 'от гостя'}${r.contact ? `, контакт: ${esc(r.contact)}` : ''}, ${ago(r.createdAt)}</span>
-      ${r.type === 'post' ? `<button class="btn sm" style="margin-top:6px" data-open="${esc(r.targetId)}">Открыть</button>` : r.type === 'thread' ? `<a class="btn sm" style="margin-top:6px" href="#/forum/${esc(r.targetId)}">Открыть</a>` : ''}</span>
-      <button class="btn sm" data-res="${r.id}">Закрыть</button></div>`).join('') || '<div class="empty"><p>Жалоб нет.</p></div>'}</div>
+    <div id="modQ" class="section"><div class="skel" style="height:120px"></div></div>
     <section class="section"><h2 style="margin-bottom:6px">Персонажи от участников</h2><p class="muted small" style="margin-bottom:12px">Свои персонажи, которых участники предложили в общий каталог. После одобрения появятся у всех в выборе стиля.</p>
       <div class="list" id="adThemes"><div class="skel" style="height:80px"></div></div></section>
     <section class="section"><h2>Обложки персонажей</h2><p class="muted small" style="margin:6px 0 12px">Фото на карточке персонажа. Подходит только фото косплея, на которое есть права: своё, с письменного разрешения автора или под свободной лицензией. Официальные арты, кадры и скриншоты не принимаются. Без автора, лицензии и ссылки на источник обложка не показывается.</p>
@@ -2780,7 +2808,7 @@ async function pageAdmin() {
   const loadUsers = async () => drawUsers((await api('/admin/users?q=' + encodeURIComponent($('#auQ').value.trim()))).users);
   $('#auQ').oninput = () => { clearTimeout(tq); tq = setTimeout(loadUsers, 250); };
   loadUsers();
-  $$('[data-res]').forEach((b) => (b.onclick = async () => { await api(`/admin/reports/${b.dataset.res}/resolve`, { method: 'POST' }); b.closest('.item').remove(); toast('Жалоба закрыта'); }));
+  adminSafety($('#modQ')).catch((e) => { $('#modQ').textContent = e.message; });
   await loadChars(true);
   let target = null;
   const drawAd = () => {
@@ -2927,7 +2955,7 @@ async function route() {
     '': () => pageFeed(params), process: pageProcess, search: () => pageSearch(params), people: () => pagePeople(params),
     u: () => pageProfile(decodeURIComponent(parts[1] || '')), p: () => pagePost(parts[1]), saved: pageSaved, settings: pageSettings,
     notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : ''),
-    forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => pageEvents(params), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params),
+    forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => pageEvents(params), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
   };
   const fn = pages[parts[0] || ''];
   try {
@@ -2938,7 +2966,7 @@ async function route() {
     $('#retry').onclick = route;
   }
   if (!state.me) view().insertAdjacentHTML('beforeend', `<div class="guest-bar"><span><b>Cosplaygram</b> — костюмы, мастера и фестивали</span><button class="btn primary sm" data-act="register">Присоединиться</button></div>`);
-  const titles = { orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Чат', admin: 'Модерация', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
+  const titles = { orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Чат', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
   document.title = parts[0] ? `${titles[parts[0]] || ''} — Cosplaygram` : 'Cosplaygram';
 }
 

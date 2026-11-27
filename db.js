@@ -291,6 +291,82 @@ CREATE TABLE IF NOT EXISTS custom_themes (
   created_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS custom_themes_owner ON custom_themes (owner_id);
+-- ===== Безопасность сообщества (блокировки, приватность, жалобы, модерация) =====
+-- Кто может писать в личку: mutual — взаимные подписки, followers — подписчики, none — только те, кому человек написал сам
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dm_policy TEXT NOT NULL DEFAULT 'mutual';
+-- Кто может комментировать работы: all — все участники, friends — взаимные подписки, none — никто
+ALTER TABLE users ADD COLUMN IF NOT EXISTS comment_policy TEXT NOT NULL DEFAULT 'all';
+-- Кто видит профиль и работы: all — все, включая гостей; members — только участники; friends — взаимные подписки.
+-- У существующих профилей остаётся 'all' (как было); новые профили по умолчанию 'members' (см. /api/register)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS city_visible BOOLEAN NOT NULL DEFAULT TRUE;
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks(blocked_id);
+-- «Без звука»: уведомления и счётчик непрочитанных от этого человека не приходят, сообщения доходят
+CREATE TABLE IF NOT EXISTS mutes (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (user_id, target_id)
+);
+-- Личное сообщение от заблокированного: хранится у отправителя, но получателю не показывается
+ALTER TABLE dms ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE;
+-- Удаление «у всех»: текст стирается, остаётся отметка «Сообщение удалено»
+ALTER TABLE dms ADD COLUMN IF NOT EXISTS deleted_at DOUBLE PRECISION;
+ALTER TABLE dms ADD COLUMN IF NOT EXISTS deleted_by TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at DOUBLE PRECISION;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_by TEXT;
+-- Жалобы: категория, приоритет, снимок содержимого на момент жалобы (виден только модераторам), итог
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'other';
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS snapshot TEXT NOT NULL DEFAULT '';
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS target_user_id TEXT;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS outcome TEXT NOT NULL DEFAULT '';
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS resolved_at DOUBLE PRECISION;
+CREATE INDEX IF NOT EXISTS reports_open ON reports(resolved, priority DESC, created_at);
+-- Временный запрет писать (час, день, неделя)
+CREATE TABLE IF NOT EXISTS restrictions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  until DOUBLE PRECISION NOT NULL,
+  category TEXT NOT NULL DEFAULT 'other',
+  by_id TEXT,
+  created_at DOUBLE PRECISION NOT NULL,
+  lifted_at DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS restrictions_user ON restrictions(user_id, until);
+-- Журнал действий модераторов: кто, когда, что и по какой категории. Снимок удалённого — для обжалования
+CREATE TABLE IF NOT EXISTS mod_log (
+  id TEXT PRIMARY KEY,
+  mod_id TEXT,
+  action TEXT NOT NULL,
+  target_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'other',
+  snapshot TEXT NOT NULL DEFAULT '',
+  created_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mod_log_target ON mod_log(target_user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS appeals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  log_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at DOUBLE PRECISION NOT NULL,
+  decided_at DOUBLE PRECISION,
+  decided_by TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS appeals_once ON appeals(log_id);
+-- Сеансы: браузер и система одной строкой («Chrome, Android») и время последней активности — для списка сеансов
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS seen_at DOUBLE PRECISION;
 -- Настройки сайта, которые разработчик меняет в админ-панели (ключи входа и т. п.)
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
@@ -336,7 +412,8 @@ async function connect() {
 // Перенос всех данных из старой базы в новую (по порядку, чтобы не сломать связи между таблицами)
 const TABLES = ['users', 'sessions', 'images', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
   'threads', 'replies', 'events', 'event_going', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
-  'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes'];
+  'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
+  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals'];
 async function copyAll(src, dst, log = console.log) {
   for (const t of TABLES) {
     const [ex] = await src.query('SELECT to_regclass($1) AS r', ['public.' + t]);
