@@ -242,9 +242,9 @@ function charCard(t, on) {
   const ph = charArt(t.id);
   const st = charStats(t.id);
   const kind = [t.cat ? CG.CATS[t.cat] : '', st.cosplays ? `${st.cosplays} ${plural(st.cosplays, 'косплей', 'косплея', 'косплеев')}` : ''].filter(Boolean).join(', ');
-  return `<button type="button" class="char ${on ? 'on' : ''} ${ph ? 'has-photo' : ''}" data-char="${t.id}" style="${CG.styleAttr(t)}" aria-pressed="${!!on}" aria-label="${esc(t.name)}${t.from ? ', ' + esc(t.from) : ''}">
-    <span class="art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(t.name)}" loading="lazy" decoding="async"><span class="cr">${esc(ph.credit)}</span>` : `<i class="mono" aria-hidden="true">${esc(t.name.trim().charAt(0))}</i><b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
-    <span class="meta"><span class="nm">${esc(t.name)}</span>${t.from ? `<span class="fr">${esc(t.from)}</span>` : ''}${kind ? `<span class="fr k">${esc(kind)}</span>` : ''}</span>
+  return `<button type="button" class="char ${on ? 'on' : ''} ${ph ? 'has-photo' : ''}" data-char="${t.id}" style="${CG.styleAttr(t)}" aria-pressed="${!!on}" aria-label="${esc(charName(t))}${t.from ? ', ' + esc(charWork(t)) : ''}">
+    <span class="art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(charName(t))}" loading="lazy" decoding="async"><span class="cr">${esc(ph.credit)}</span>` : `<i class="mono" aria-hidden="true">${esc(t.name.trim().charAt(0))}</i><b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
+    <span class="meta"><span class="nm notranslate" translate="no">${esc(charName(t))}</span>${t.from ? `<span class="fr notranslate" translate="no" title="${esc(charWork(t))}">${esc(charWork(t))}</span>` : ''}${kind ? `<span class="fr k">${esc(kind)}</span>` : ''}</span>
     <span class="ok">${ic.check}</span></button>`;
 }
 const CHAR_TABS = [['', 'Популярные'], ['anime', 'Аниме'], ['manga', 'Манга'], ['book', 'Книги'], ['film', 'Фильмы и сериалы'], ['game', 'Игры'], ['classic', 'Классика']];
@@ -252,6 +252,21 @@ const charTabList = () => (state.me ? [CHAR_TABS[0], ['mine', 'Свои'], ...CH
 // Персонажи вкладки cat ('' — весь каталог), с поиском по всем названиям (см. shared/search.js).
 // Поиск идёт внутри выбранной вкладки; на «Популярных» — по всему каталогу.
 const inCat = (t, cat) => (cat === '' ? true : cat === 'classic' ? !t.cat : cat === 'mine' ? t.custom && t.mine : t.cat === cat);
+// Язык интерфейса. Имена персонажей и названия произведений показываем официальными
+// (русские — из themes.js, на других языках — международные из shared/names.js) и не отдаём
+// машинному переводчику: он переводит названия дословно.
+const LANG = CGLang.current();
+const charName = (t) => CGNames.name(t, LANG);
+const charWork = (t) => CGNames.work(t, LANG);
+const nt = (text) => `<span class="notranslate" translate="no">${esc(text)}</span>`;
+// Текст участника (подпись, комментарий, «о себе», форум) показываем так, как он написан:
+// автоматический перевод страницы его не трогает. Перевести можно отдельной ссылкой —
+// текст уйдёт в Google Переводчик только по нажатию. Личные сообщения перевода не получают вовсе.
+const ugcAttr = 'class="ugc notranslate" translate="no"';
+const mtLink = (text) => (LANG === 'ru' || !String(text || '').trim()
+  ? ''
+  : `<a class="mt-link small" href="https://translate.google.com/?sl=auto&tl=${encodeURIComponent(LANG)}&op=translate&text=${encodeURIComponent(String(text).slice(0, 4500))}" target="_blank" rel="noopener noreferrer nofollow">Перевести в Google Переводчике</a>`);
+
 function charsFor(cat, query = '') {
   // свои персонажи участников видны всем после проверки модератором; свои — всегда во вкладке «Свои»
   const visible = CG.THEMES.filter((t) => t.id !== 'my-preview' && (!t.custom || t.status === 'public' || t.mine));
@@ -348,10 +363,10 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     detail.hidden = false;
     CG.apply(id);
     detail.innerHTML = `<button type="button" class="btn sm ghost" data-back>${ic.left || '←'} Все персонажи</button>
-      <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(t.name)}">` : `<b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}</span>
-        <span class="cd-t"><span class="small">${t.cat ? esc(CG.CATS[t.cat]) : 'Стиль Cosplaygram'}</span><b>${esc(t.name)}</b><span>${esc(t.from)}</span></span></div>
+      <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(charName(t))}">` : `<b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}</span>
+        <span class="cd-t"><span class="small">${t.cat ? esc(CG.CATS[t.cat]) : 'Стиль Cosplaygram'}</span><b>${nt(charName(t))}</b><span>${nt(charWork(t))}</span></span></div>
       ${ph ? `<p class="cd-credit small muted">Фото косплея. ${ph.href ? `<a class="link" href="${esc(ph.href)}" target="_blank" rel="noopener noreferrer">${esc(ph.credit.replace(/^Фото: /, ''))}</a>` : esc(ph.credit)}. <button type="button" class="link-btn" data-photo-report="${esc(id)}">Ошибка в подписи или просьба убрать фото</button></p>` : ''}
-      <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `Выбрать стиль «${esc(t.name)}»`}</button>
+      <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `Выбрать стиль «${nt(charName(t))}»`}</button>
       <h3 class="cd-h">Косплеи</h3><div class="cd-grid" id="cdG"><div class="skel" style="height:140px"></div></div>`;
     $('[data-back]', detail).onclick = showGrid;
     $('[data-choose]', detail).onclick = () => choose(id);
@@ -364,7 +379,7 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     const c = charData.commons[id];
     if (c) tiles.push(`<a class="cd-tile" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer" aria-label="Фото косплея с Wikimedia Commons: ${esc(c.author)}, ${esc(c.license)}"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></a>`);
     if (t.custom && t.photo) tiles.unshift(`<span class="cd-tile"><img src="${esc(t.photo)}" alt="Косплей @${esc(t.by)}" loading="lazy"><span>@${esc(t.by)}</span></span>`);
-    $('#cdG', detail).innerHTML = tiles.join('') || `<p class="muted" style="grid-column:1/-1">Пока никто не показал косплей ${esc(t.name)}. Станьте первым!</p>`;
+    $('#cdG', detail).innerHTML = tiles.join('') || `<p class="muted" style="grid-column:1/-1">Пока никто не показал косплей ${nt(charName(t))}. Станьте первым!</p>`;
     if (!inOverlay) bindCards(detail);
   }
   grid.addEventListener('click', (e) => {
@@ -387,7 +402,7 @@ function openPicker({ onboarding = false } = {}) {
       <p class="muted">Нажмите на персонажа — откроются его косплеи и кнопка «Выбрать стиль». Сайт оденется в цвета и шрифт персонажа.</p></div>
     <div class="tabs">${charTabs()}</div>
     <div class="body"><div class="char-grid"></div></div>
-    <div class="foot"><div class="t"><span class="small muted">Ваш стиль</span><b id="pkN">${esc(CG.get(prev).name)}</b></div>
+    <div class="foot"><div class="t"><span class="small muted">Ваш стиль</span><b id="pkN" class="notranslate" translate="no">${esc(charName(CG.get(prev)))}</b></div>
       <button class="btn primary lg" id="pkOk">Готово</button></div>
   </div>`, {
     onClose: () => {
@@ -397,7 +412,7 @@ function openPicker({ onboarding = false } = {}) {
     },
   });
   const holder = $('.picker', o);
-  bindCharPicker(holder, (t) => { $('#pkN', o).textContent = t.name; });
+  bindCharPicker(holder, (t) => { $('#pkN', o).textContent = charName(t); });
   $('#pkOk', o).onclick = async () => {
     chosen = true;
     const id = holder.dataset.sel || prev;
@@ -570,10 +585,22 @@ function openThemeMaker(edit = null, name = '') {
 /* ================= оверлеи (листы) ================= */
 let overlayCb = null;
 let skipPop = false;
+// Окна: фокус переходит внутрь, Tab не уходит за пределы окна, после закрытия фокус
+// возвращается на кнопку, которая окно открыла
+let overlayOpener = null;
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function focusIntoOverlay(o) {
+  const dlg = o.querySelector('[role=dialog]') || o.firstElementChild;
+  if (!dlg) return;
+  if (!dlg.hasAttribute('tabindex')) dlg.setAttribute('tabindex', '-1');
+  const auto = dlg.querySelector('[autofocus]');
+  (auto || dlg).focus({ preventScroll: true });
+}
 function openOverlay(html, { onClose, full } = {}) {
   closeMenu();
   const o = $('#overlay');
   const wasOpen = !o.hidden;
+  if (!wasOpen) overlayOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   if (wasOpen && overlayCb) { const cb = overlayCb; overlayCb = null; cb(); }
   o.innerHTML = html;
   o.className = 'overlay' + (full ? ' full' : '');
@@ -582,6 +609,7 @@ function openOverlay(html, { onClose, full } = {}) {
   overlayCb = onClose || null;
   o.onclick = (e) => { if (e.target === o || e.target.closest('[data-close]')) closeOverlay(); };
   if (!wasOpen) history.pushState({ cgOverlay: 1 }, '');
+  requestAnimationFrame(() => { if (!o.hidden && !o.contains(document.activeElement)) focusIntoOverlay(o); });
   return o;
 }
 function closeOverlay({ fromPop = false, silent = false } = {}) {
@@ -595,6 +623,8 @@ function closeOverlay({ fromPop = false, silent = false } = {}) {
   overlayCb = null;
   if (cb) cb();
   if (!fromPop && !silent && history.state?.cgOverlay) { skipPop = true; history.back(); }
+  if (overlayOpener?.isConnected) overlayOpener.focus({ preventScroll: true });
+  overlayOpener = null;
 }
 window.addEventListener('popstate', () => {
   if (skipPop) { skipPop = false; return; }
@@ -603,6 +633,15 @@ window.addEventListener('popstate', () => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('#overlay').hidden) closeOverlay(); else closeMenu(); }
+  // Tab внутри открытого окна ходит по кругу
+  if (e.key === 'Tab' && !$('#overlay').hidden) {
+    const items = $$(FOCUSABLE, $('#overlay')).filter((el) => el.offsetParent !== null || el === document.activeElement);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !$('#overlay').contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
 });
 const sheet = (title, body, cls = '') =>
   `<div class="sheet ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grab"></div>
@@ -612,6 +651,14 @@ const sheet = (title, body, cls = '') =>
 /* ================= шапка, меню, навигация ================= */
 // Разделы. На компьютере (боковая колонка) показываются с иконками;
 // пункты с rail: true есть только в колонке — на телефоне и планшете это иконки в шапке
+// Разделы, открытые гостю без профиля
+const GUEST_NAV = [
+  { k: '', href: '#/', label: 'Персонажи' },
+  { k: 'people', href: '#/people?kind=master', label: 'Мастера' },
+  { k: 'events', href: '#/events', label: 'Мероприятия' },
+  { k: 'forum', href: '#/forum', label: 'Форум' },
+  { k: 'plans', href: '#/plans', label: 'Подписки' },
+];
 const NAV = [
   { k: '', href: '#/', label: 'Главная', icon: 'home' },
   { k: 'search', href: '#/search', label: 'Поиск', icon: 'search', rail: true },
@@ -630,7 +677,9 @@ function renderChrome() {
   const k = curKey();
   const me = state.me;
   document.body.classList.toggle('signed', !!me);
-  $('#topNav').innerHTML = me
+  $('#topNav').innerHTML = !me
+    ? GUEST_NAV.map((n) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}"${n.k === k ? ' aria-current="page"' : ''}><span>${n.label}</span></a>`).join('')
+    : me
     ? NAV.map((n) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
       + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}Опубликовать</button>`
     : '';
@@ -663,7 +712,7 @@ function openMenu() {
   const canInstall = !isStandalone() && (state.installEvt || isIOS());
   $('#menuRoot').innerHTML = `<div class="menu-scrim mob-only" data-mclose></div>
   <nav class="menu" aria-label="Меню профиля"><div class="grab mob-only"></div>
-    <a class="mh" href="${userLink(me)}">${ava(me, 44)}<div style="min-width:0"><b>${esc(me.name)}</b><span>@${esc(me.username)} · ${esc(t.name)}</span></div></a>
+    <a class="mh" href="${userLink(me)}">${ava(me, 44)}<div style="min-width:0"><b>${esc(me.name)}</b><span>@${esc(me.username)} · ${nt(charName(t))}</span></div></a>
     <a href="${userLink(me)}">${ic.user}Мой профиль</a>
     <a href="#/messages" class="mob-only">${ic.mail}Сообщения${state.unreadDm ? `<span class="r">${state.unreadDm} новых</span>` : ''}</a>
     <a href="#/orders">${ic.bag}Заказы</a>
@@ -673,7 +722,7 @@ function openMenu() {
     <a href="#/chat" class="mob-only">${ic.chat}Чат</a>
     <a href="#/people" class="mob-only">${ic.users}Люди</a>
     <div class="sep"></div>
-    <button class="mi" data-act="picker">${ic.palette}Сменить персонажа<span class="r">${esc(t.name)}</span></button>
+    <button class="mi" data-act="picker">${ic.palette}Сменить персонажа<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
     <a href="#/settings">${ic.gear}Настройки профиля</a>
     <a href="#/plans">${ic.verified}Подписка: ${planOf(state.me).name}</a>
     <button class="mi" data-act="lang">${ic.globe}Язык<span class="r notranslate" translate="no">${esc(CGLang.name(CGLang.current()))}</span></button>
@@ -706,12 +755,29 @@ document.addEventListener('click', (e) => {
 /* ================= язык ================= */
 function openLang() {
   const cur = CGLang.current();
-  const o = openOverlay(sheet('Язык', `<p class="muted" style="margin-bottom:12px">Сайт переводится автоматически. Публикации и сообщения тоже показываются на выбранном языке.</p>
+  const o = openOverlay(sheet('Язык', `<div class="lang-note">
+      <p>Cosplaygram написан на русском. Остальные языки — <b>машинный перевод Google Переводчика</b>: текст интерфейса отправляется в Google и переводится автоматически, поэтому возможны неточности. Переводы не проверены носителями языка, в том числе казахский.</p>
+      <p>Не переводятся: имена персонажей и названия произведений (показываем официальные международные), публикации и комментарии участников (рядом есть ссылка «Перевести»), личные сообщения и чаты — они не отправляются в Google.</p>
+      ${cur !== 'ru' ? '<button type="button" class="btn sm" data-lang-orig>Показать оригинал на русском</button>' : ''}</div>
     <input class="input" id="lgQ" type="search" placeholder="Найти язык" aria-label="Найти язык" style="margin-bottom:10px">
-    <div class="lang-list notranslate" translate="no" id="lgL">${CGLang.LANGS.map(([c, n, r]) => `<button type="button" class="lang-item ${c === cur ? 'on' : ''}" data-lang="${c}" data-s="${esc((n + ' ' + r + ' ' + c).toLowerCase())}"><b>${esc(n)}</b><span>${esc(r)}</span>${c === cur ? ic.check : ''}</button>`).join('')}</div>`));
+    <div class="lang-list notranslate" translate="no" id="lgL" role="list">${CGLang.LANGS.map(([c, n, r]) => `<button type="button" role="listitem" class="lang-item ${c === cur ? 'on' : ''}" data-lang="${c}" lang="${c}" aria-current="${c === cur}" data-s="${esc((n + ' ' + r + ' ' + c).toLowerCase())}"><b>${esc(n)}</b><span>${esc(r)}${c === 'ru' ? ', оригинал' : ', машинный перевод'}</span>${c === cur ? ic.check : ''}</button>`).join('')}</div>`));
   $('#lgQ', o).oninput = (e) => { const t = e.target.value.trim().toLowerCase(); $$('.lang-item', o).forEach((b) => (b.hidden = !!t && !b.dataset.s.includes(t))); };
   $$('.lang-item', o).forEach((b) => (b.onclick = () => { if (b.dataset.lang !== cur) CGLang.set(b.dataset.lang); else closeOverlay(); }));
+  $('[data-lang-orig]', o)?.addEventListener('click', () => CGLang.set('ru'));
   if (!isMobile()) setTimeout(() => $('#lgQ', o)?.focus(), 80);
+}
+
+// Полоса над страницей, когда включён машинный перевод: что переведено и как вернуть оригинал
+function renderMtNotice() {
+  if (LANG === 'ru' || $('#mtBar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'mtBar';
+  bar.className = 'mt-bar';
+  bar.setAttribute('role', 'note');
+  bar.innerHTML = `<span>Страница переведена автоматически (Google Переводчик). Названия, публикации и личные сообщения показаны как написаны.</span>
+    <span class="mt-acts"><button type="button" class="btn sm ghost" data-act="lang">Подробнее</button><button type="button" class="btn sm" data-mt-orig>Оригинал на русском</button></span>`;
+  $('#view').before(bar);
+  $('[data-mt-orig]', bar).onclick = () => CGLang.set('ru');
 }
 
 async function install() {
@@ -732,9 +798,41 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); stat
 
 /* ================= вход и регистрация ================= */
 function requireAuth(fn) { if (state.me) return fn(); openAuth('register', fn); }
+// Перед созданием профиля: возрастное правило, что увидят другие, согласие с правилами.
+// Флажки обязательны и на сервере (requireConsent). Дату рождения не спрашиваем.
+const consentBlock = (p) => `<details class="visibility"><summary>Что увидят другие участники</summary>
+    <p>Видно всем: ник, имя, фото профиля, роль, страна и город, «лучшее качество», публикации и комментарии.</p>
+    <p>Не видно никому: почта и пароль. Личные сообщения видят только собеседники.</p></details>
+  <div class="consent" role="group" aria-label="Подтверждения">
+    <label class="check"><input type="checkbox" name="ageOk" id="${p}-age" required> <span>Мне есть 14 лет</span></label>
+    <label class="check"><input type="checkbox" name="termsOk" id="${p}-terms" required> <span>Принимаю <a href="/terms" target="_blank" rel="noopener">правила</a> и <a href="/privacy" target="_blank" rel="noopener">политику конфиденциальности</a></span></label>
+    <p class="hint">Cosplaygram для тех, кому есть 14 лет. Если вам меньше, пожалуйста, не создавайте профиль.</p>
+  </div>`;
+// Проверка формы до отправки: отмечаем неверные поля и ставим фокус на первое
+function validateForm(form, rules) {
+  let first = null;
+  const msgs = [];
+  for (const [sel, test, msg] of rules) {
+    const el = form.querySelector(sel);
+    if (!el) continue;
+    const ok = test(el.type === 'checkbox' ? el.checked : String(el.value || '').trim());
+    el.setAttribute('aria-invalid', String(!ok));
+    if (!ok) { msgs.push(msg); first ||= el; }
+  }
+  first?.focus();
+  return msgs;
+}
+const SIGNUP_RULES = [
+  ['[name=email]', (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Укажите почту, например name@mail.ru'],
+  ['[name=username]', (v) => /^@?[a-zA-Z0-9_.]{3,30}$/.test(v), 'Ник: от 3 до 30 символов — латиница, цифры, точка или _'],
+  ['[name=password]', (v) => v.length >= 8, 'Пароль должен быть не короче 8 символов'],
+  ['[name=ageOk]', (v) => v, 'Подтвердите, что вам есть 14 лет'],
+  ['[name=termsOk]', (v) => v, 'Примите правила и политику конфиденциальности'],
+];
+
 const pwField = (id, name, ac, ph) =>
   `<div class="pw"><input class="input" id="${id}" type="password" name="${name}" autocomplete="${ac}" required placeholder="${ph}">
-   <button type="button" class="iconbtn" data-eye="${id}" aria-label="Показать пароль">${ic.eye}</button></div>`;
+   <button type="button" class="iconbtn" data-eye="${id}" aria-label="Показать пароль" aria-pressed="false" aria-controls="${id}">${ic.eye}</button></div>`;
 function bindEyes(root) {
   $$('[data-eye]', root).forEach((b) => (b.onclick = () => {
     const i = $('#' + b.dataset.eye, root);
@@ -742,6 +840,7 @@ function bindEyes(root) {
     i.type = show ? 'text' : 'password';
     b.innerHTML = show ? ic.eyeOff : ic.eye;
     b.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
+    b.setAttribute('aria-pressed', String(show));
   }));
 }
 
@@ -749,25 +848,28 @@ function openAuth(mode = 'login', after) {
   const reg = mode === 'register';
   const t = CG.get(CG.stored() || 'classic');
   const o = openOverlay(sheet(reg ? 'Регистрация' : 'Вход', `
-    <p class="muted" style="margin-bottom:16px">${reg ? `Ваш стиль: <b style="color:var(--accent)">${esc(t.name)}</b>. Его можно поменять потом.` : 'С возвращением! Войдите удобным способом.'}</p>
+    <p class="muted" style="margin-bottom:16px">${reg ? `Ваш стиль: <b style="color:var(--accent)">${nt(charName(t))}</b>. Его можно поменять потом.` : 'С возвращением! Войдите удобным способом.'}</p>
     <div class="social" id="socBox" hidden></div>
     <form class="form" id="authForm" novalidate>
+      ${reg ? '<p class="hint req-note">Обязательно: почта, ник и пароль. Остальное можно заполнить потом.</p>' : ''}
       ${reg ? photoField('au-ph', null, 'Необязательно — можно добавить потом') : ''}
       ${reg ? `<div class="field"><label for="au-mail">Почта</label><input class="input" id="au-mail" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="name@mail.ru">
         <p class="hint">По почте и паролю вы будете входить. Другие участники её не видят.</p></div>` : ''}
       <div class="field"><label for="au-user">${reg ? 'Ник' : 'Почта или ник'}</label><input class="input" id="au-user" name="username" autocomplete="${reg ? 'nickname' : 'username'}" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="${reg ? 'например, aru.cos' : 'name@mail.ru или aru.cos'}"></div>
-      ${reg ? `<div class="field"><label for="au-name">Имя</label><input class="input" id="au-name" name="name" autocomplete="given-name" placeholder="Как вас называть"></div>
+      ${reg ? `<div class="field"><label for="au-name">Имя <span class="muted">(необязательно)</span></label><input class="input" id="au-name" name="name" autocomplete="given-name" placeholder="Как вас называть"></div>
         ${kindPick('cosplayer', 'au-kind')}
-        <div class="field"><label for="au-spec">Ваше лучшее качество</label><input class="input" id="au-spec" name="specialty" maxlength="60" placeholder="Необязательно">
+        <div class="field"><label for="au-spec">Ваше лучшее качество <span class="muted">(необязательно)</span></label><input class="input" id="au-spec" name="specialty" maxlength="60" placeholder="Необязательно">
           <p class="hint">Крафт, вигмейкинг, грим, сценическое выступление, макияж и т. д.</p></div>
         <div class="row"><div class="field"><label for="au-country">Страна</label><select class="input" id="au-country" name="country" autocomplete="country">${countryOptions(C.guess())}</select></div>
-        <div class="field"><label for="au-city">Город</label><input class="input" id="au-city" name="city" autocomplete="address-level2" placeholder="Необязательно"></div></div>` : ''}
+        <div class="field"><label for="au-city">Город <span class="muted">(необязательно)</span></label><input class="input" id="au-city" name="city" autocomplete="address-level2" placeholder="Необязательно"></div></div>` : ''}
       <div class="field"><label for="au-pass">Пароль</label>${pwField('au-pass', 'password', reg ? 'new-password' : 'current-password', reg ? 'Не короче 8 символов' : '')}</div>
-      ${reg ? '<p class="hint">Ник — латиницей, от 3 символов: буквы, цифры, точка или _.</p>' : ''}
+      ${reg ? '<p class="hint">Ник — латиницей, от 3 символов: буквы, цифры, точка или _.</p>' + consentBlock('au') : ''}
       <p class="error" id="authErr" role="alert" hidden></p>
       <button class="btn primary lg block" type="submit">${reg ? 'Создать профиль' : 'Войти'}</button>
       <button type="button" class="btn ghost block" id="authSwitch">${reg ? 'Уже есть профиль? Войти' : 'Нет профиля? Зарегистрироваться'}</button>
-      <p class="hint" style="text-align:center">Продолжая, вы соглашаетесь с <a href="/terms" target="_blank" rel="noopener">правилами</a> и <a href="/privacy" target="_blank" rel="noopener">политикой конфиденциальности</a>.</p>
+      ${reg ? '' : `<details class="visibility"><summary>Забыли пароль?</summary>
+        <p>Восстановления пароля по почте пока нет. Если к профилю привязан Google или Telegram, войдите через него выше и задайте новый пароль в настройках, в разделе «Пароль».</p></details>
+        <p class="hint" style="text-align:center"><a href="/terms" target="_blank" rel="noopener">Правила</a> и <a href="/privacy" target="_blank" rel="noopener">политика конфиденциальности</a>.</p>`}
     </form>`));
   bindEyes(o);
   let avatar = null;
@@ -778,9 +880,14 @@ function openAuth(mode = 'login', after) {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
     const err = $('#authErr', o);
+    const problems = validateForm(e.target, reg ? SIGNUP_RULES : [
+      ['[name=username]', (v) => v.length > 0, 'Укажите почту или ник'],
+      ['[name=password]', (v) => v.length > 0, 'Введите пароль'],
+    ]);
+    if (problems.length) { err.textContent = problems.join('. ') + '.'; err.hidden = false; return; }
     const body = Object.fromEntries(new FormData(e.target));
     body.username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
-    if (reg) { body.email = String(body.email || '').trim().toLowerCase(); body.theme = CG.stored() || ''; if (avatar) body.avatar = avatar; }
+    if (reg) { body.ageOk = true; body.termsOk = true; body.email = String(body.email || '').trim().toLowerCase(); body.theme = CG.stored() || ''; if (avatar) body.avatar = avatar; }
     btn.disabled = true;
     try {
       const { user } = await api(reg ? '/register' : '/login', { body });
@@ -883,15 +990,15 @@ function openSocialSignup(s, after) {
       ${photoField('sg-ph', s.avatar, s.avatar ? `Фото из ${PROV[s.provider] || 'аккаунта'} — можно поменять` : 'Необязательно — можно добавить потом')}
       <div class="field"><label for="sg-user">Ник</label><input class="input" id="sg-user" name="username" value="${esc(s.username || '')}" autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="30">
         <p class="hint">Латиницей, от 3 символов: буквы, цифры, точка или _.</p></div>
-      <div class="field"><label for="sg-name">Имя</label><input class="input" id="sg-name" name="name" value="${esc(s.name || '')}" maxlength="60" placeholder="Как вас называть"></div>
+      <div class="field"><label for="sg-name">Имя <span class="muted">(необязательно)</span></label><input class="input" id="sg-name" name="name" value="${esc(s.name || '')}" maxlength="60" placeholder="Как вас называть"></div>
       ${kindPick('cosplayer', 'sg-kind')}
-      <div class="field"><label for="sg-spec">Ваше лучшее качество</label><input class="input" id="sg-spec" name="specialty" maxlength="60" placeholder="Необязательно">
+      <div class="field"><label for="sg-spec">Ваше лучшее качество <span class="muted">(необязательно)</span></label><input class="input" id="sg-spec" name="specialty" maxlength="60" placeholder="Необязательно">
         <p class="hint">Крафт, вигмейкинг, грим, сценическое выступление, макияж и т. д.</p></div>
       <div class="row"><div class="field"><label for="sg-country">Страна</label><select class="input" id="sg-country" name="country">${countryOptions(C.guess())}</select></div>
-        <div class="field"><label for="sg-city">Город</label><input class="input" id="sg-city" name="city" placeholder="Необязательно"></div></div>
+        <div class="field"><label for="sg-city">Город <span class="muted">(необязательно)</span></label><input class="input" id="sg-city" name="city" placeholder="Необязательно"></div></div>
+      ${consentBlock('sg')}
       <p class="error" id="sgErr" role="alert" hidden></p>
       <button class="btn primary lg block" type="submit">Создать профиль</button>
-      <p class="hint" style="text-align:center">Создавая профиль, вы соглашаетесь с <a href="/terms" target="_blank" rel="noopener">правилами</a> и <a href="/privacy" target="_blank" rel="noopener">политикой конфиденциальности</a>.</p>
     </form>`));
   let avatar = null;
   bindPhoto(o, 'sg-ph', (d) => (avatar = d));
@@ -899,8 +1006,12 @@ function openSocialSignup(s, after) {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
     const err = $('#sgErr', o);
+    const problems = validateForm(e.target, SIGNUP_RULES.filter(([sel]) => !/email|password/.test(sel)));
+    if (problems.length) { err.textContent = problems.join('. ') + '.'; err.hidden = false; return; }
     const body = Object.fromEntries(new FormData(e.target));
     body.username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
+    body.ageOk = true;
+    body.termsOk = true;
     body.ticket = s.ticket;
     body.theme = CG.stored() || '';
     if (avatar) body.avatar = avatar;
@@ -1026,7 +1137,7 @@ function card(p) {
       <span class="tl">${p.kind === 'process' ? '<span class="pill dark">Процесс</span>' : ''}${p.source ? `<span class="pill dark">${SOURCES[p.source]}</span>` : ''}</span>
       ${p.slides.length > 1 ? `<span class="tr"><span class="pill dark num">${p.slides.length}</span></span>` : ''}
     </button>
-    <div class="card-t">${esc(p.character || 'Без названия')}</div>
+    <div class="card-t notranslate" translate="no">${esc(p.character || 'Без названия')}</div>
     <div class="card-m"><a class="au" href="${userLink(a)}">${ava(a, 20)}<span>${esc(a.username)}</span></a>${likeBtn(p)}</div>
   </article>`;
 }
@@ -1102,7 +1213,7 @@ function bindCarousel(c, onDouble) {
 
 const commentHtml = (c, p) => {
   const can = state.me && (state.me.id === c.authorId || state.me.id === p.authorId || isMod(state.me));
-  return `<div class="comment">${ava(c.author, 30)}<div class="t"><a href="${userLink(c.author)}"><b>${esc(c.author?.username)}</b></a>${esc(c.text)}
+  return `<div class="comment">${ava(c.author, 30)}<div class="t"><a href="${userLink(c.author)}"><b>${esc(c.author?.username)}</b></a><span ${ugcAttr}>${esc(c.text)}</span>
     <div class="small muted">${ago(c.createdAt)}</div></div>
     ${can ? `<button class="iconbtn" data-delc="${c.id}" aria-label="Удалить комментарий">${ic.trash}</button>` : ''}</div>`;
 };
@@ -1122,9 +1233,9 @@ function detailHtml(p, page) {
         ${page ? '' : `<button class="iconbtn" data-close aria-label="Закрыть">${ic.close}</button>`}
       </div>
       <div class="scroll">
-        <div><div class="title">${esc(p.character || 'Без названия')}</div>${sub ? `<div class="muted small" style="margin-top:4px">${esc(sub)}</div>` : ''}
-          ${p.charId && CG.get(p.charId).id === p.charId ? `<a class="chip tag" style="margin-top:8px" href="#/?char=${p.charId}">Все косплеи: ${esc(CG.get(p.charId).name)}</a>` : ''}</div>
-        ${p.caption ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(p.caption)}</p>` : ''}
+        <div><div class="title notranslate" translate="no">${esc(p.character || 'Без названия')}</div>${sub ? `<div class="muted small" style="margin-top:4px">${esc(sub)}</div>` : ''}
+          ${p.charId && CG.get(p.charId).id === p.charId ? `<a class="chip tag" style="margin-top:8px" href="#/?char=${p.charId}">Все косплеи: ${nt(charName(CG.get(p.charId)))}</a>` : ''}</div>
+        ${p.caption ? `<div><p ${ugcAttr} style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(p.caption)}</p>${mtLink(p.caption)}</div>` : ''}
         ${p.materials.length ? `<div class="chips wrap">${p.materials.map((m) => `<a class="chip tag" href="#/search?q=${encodeURIComponent(m)}">${esc(m)}</a>`).join('')}</div>` : ''}
         ${p.hours ? `<div class="small muted"><b style="color:var(--ink)">${p.hours}</b> ${plural(p.hours, 'час', 'часа', 'часов')} работы</div>` : ''}
         <div class="hr"></div>
@@ -1248,7 +1359,7 @@ function bindCharInput(root, hint) {
       $('#cr-src', root).value = CAT_TO_SOURCE[t.cat];
       const fa = $('[name=fandom]', root);
       if (fa && !fa.value) fa.value = t.from;
-      if (hint) hint.textContent = `Персонаж из каталога: ${t.name} · ${t.from}. Фото появится на его карточке.`;
+      if (hint) hint.textContent = `Персонаж из каталога: ${charName(t)}, ${charWork(t)}. Фото появится на его карточке.`;
     } else if (hint) hint.textContent = 'Если персонаж есть в каталоге, ваше фото появится на его карточке.';
   };
   inp.addEventListener('input', sync);
@@ -1431,8 +1542,9 @@ function pageLanding() {
         <div class="land-acts"><button class="btn primary lg" data-act="register">Зарегистрироваться</button><button class="btn lg" data-act="login">Войти</button></div>
       </div>
     </header>
-    <div id="land" data-sel="${sel}">${charTabs()}<div class="char-grid"></div></div>
-    <div class="land-cta" aria-live="polite"><div class="t"><span class="small muted">Ваш стиль</span><b id="lnN">${esc(CG.get(sel).name)}</b></div>
+    <nav class="land-links" aria-label="Разделы для гостей"><a href="#/people?kind=master">Мастера и фотографы</a><a href="#/events">Мероприятия</a><a href="#/forum">Форум</a><a href="#/plans">Подписки</a><a href="/terms" target="_blank" rel="noopener">Правила</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a></nav>
+    <div id="land" data-sel="${sel}">${charTabs()}<p class="small muted land-how">Нажмите на персонажа: сайт сразу примет его цвета, а внизу откроются косплеи участников и кнопка «Выбрать стиль».</p><div class="char-grid"></div></div>
+    <div class="land-cta" aria-live="polite"><div class="t"><span class="small muted">Ваш стиль</span><b id="lnN" class="notranslate" translate="no">${esc(charName(CG.get(sel)))}</b></div>
       <div class="acts"><button class="btn" data-act="login">Войти</button><button class="btn primary" data-act="register">Зарегистрироваться</button></div></div>
     <dl class="perks">
       <div><dt>Процесс по шагам</dt><dd>От выкройки до готового образа, с подписью к каждому фото.</dd></div>
@@ -1442,7 +1554,7 @@ function pageLanding() {
     </dl>
     <p class="hint">Нажмите на персонажа, чтобы увидеть косплеи участников и свободные фото с Wikimedia Commons. <a class="link" href="#/credits">Авторы фото</a>, <a class="link" href="#/plans">подписки</a>.</p>
   </section>`;
-  bindCharPicker($('#land'), (t) => { CG.store(t.id); $('#lnN').textContent = t.name; }, { limit: 18 });
+  bindCharPicker($('#land'), (t) => { CG.store(t.id); $('#lnN').textContent = charName(t); }, { limit: 18 });
 }
 
 /* ================= лента ================= */
@@ -1465,7 +1577,7 @@ function spotlight(top, month) {
     <button class="pic" data-open="${p.id}" aria-label="Открыть: ${esc(p.character)}"><img src="${esc(p.slides[0]?.image)}" alt=""></button>
     <div class="body">
       <span class="kick">${ic.trophy}Костюм месяца<span class="mo"> · ${esc(monthLabel(month))}</span></span>
-      <h1>${esc(p.character)}</h1>
+      <h1 class="notranslate" translate="no">${esc(p.character)}</h1>
       ${who(p.author, p.author?.city, 30)}
       <div class="facts"><span><b class="num">${p.score}</b>${plural(p.score, 'голос', 'голоса', 'голосов')}</span>${p.hours ? `<span><b class="num">${p.hours}</b>${plural(p.hours, 'час', 'часа', 'часов')} работы</span>` : ''}</div>
       <div class="acts"><button class="btn primary" data-open="${p.id}">Смотреть</button>
@@ -1539,9 +1651,9 @@ async function pageCharFeed(id) {
   const { posts } = await api(feedQuery('char:' + id));
   const ph = charPhoto(id);
   view().innerHTML = `<div class="page-head"><div class="who">${ph ? `<img src="${esc(ph.src)}" alt="" style="width:64px;height:80px;border-radius:14px;object-fit:cover">` : ''}
-      <div><h1>${esc(t.name)}</h1><p class="muted">${esc(t.from)} · ${posts.length} ${plural(posts.length, 'косплей', 'косплея', 'косплеев')} на Cosplaygram</p></div></div>
+      <div><h1>${nt(charName(t))}</h1><p class="muted">${nt(charWork(t))}, ${posts.length} ${plural(posts.length, 'косплей', 'косплея', 'косплеев')} на Cosplaygram</p></div></div>
     <button class="btn primary" data-act="create">${ic.plus}Показать свой косплей</button></div>
-    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>` : `<div class="empty"><h2>Пока никто не показал косплей ${esc(t.name)}</h2><p>Станьте первым — ваше фото появится на карточке персонажа.</p></div>`}`;
+    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>` : `<div class="empty"><h2>Пока никто не показал косплей ${nt(charName(t))}</h2><p>Станьте первым — ваше фото появится на карточке персонажа.</p></div>`}`;
   bindCards(view());
 }
 
@@ -1659,7 +1771,7 @@ async function pageProfile(username) {
       ${rating.count ? `<div class="small" style="margin-top:2px">${stars(rating.avg)} <b>${String(rating.avg).replace('.', ',')}</b> <span class="muted">· ${rating.count} ${plural(rating.count, 'отзыв', 'отзыва', 'отзывов')}</span></div>` : ''}</div></div>
     <div class="prof-info">
       ${u.specialty || place(u) ? `<div style="font-weight:500">${[esc(u.specialty), place(u)].filter(Boolean).join(' · ')}</div>` : ''}
-      ${u.bio ? `<p style="max-width:62ch">${esc(u.bio)}</p>` : ''}
+      ${u.bio ? `<div><p ${ugcAttr} style="max-width:62ch">${esc(u.bio)}</p>${mtLink(u.bio)}</div>` : ''}
       ${Object.keys(SOCIAL).some((k) => u.socials?.[k]) ? `<div class="socials">${Object.entries(SOCIAL).filter(([k]) => u.socials?.[k]).map(([k, [n, base]]) => `<a class="btn sm" href="${esc(base + u.socials[k])}" target="_blank" rel="noopener">${ic.link}${n}</a>`).join('')}</div>` : ''}
       <div class="stats"><span><b class="num">${stats.posts}</b>${plural(stats.posts, 'работа', 'работы', 'работ')}</span><span id="folN"><b class="num">${stats.followers}</b>${plural(stats.followers, 'подписчик', 'подписчика', 'подписчиков')}</span><span><b class="num">${stats.following}</b>${plural(stats.following, 'подписка', 'подписки', 'подписок')}</span><span><b class="num">${stats.likes}</b>${plural(stats.likes, 'отметка', 'отметки', 'отметок')}</span></div>
     </div>
@@ -1731,7 +1843,7 @@ async function pageMessages(username) {
       const box = $('#convs');
       if (!box) return;
       box.innerHTML = friendsHtml + (conversations.map((c) => `<a class="conv ${c.user.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(c.user.username)}">${ava(c.user, 44)}
-        <span class="t"><b>${esc(c.user.name)}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}${esc(c.last)}</p></span>${c.unread && c.user.username !== username ? `<span class="dotn">${c.unread}</span>` : ''}</a>`).join('')
+        <span class="t"><b>${esc(c.user.name)}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${c.unread && c.user.username !== username ? `<span class="dotn">${c.unread}</span>` : ''}</a>`).join('')
         || '<div class="empty"><h2>Пока нет сообщений</h2><p>Напишите другу выше или мастеру из его профиля.</p><a class="btn" href="#/people?kind=master">Найти мастеров</a></div>');
     } catch {}
   };
@@ -1960,7 +2072,7 @@ async function threadLoop({ load, send, mineOf, authorOf, after, thr }) {
       const dl = dayLabel(m.createdAt);
       if (dl !== lastDay) { html += `<div class="day">${dl}</div>`; lastDay = dl; }
       const a = authorOf?.(m);
-      html += `<div class="msg ${mineOf(m) ? 'mine' : ''}" data-mid="${esc(m.id)}">${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div class="bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${esc(m.text)}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me ? `<button type="button" class="react-btn" data-react aria-label="Реакция">${REACT_ICON}</button>` : ''}</div>`;
+      html += `<div class="msg ${mineOf(m) ? 'mine' : ''}" data-mid="${esc(m.id)}">${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${esc(m.text)}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me ? `<button type="button" class="react-btn" data-react aria-label="Реакция">${REACT_ICON}</button>` : ''}</div>`;
     }
     ml.insertAdjacentHTML('beforeend', html);
     last = Math.max(last, ...fresh.map((m) => m.createdAt));
@@ -2057,7 +2169,7 @@ async function pageForum(params) {
     <div class="chips" style="margin-bottom:6px"><a class="chip ${!cat ? 'on' : ''}" href="${fq({ country })}">Все</a>${Object.entries(CATS).map(([k, v]) => `<a class="chip ${cat === k ? 'on' : ''}" href="${fq({ cat: k, country })}">${v}</a>`).join('')}</div>
     <div class="chips" style="margin-bottom:6px">${countryChips(threads.map((t) => t.country), country, (c) => fq({ cat, country: c }))}</div>
     <div class="list">${list.map((t) => `<a class="item" href="#/forum/${t.id}">${ava(t.author, 40)}
-      <span style="min-width:0"><span class="cat">${CATS[t.category]}${place(t) ? ' · ' + place(t) : ''}</span><h3>${esc(t.title)}</h3>
+      <span style="min-width:0"><span class="cat">${CATS[t.category]}${place(t) ? ' · ' + place(t) : ''}</span><h3 class="notranslate" translate="no">${esc(t.title)}</h3>
       <span class="meta">@${esc(t.author?.username)} · ${ago(t.lastAt)}</span></span>
       <span class="count-b"><b class="num">${t.replyCount}</b>${plural(t.replyCount, 'ответ', 'ответа', 'ответов')}</span></a>`).join('')
       || '<div class="empty"><h2>Здесь пока нет тем</h2><p>Задайте первый вопрос.</p></div>'}</div></div>`;
@@ -2088,13 +2200,13 @@ async function pageThread(id) {
   view().innerHTML = `<article class="narrow">
     <a href="#/forum" class="btn ghost sm" style="margin:0 0 10px -8px">${ic.back}Все темы</a>
     <span class="cat" style="display:block">${CATS[t.category]}${place(t) ? ' · ' + place(t) : ''}</span>
-    <h1 style="margin:6px 0 14px;font-size:clamp(1.4rem,4vw,1.9rem)">${esc(t.title)}</h1>
+    <h1 style="margin:6px 0 14px;font-size:clamp(1.4rem,4vw,1.9rem)" class="notranslate" translate="no">${esc(t.title)}</h1>
     <div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:0">${who(t.author, ago(t.createdAt))}</div>
       <button class="iconbtn" id="shT" aria-label="Поделиться">${ic.share}</button>
       ${own ? `<button class="iconbtn" id="dT" aria-label="Удалить тему">${ic.trash}</button>` : `<button class="iconbtn" data-report="thread:${t.id}" aria-label="Пожаловаться">${ic.flag}</button>`}</div>
-    <p style="white-space:pre-wrap;margin:16px 0 22px;overflow-wrap:anywhere">${esc(t.body)}</p>
+    <div style="margin:16px 0 22px"><p ${ugcAttr} style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.body)}</p>${mtLink(t.title + '\n\n' + t.body)}</div>
     <h2>${t.replies.length} ${plural(t.replies.length, 'ответ', 'ответа', 'ответов')}</h2>
-    <div>${t.replies.map((r) => `<div class="reply">${ava(r.author, 34)}<div style="min-width:0"><a href="${userLink(r.author)}"><b>${esc(r.author?.name)}</b></a> <span class="small muted">${ago(r.createdAt)}</span><p>${esc(r.text)}</p></div></div>`).join('')}</div>
+    <div>${t.replies.map((r) => `<div class="reply">${ava(r.author, 34)}<div style="min-width:0"><a href="${userLink(r.author)}"><b>${esc(r.author?.name)}</b></a> <span class="small muted">${ago(r.createdAt)}</span><p ${ugcAttr}>${esc(r.text)}</p></div></div>`).join('')}</div>
     <form class="form" id="rF" style="margin-top:14px"><label class="label" for="r-t">Ваш ответ</label>
       <textarea class="input" id="r-t" name="text" maxlength="2000" placeholder="Подскажите, где найти, или предложите помощь"></textarea>
       <button class="btn primary" style="align-self:flex-start">Ответить</button></form></article>`;
@@ -2363,13 +2475,41 @@ function openAchievement() {
 }
 
 /* ================= настройки ================= */
+// Удаление профиля: окно с объяснением последствий и подтверждением паролем (или ником, если пароля нет)
+function openDeleteAccount(hasPassword) {
+  const o = openOverlay(sheet('Удалить профиль', `<form class="form" id="delF" novalidate>
+    <p>Профиль удалится навсегда вместе с публикациями, комментариями, сообщениями, заказами и загруженными фото. Восстановить его будет нельзя.</p>
+    <p class="muted small">Если хотите сохранить копию, сначала скачайте свои данные. Резервные копии сайта хранятся до 14 дней, после этого данные исчезают и из них.</p>
+    ${hasPassword
+      ? `<div class="field"><label for="del-p">Пароль</label>${pwField('del-p', 'password', 'current-password', '')}</div>`
+      : `<div class="field"><label for="del-c">Введите свой ник: ${nt('@' + state.me.username)}</label><input class="input" id="del-c" name="confirm" autocomplete="off" autocapitalize="none" required></div>`}
+    <p class="error" id="delE" role="alert" hidden></p>
+    <button class="btn danger-solid lg block" type="submit">Удалить профиль навсегда</button>
+    <button class="btn ghost block" type="button" data-close>Отмена</button></form>`));
+  bindEyes(o);
+  $('#delF', o).onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      await api('/me', { method: 'DELETE', body: Object.fromEntries(new FormData(e.target)) });
+      state.me = null;
+      closeOverlay({ silent: true });
+      toast('Профиль удалён');
+      location.hash = '#/';
+      renderChrome();
+      route();
+    } catch (err) { const el = $('#delE', o); el.textContent = err.message; el.hidden = false; btn.disabled = false; }
+  };
+}
+
 async function pageSettings() {
   const u = state.me;
   const t = themeOf(u);
   let avatar = null;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Настройки</h1></div><a class="btn sm" href="${userLink(u)}">Мой профиль</a></div>
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
-      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${esc(t.name)}</b>. Это тема сайта, в профиле её название не показывается. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
+      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Сменить персонажа</button><button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
         <label class="check"><input type="checkbox" id="motifsOn" ${document.documentElement.dataset.motifs === 'off' ? '' : 'checked'}> Элементы мира персонажа на фоне</label>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
@@ -2423,6 +2563,10 @@ async function pageSettings() {
     <section class="section"><h2 style="margin-bottom:6px">Приложение на телефоне</h2>
       <p class="muted" style="margin-bottom:10px">${isStandalone() ? 'Cosplaygram уже установлен на этом устройстве.' : 'Добавьте Cosplaygram на экран телефона — он будет открываться как обычное приложение.'}</p>
       ${isStandalone() ? '' : `<button class="btn" data-act="install">${ic.phone}Установить</button>`}</section>
+    <section class="section" id="dataSec"><h2 style="margin-bottom:6px">Ваши данные</h2>
+      <p class="muted" style="margin-bottom:10px">Что мы храним и кому передаём, описано в <a class="link" href="/privacy" target="_blank" rel="noopener">политике конфиденциальности</a>.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="/api/me/export" download>Скачать мои данные</a>
+        <button type="button" class="btn ghost danger" id="delMe">${ic.trash}Удалить профиль</button></div></section>
     <section class="section"><button class="btn ghost danger" data-act="logout">${ic.logout}Выйти из аккаунта</button></section></div>`;
   bindEyes(view());
   $('#motifsOn').onchange = (e) => {
@@ -2440,6 +2584,7 @@ async function pageSettings() {
   // Привязанные способы входа
   Promise.all([getProviders(), api('/me/identities')]).then(([pv, r]) => {
     if (!r.hasPassword) { $('#pwCur')?.remove(); $('#pwNo').hidden = false; $('#pwH').textContent = 'Задать пароль'; }
+    $('#delMe').onclick = () => openDeleteAccount(r.hasPassword);
     if ($('#em-v') && !$('#em-v').value) $('#em-v').value = r.email || '';
     const linked = r.identities.map((x) => x.provider);
     const missing = Object.keys(PROV).filter((k) => pv[k] && !linked.includes(k));
@@ -2654,7 +2799,7 @@ async function pageCredits() {
 function openPhotoReport(charId) {
   const t = CG.get(charId);
   const o = openOverlay(sheet('Обращение о фото', `<form id="prF" class="stack" novalidate>
-    <p class="muted small">Фото: ${esc(t.name)}. Модераторы проверят обращение и исправят подпись или уберут фото.</p>
+    <p class="muted small">Фото: ${nt(charName(t))}. Модераторы проверят обращение и исправят подпись или уберут фото.</p>
     <fieldset class="field"><legend class="label">Что не так</legend>
       <label class="check"><input type="radio" name="kind" value="credit" checked> Неверный автор или лицензия</label>
       <label class="check"><input type="radio" name="kind" value="remove"> Я автор и прошу убрать фото</label>
@@ -2682,28 +2827,37 @@ function openPhotoReport(charId) {
 }
 
 /* ================= подписки ================= */
+// Подписки. Онлайн-оплаты пока нет: честно показываем, что работает сейчас, а что появится с её запуском.
+// now — уже работает; later — будет только после запуска оплаты. Цены — предварительные.
+// Кнопку оплаты добавим вместе с платёжной системой: цена в ней должна совпадать с суммой в счёте.
 const PLANS = [
-  { id: 'free', name: 'Обычная', price: 0, tag: 'Для всех косплееров', feats: ['Лента, публикации и истории', 'Процесс создания по шагам', '125 стилей персонажей', 'Фестивали, форум и чаты', 'До 3 услуг для заказов'] },
-  { id: 'pro', name: 'Про', price: 1990, tag: 'Для активных косплееров и мастеров', feats: ['Всё из Обычной', 'Значок PRO рядом с именем', 'Свои темы персонажей без ограничений', 'Статистика просмотров профиля и работ', 'До 15 услуг, выше в поиске мастеров'] },
-  { id: 'max', name: 'Макс', price: 4990, tag: 'Для мастеров, которые живут заказами', feats: ['Всё из Про', 'Золотой значок MAX', 'Первые места в поиске мастеров', 'Продвижение работы на главной раз в неделю', 'Без ограничений на услуги, приоритетная поддержка'] },
+  { id: 'free', name: 'Обычная', price: 0, tag: 'Для всех. Работает сейчас',
+    now: ['Лента, публикации, истории и процесс по шагам', '125 стилей персонажей и свои стили', 'Мероприятия, форум, чаты и личные сообщения', 'Заказы и до 20 услуг для мастеров и фотографов'], later: [] },
+  { id: 'pro', name: 'Про', price: 1990, tag: 'Для активных косплееров и мастеров',
+    now: ['Значок PRO рядом с именем (сейчас включает модератор)'], later: ['Статистика просмотров профиля и работ', 'Выше в поиске мастеров'] },
+  { id: 'max', name: 'Макс', price: 4990, tag: 'Для мастеров, которые живут заказами',
+    now: ['Значок MAX рядом с именем (сейчас включает модератор)'], later: ['Первые места в поиске мастеров', 'Работа на главной раз в неделю', 'Приоритетная поддержка'] },
 ];
 const planOf = (u) => PLANS.find((x) => x.id === (u?.plan || 'free')) || PLANS[0];
+const tenge = (n) => n.toLocaleString('ru-RU').replace(/\u00a0|,/g, ' ') + ' ₸';
+function planAction(p, cur) {
+  if (cur === p.id) return '<p class="plan-state" role="status">Ваша подписка</p>';
+  if (p.id === 'free') return state.me ? '' : '<button class="btn block" data-act="register">Создать профиль бесплатно</button>';
+  return '<p class="plan-state soon">Скоро. Оплата ещё не запущена, купить подписку пока нельзя.</p>';
+}
 function pagePlans() {
   const cur = state.me ? planOf(state.me).id : null;
   view().innerHTML = `<div class="plans-page"><div class="page-head"><div><h1>Подписки</h1>
-    <p class="muted">Пользоваться Cosplaygram можно бесплатно. Про и Макс дают мастерам и активным косплеерам больше заметности.</p></div></div>
-    <div class="plans">${PLANS.map((p) => `<article class="plan ${p.id}${cur === p.id ? ' cur' : ''}">
-      <div class="plan-h"><h2>${p.name}${p.id !== 'free' ? ` <span class="pmark ${p.id}">${p.id.toUpperCase()}</span>` : ''}</h2><p class="muted small">${p.tag}</p></div>
-      <p class="plan-p"><b class="num">${p.price ? p.price.toLocaleString('ru-RU').replace(/,/g, ' ') + ' ₸' : '0 ₸'}</b><span class="muted">${p.price ? ' в месяц' : ' навсегда'}</span></p>
-      <ul>${p.feats.map((f) => `<li>${ic.check}<span>${f}</span></li>`).join('')}</ul>
-      ${cur === p.id ? '<button class="btn block" disabled>Ваша подписка</button>' : p.id === 'free' ? (state.me ? '' : '<button class="btn block" data-act="register">Начать бесплатно</button>') : `<button class="btn primary block" data-plan="${p.id}">Подключить ${p.name}</button>`}
+    <p class="muted">Всё, что есть на Cosplaygram сейчас, бесплатно. Платные подписки Про и Макс появятся, когда запустим онлайн-оплату.</p></div></div>
+    <div class="plans">${PLANS.map((p) => `<article class="plan ${p.id}${cur === p.id ? ' cur' : ''}" aria-labelledby="pl-${p.id}">
+      <div class="plan-h"><h2 id="pl-${p.id}">${p.name}${p.id !== 'free' ? ` <span class="pmark ${p.id}">${p.id.toUpperCase()}</span>` : ''}</h2><p class="muted small">${p.tag}</p></div>
+      <p class="plan-p"><b class="num">${p.price ? tenge(p.price) : '0 ₸'}</b><span class="muted">${p.price ? ' в месяц, цена предварительная' : ' навсегда'}</span></p>
+      ${p.now.length ? `<h3 class="plan-sub">${p.id === 'free' ? 'Что входит' : 'Работает сейчас'}</h3><ul>${p.now.map((f) => `<li>${ic.check}<span>${f}</span></li>`).join('')}</ul>` : ''}
+      ${p.later.length ? `<h3 class="plan-sub">Появится с запуском оплаты</h3><ul class="later">${p.later.map((f) => `<li><span class="dash" aria-hidden="true">—</span><span>${f}</span></li>`).join('')}</ul>` : ''}
+      ${planAction(p, cur)}
     </article>`).join('')}</div>
-    <p class="hint" style="margin-top:16px">Оплата подписки появится совсем скоро. Пока Про и Макс может включить модератор.</p></div>`;
-  $$('[data-plan]').forEach((b) => (b.onclick = () => {
-    if (!state.me) return openAuth('register');
-    try { localStorage.setItem('cg-plan-wish', b.dataset.plan); } catch {}
-    toast('Оплата появится совсем скоро — загляните сюда чуть позже.');
-  }));
+    <section class="plans-note"><h2>Перед запуском оплаты</h2>
+      <p class="muted">Покажем окончательную цену в тенге, период списания, автопродление и как его отключить, правила отмены и возврата. Деньги не будут списываться без вашего подтверждения.</p></section></div>`;
 }
 
 /* ================= роутер ================= */
@@ -2719,11 +2873,12 @@ async function route() {
   const params = new URLSearchParams(qs || '');
   const parts = path.split('/').filter(Boolean);
   renderChrome();
+  renderMtNotice();
   window.scrollTo(0, 0);
   if (parts[0] === 'credits') { await pageCredits(); document.title = 'Авторы фото — Cosplaygram'; return; }
   if (parts[0] === 'plans') { pagePlans(); document.title = 'Подписки — Cosplaygram'; return; }
-  // Гостю открыты профили, работы, мероприятия и форум — чтобы ссылки из Instagram и Telegram открывались
-  const GUEST = ['u', 'p', 'events', 'forum'];
+  // Гостю открыты профили, работы, люди (мастера), мероприятия и форум — без регистрации
+  const GUEST = ['u', 'p', 'events', 'forum', 'people'];
   if (!state.me && !GUEST.includes(parts[0])) {
     pageLanding();
     document.title = 'Cosplaygram — выберите персонажа';
@@ -2747,6 +2902,22 @@ async function route() {
   const titles = { orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Чат', admin: 'Модерация', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
   document.title = parts[0] ? `${titles[parts[0]] || ''} — Cosplaygram` : 'Cosplaygram';
 }
+
+// Картинка не загрузилась: у персонажа показываем первую букву имени (как у карточек без фото),
+// у остальных — нейтральный фон с подписью вместо значка битой картинки
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || img.dataset.failed) return;
+  img.dataset.failed = '1';
+  const art = img.closest('.char .art, .cd-art');
+  if (art) {
+    const letter = (art.closest('[data-char]')?.querySelector('.nm')?.textContent || '?').trim().charAt(0);
+    art.innerHTML = `<i class="mono" aria-hidden="true">${esc(letter)}</i>`;
+    return;
+  }
+  img.classList.add('img-failed');
+  img.title = 'Не удалось загрузить фото';
+}, true);
 
 window.addEventListener('hashchange', route);
 (async () => {

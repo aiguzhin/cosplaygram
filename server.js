@@ -90,6 +90,15 @@ function redirectOnly() {
   app.listen(port, () => console.log(`Пересылка на ${to} запущена на порту ${port}`));
 }
 
+// Регистрация: человек подтверждает, что ему есть 14 лет (дату рождения не спрашиваем),
+// и принимает правила и политику конфиденциальности. Без этого профиль не создаётся.
+const MIN_AGE = 14;
+function requireConsent(body) {
+  const yes = (v) => v === true || v === 'on' || v === '1' || v === 1;
+  if (!yes(body.ageOk)) throw new HttpError(400, `Cosplaygram для тех, кому есть ${MIN_AGE} лет. Подтвердите возраст, чтобы создать профиль`);
+  if (!yes(body.termsOk)) throw new HttpError(400, 'Чтобы создать профиль, примите правила и политику конфиденциальности');
+}
+
 async function main() {
   if (process.env.RENDER === 'true' && process.env.FULL_APP !== '1') return redirectOnly();
   const db = await connect();
@@ -358,6 +367,7 @@ async function main() {
     const username = clean(req.body.username, 30).toLowerCase();
     const password = String(req.body.password || '');
     const email = normEmail(req.body.email);
+    requireConsent(req.body);
     if (!okEmail(email)) throw new HttpError(400, 'Укажите почту, например name@mail.ru');
     if (!/^[a-z0-9_.]{3,30}$/.test(username)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _');
     if (password.length < 8) throw new HttpError(400, 'Пароль должен быть не короче 8 символов');
@@ -441,6 +451,43 @@ async function main() {
     if (u.password && !checkPassword(String(req.body.current || ''), u.password)) throw new HttpError(400, 'Текущий пароль указан неверно');
     if (String(req.body.next || '').length < 8) throw new HttpError(400, 'Новый пароль должен быть не короче 8 символов');
     await q('UPDATE users SET password = $2 WHERE id = $1', [req.user.id, hashPassword(String(req.body.next))]);
+    res.json({ ok: true });
+  }));
+
+  // Копия своих данных одним файлом JSON: профиль, публикации, комментарии, сообщения, заказы, услуги
+  app.get('/api/me/export', auth, wrap(async (req, res) => {
+    const id = req.user.id;
+    const pick = (sql) => q(sql, [id]);
+    const data = {
+      exported_at: new Date().toISOString(),
+      profile: await one('SELECT id, username, name, email, city, country, specialty, bio, socials, kind, plan, theme, created_at FROM users WHERE id = $1', [id]),
+      sign_in: await pick('SELECT provider, created_at FROM identities WHERE user_id = $1'),
+      posts: await pick('SELECT id, character, fandom, caption, materials, hours, kind, created_at FROM posts WHERE author_id = $1 ORDER BY created_at'),
+      comments: await pick('SELECT id, post_id, text, created_at FROM comments WHERE author_id = $1 ORDER BY created_at'),
+      chat_messages: await pick('SELECT id, room, text, created_at FROM messages WHERE author_id = $1 ORDER BY created_at'),
+      private_messages: await pick('SELECT id, from_id, to_id, text, created_at FROM dms WHERE from_id = $1 OR to_id = $1 ORDER BY created_at'),
+      forum_threads: await pick('SELECT id, title, body, created_at FROM threads WHERE author_id = $1 ORDER BY created_at'),
+      forum_replies: await pick('SELECT id, thread_id, text, created_at FROM replies WHERE author_id = $1 ORDER BY created_at'),
+      services: await pick('SELECT id, title, price, currency, days, note, created_at FROM services WHERE user_id = $1'),
+      orders: await pick('SELECT * FROM orders WHERE client_id = $1 OR master_id = $1 ORDER BY created_at'),
+      following: await pick('SELECT u.username FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = $1'),
+    };
+    res.setHeader('Content-Disposition', `attachment; filename="cosplaygram-${data.profile.username}.json"`);
+    res.type('application/json').send(JSON.stringify(data, null, 2));
+  }));
+
+  // Удаление профиля: необратимо. Подтверждение — пароль, а у профилей без пароля (Google/Telegram) — ник.
+  // Связанные записи удаляются каскадом (см. db.js), загруженные фото — по владельцу.
+  app.delete('/api/me', auth, wrap(async (req, res) => {
+    const u = await one('SELECT id, username, password, role FROM users WHERE id = $1', [req.user.id]);
+    if (u.password) {
+      if (!checkPassword(String(req.body.password || ''), u.password)) throw new HttpError(400, 'Пароль указан неверно');
+    } else if (String(req.body.confirm || '').trim().toLowerCase().replace(/^@/, '') !== u.username) {
+      throw new HttpError(400, 'Введите свой ник, чтобы подтвердить удаление');
+    }
+    await q('DELETE FROM images WHERE owner_id = $1', [u.id]);
+    await q('DELETE FROM users WHERE id = $1', [u.id]);
+    res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
     res.json({ ok: true });
   }));
 
@@ -564,6 +611,7 @@ async function main() {
   app.post('/api/auth/complete', wrap(async (req, res) => {
     const t = readTicket(req.body.ticket);
     if (!PROVIDERS[t.provider]) throw new HttpError(400, 'Начните вход заново');
+    requireConsent(req.body);
     if (tooMany('reg:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.');
     const username = clean(req.body.username, 30).toLowerCase().replace(/^@/, '');
     if (!/^[a-z0-9_.]{3,30}$/.test(username)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _');
