@@ -1043,3 +1043,10 @@ button.cd-tile { cursor: pointer; }
 .char .art .ch-art, .cd-art .ch-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
 .char.has-photo .sw { top: auto; bottom: 8px; left: 10px; }
 .char.has-photo .art .cnt { top: 8px; }
+/* Нижняя панель выбора темы на телефоне: название стиля сверху, кнопки в ряд снизу */
+@media (max-width: 520px) {
+  .picker .foot:has(#pkClear) { flex-wrap: wrap; gap: 8px 10px; }
+  .picker .foot:has(#pkClear) .t { flex: 1 1 100%; }
+  .picker .foot:has(#pkClear) .btn { flex: 1 1 0; }
+}
+.picker .foot #pkClear { margin-inline-start: auto; }

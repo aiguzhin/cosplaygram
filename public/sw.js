@@ -1,7 +1,7 @@
 // Cosplaygram service worker: сайт можно установить на телефон.
 // Всегда сначала сеть; кэш — только запасной вариант без интернета. Запросы к API не кэшируются.
-const CACHE = 'cg-v38';
-const SHELL = ['/', '/styles.css?v=38', '/countries.js?v=38', '/i18n.js?v=38', '/themes.js?v=38', '/app.js?v=38', '/safety.js?v=38', '/favicon.svg?v=38', '/icon-192.png'];
+const CACHE = 'cg-v39';
+const SHELL = ['/', '/styles.css?v=39', '/countries.js?v=39', '/i18n.js?v=39', '/themes.js?v=39', '/app.js?v=39', '/safety.js?v=39', '/favicon.svg?v=39', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

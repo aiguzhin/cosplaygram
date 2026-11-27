@@ -420,12 +420,12 @@ function openPicker({ onboarding = false } = {}) {
   let chosen = false;
   const o = openOverlay(`<div class="sheet wide picker" role="dialog" aria-modal="true" aria-labelledby="pkT" data-sel="${esc(prev)}">
     <div class="grab"></div>
-    <div class="head"><h2 class="display" id="pkT" style="font-size:1.7rem">${onboarding ? 'Кто вы сегодня?' : 'Выберите персонажа'}</h2>
+    <div class="head"><h2 class="display" id="pkT" style="font-size:1.7rem">${onboarding ? 'Кто вы сегодня?' : 'Выбор темы'}</h2>
       <p class="muted">Нажмите на персонажа, чтобы посмотреть фото и применить его стиль: цвета, шрифты и узоры сайта. Работы участников и фото с Wikimedia Commons показаны отдельно.</p></div>
     <div class="tabs">${charTabs()}</div>
     <div class="body"><div class="char-grid"></div></div>
     <div class="foot"><div class="t"><span class="small muted">Ваш стиль</span><b id="pkN" class="notranslate" translate="no">${esc(charName(CG.get(prev)))}</b></div>
-      <button class="btn primary lg" id="pkOk">Готово</button></div>
+      ${isBaseTheme(prev) ? '' : '<button class="btn ghost lg" id="pkClear">Убрать персонажа</button>'}<button class="btn primary lg" id="pkOk">Готово</button></div>
   </div>`, {
     onClose: () => {
       if (chosen) return;
@@ -435,6 +435,12 @@ function openPicker({ onboarding = false } = {}) {
   });
   const holder = $('.picker', o);
   bindCharPicker(holder, (t) => { $('#pkN', o).textContent = charName(t); });
+  $('#pkClear', o)?.addEventListener('click', async () => {
+    chosen = true;
+    closeOverlay();
+    await clearCharacter();
+    if (onboarding) nextOnboard();
+  });
   $('#pkOk', o).onclick = async () => {
     chosen = true;
     const id = holder.dataset.sel || prev;
@@ -443,6 +449,13 @@ function openPicker({ onboarding = false } = {}) {
     toast(`Стиль «${CG.get(id).name}» включён`);
     if (onboarding) nextOnboard();
   };
+}
+// Без персонажа: классическая тема Cosplaygram (тёмная или светлая — какая была у человека)
+const isBaseTheme = (id) => id === 'classic' || id === 'classic-light';
+async function clearCharacter() {
+  const base = CG.stored() === 'classic-light' ? 'classic-light' : 'classic';
+  await saveTheme(base);
+  toast('Персонаж убран — включена классическая тема');
 }
 function rememberCustom(id) {
   try { const t = CG.get(id); if (t.custom && t.id === id) localStorage.setItem('cg-custom', JSON.stringify(t.raw)); else localStorage.removeItem('cg-custom'); } catch {}
@@ -2591,7 +2604,7 @@ async function pageSettings() {
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Настройки</h1></div><a class="btn sm" href="${userLink(u)}">Мой профиль</a></div>
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
       <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Выбирать персонажа необязательно — без него сайт в стиле Cosplaygram. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Выбор темы</button><button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Выбор темы</button>${isBaseTheme(t.id) ? '' : '<button class="btn ghost" id="clrChar">Убрать персонажа</button>'}<button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
         <label class="check"><input type="checkbox" id="motifsOn" ${document.documentElement.dataset.motifs === 'off' ? '' : 'checked'}> Элементы мира персонажа на фоне</label>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
       <div class="ach-list" id="myThemes" style="margin-top:12px"></div></section>
@@ -2653,6 +2666,7 @@ async function pageSettings() {
         <button type="button" class="btn ghost danger" id="delMe">${ic.trash}Удалить профиль</button></div></section>
     <section class="section"><button class="btn ghost danger" data-act="logout">${ic.logout}Выйти из аккаунта</button></section></div>`;
   bindEyes(view());
+  $('#clrChar')?.addEventListener('click', async () => { await clearCharacter(); route(); });
   $('#motifsOn').onchange = (e) => {
     const on = e.target.checked;
     if (on) delete document.documentElement.dataset.motifs; else document.documentElement.dataset.motifs = 'off';
