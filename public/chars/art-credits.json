@@ -1,0 +1,16 @@
+{
+ "alice": {
+  "author": "John Tenniel",
+  "kind": "art",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Alice_par_John_Tenniel_04.png",
+  "title": "File:Alice par John Tenniel 04.png"
+ },
+ "vermouth": {
+  "author": "Jill Clardy from Redwood City, CA, USA",
+  "kind": "art",
+  "license": "CC BY-SA 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Vermouth_Bottle.jpg",
+  "title": "File:Vermouth Bottle.jpg"
+ }
+}
