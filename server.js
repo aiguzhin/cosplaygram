@@ -1013,9 +1013,11 @@ async function main() {
     const rows = await q(
       `SELECT e.*, (SELECT count(*)::int FROM event_going g WHERE g.event_id = e.id) AS going_count,
          (SELECT count(*)::int FROM event_results x WHERE x.event_id = e.id) AS results_count,
-         EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going
-       FROM events e ORDER BY e.date`, [req.user?.id || '']);
-    res.json({ events: rows.map((e) => ({ ...e, authorId: e.author_id, goingCount: e.going_count, resultsCount: e.results_count })) });
+         EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going,
+         u.username AS author_username
+       FROM events e LEFT JOIN users u ON u.id = e.author_id ORDER BY e.date`, [req.user?.id || '']);
+    // ссылка отдаётся без меток отслеживания (utm_*, fbclid…); адрес и переход не меняются
+    res.json({ events: rows.map(({ author_username, ...e }) => ({ ...e, link: stripTracking(e.link), authorId: e.author_id, author: author_username || null, goingCount: e.going_count, resultsCount: e.results_count })) });
   }));
   app.post('/api/events/:id/going', auth, wrap(async (req, res) => {
     if (!(await one('SELECT 1 FROM events WHERE id = $1', [req.params.id]))) throw new HttpError(404, 'Мероприятие не найдено');
@@ -1029,7 +1031,8 @@ async function main() {
     const date = clean(req.body.date, 10);
     if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw new HttpError(400, 'Укажите название и дату мероприятия');
     const type = EVENT_TYPES.includes(req.body.type) ? req.body.type : 'festival';
-    const link = /^https?:\/\//.test(req.body.link || '') ? clean(req.body.link, 300) : '';
+    const link = req.body.link ? stripTracking(clean(req.body.link, 600)) : '';
+    if (req.body.link && !link) throw new HttpError(400, 'Ссылка на сайт мероприятия должна начинаться с https://');
     await q(
       'INSERT INTO events (id, title, date, city, place, type, link, note, author_id, created_at, country, major) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [newId(), title, date, clean(req.body.city, 40), clean(req.body.place, 120), type, link, clean(req.body.note, 300), req.user.id, now(),

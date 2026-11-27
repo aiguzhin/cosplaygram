@@ -894,3 +894,20 @@ button.cd-tile { cursor: pointer; }
 .char-empty { grid-column: 1 / -1; text-align: left; align-items: flex-start; }
 .char-empty .row { gap: 8px; flex-wrap: wrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ----- мероприятия ----- */
+.ev .date .yr { display: block; margin-top: 4px; font-size: .66rem; color: var(--muted); }
+.ev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ev-status { font-size: .78rem; font-weight: 600; color: var(--ink); }
+.ev-status.past { color: var(--muted); padding: 1px 7px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.ev h3 { margin-top: 4px; }
+.ev-when { margin-top: 2px; }
+.ev-place { display: flex; gap: 4px; align-items: center; }
+.ev-place svg { width: 15px; height: 15px; }
+.ev-note { margin-top: 6px; overflow-wrap: anywhere; }
+.ev-src { margin-top: 6px; }
+.ev.is-past h3, .ev.is-past .date b { color: var(--muted); }
+.ev-count { margin: 6px 0 8px; }
+.ev-count:empty { display: none; }
+.ev-empty { text-align: left; align-items: flex-start; }
+.ev-empty .row { gap: 8px; flex-wrap: wrap; margin-top: 6px; }

@@ -2134,38 +2134,90 @@ function downloadIcs(e) {
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+const MONTHS_FULL = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+// «12 декабря 2026, сб»; даты мероприятий хранятся без времени — время уточняется у организатора
+const fullDate = (iso) => { const d = new Date(iso + 'T12:00:00'); return `${d.getDate()} ${MONTHS_FULL[d.getMonth()]} ${d.getFullYear()}, ${WEEKDAYS[d.getDay()]}`; };
+// Статус мероприятия словами — чтобы архив нельзя было спутать с предстоящим
+function eventStatus(iso, today) {
+  if (iso < today) return { past: true, text: 'Прошло' };
+  const days = Math.round((Date.parse(iso) - Date.parse(today)) / 864e5);
+  return { past: false, text: days === 0 ? 'Сегодня' : days === 1 ? 'Завтра' : `Через ${days} ${plural(days, 'день', 'дня', 'дней')}` };
+}
+// Текст заметки: ссылки показываем коротко (имя сайта), без меток отслеживания; остальной текст — как есть
+function linkifyNote(text) {
+  return String(text || '').split(/(https?:\/\/[^\s<>"']+)/g).map((part, i) => {
+    if (i % 2 === 0) return esc(part);
+    const url = CGUrls.stripTracking(part.replace(/[.,;:!?)]+$/, ''));
+    return url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(CGUrls.displayHost(url))}</a>` : esc(part);
+  }).join('');
+}
+
 async function pageEvents(params) {
   const country = C.valid(params.get('country'));
   const city = params.get('city') || '';
   const past = params.get('past') === '1';
   const major = params.get('major') === '1';
-  const { events } = await api('/events');
+  let events;
+  try {
+    ({ events } = await api('/events'));
+  } catch (err) {
+    view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Не удалось загрузить мероприятия</h2><p>${esc(err.message)}. Проверьте интернет и попробуйте ещё раз.</p><button class="btn" id="evRetry">Повторить</button></div></div>`;
+    $('#evRetry').onclick = () => route();
+    return;
+  }
   const today = todayLocal();
   const when = events.filter((e) => (past ? e.date < today : e.date >= today));
   const cities = country ? [...new Set(when.filter((e) => e.country === country).map((e) => e.city).filter(Boolean))] : [];
   let list = when.filter((e) => (!country || e.country === country) && (!city || e.city === city) && (!major || e.major));
   if (past) list = list.reverse();
-  const qs = (o) => { const q = new URLSearchParams(); if (o.country) q.set('country', o.country); if (o.city) q.set('city', o.city); if (o.past) q.set('past', '1'); if (o.major) q.set('major', '1'); const s = q.toString(); return '#/events' + (s ? '?' + s : ''); };
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Мероприятия</h1><p class="muted">Фестивали, ивенты, вечеринки, сходки.</p></div>
-    <button class="btn primary" id="ne">${ic.plus}Добавить</button></div>
-    <div class="chips" style="margin-bottom:6px"><a class="chip ${past ? '' : 'on'}" href="${qs({ country, city, major })}">Предстоящие</a><a class="chip ${past ? 'on' : ''}" href="${qs({ country, city, past: 1, major })}">Прошедшие</a>
-      <a class="chip ${major ? 'on' : ''}" href="${qs({ country, city, past, major: !major })}">★ Крупные фестивали</a></div>
-    <div class="chips" style="margin-bottom:6px">${countryChips(events.map((e) => e.country), country, (c) => qs({ country: c, past }))}</div>
-    ${cities.length > 1 ? `<div class="chips" style="margin-bottom:6px"><a class="chip ${!city ? 'on' : ''}" href="${qs({ country, past })}">Все города</a>${cities.map((c) => `<a class="chip ${c === city ? 'on' : ''}" href="${qs({ country, city: c, past })}">${esc(c)}</a>`).join('')}</div>` : ''}
+  // ссылка сохраняет все фильтры, кроме явно изменённых
+  const qs = (o) => {
+    const v = { country, city, past, major, ...o };
+    const q = new URLSearchParams();
+    if (v.country) q.set('country', v.country);
+    if (v.country && v.city) q.set('city', v.city);
+    if (v.past) q.set('past', '1');
+    if (v.major) q.set('major', '1');
+    const str = q.toString();
+    return '#/events' + (str ? '?' + str : '');
+  };
+  const filtersText = [past ? 'прошедшие' : 'предстоящие', major ? 'только крупные фестивали' : '', country ? (city || C.name(country)) : 'весь мир'].filter(Boolean).join(', ');
+  const emptyActions = [
+    major ? `<a class="btn sm" href="${qs({ major: false })}">Показать все мероприятия</a>` : '',
+    country ? `<a class="btn sm" href="${qs({ country: '', city: '' })}">Показать по всему миру</a>` : '',
+    past ? `<a class="btn sm" href="${qs({ past: false })}">Предстоящие</a>` : `<a class="btn sm" href="${qs({ past: true })}">Открыть архив</a>`,
+    '<button class="btn sm primary" data-ne2>Предложить мероприятие</button>',
+  ].filter(Boolean).join('');
+  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Мероприятия</h1><p class="muted">Фестивали, конкурсы, сходки и мастер-классы. Добавляют участники и организаторы.</p></div>
+    <button class="btn primary" id="ne">${ic.plus}Предложить мероприятие</button></div>
+    <div class="chips" role="group" aria-label="Когда" style="margin-bottom:6px"><a class="chip ${past ? '' : 'on'}" href="${qs({ past: false })}" aria-current="${!past}">Предстоящие</a><a class="chip ${past ? 'on' : ''}" href="${qs({ past: true })}" aria-current="${past}">Прошедшие</a>
+      <a class="chip ${major ? 'on' : ''}" href="${qs({ major: !major })}" aria-pressed="${major}">★ Крупные фестивали</a></div>
+    <div class="chips" style="margin-bottom:6px">${countryChips(events.map((e) => e.country), country, (c) => qs({ country: c, city: '' }))}</div>
+    ${cities.length > 1 ? `<div class="chips" style="margin-bottom:6px"><a class="chip ${!city ? 'on' : ''}" href="${qs({ city: '' })}">Все города</a>${cities.map((c) => `<a class="chip ${c === city ? 'on' : ''}" href="${qs({ city: c })}">${esc(c)}</a>`).join('')}</div>` : ''}
+    <p class="small muted ev-count" role="status">${list.length ? `Показано ${list.length} ${plural(list.length, 'мероприятие', 'мероприятия', 'мероприятий')}: ${filtersText}` : ''}</p>
     <div>${list.map((e) => {
       const own = state.me && (state.me.id === e.authorId || isMod(state.me));
-      return `<div class="ev ${e.major ? 'major' : ''}"><div class="date"><b class="num">${+e.date.slice(8)}</b><span>${MONTHS[+e.date.slice(5, 7) - 1]}</span></div>
-        <div style="min-width:0">${e.major ? '<span class="pill major-pill">★ Крупный фестиваль</span> ' : ''}<span class="etype">${TYPES[e.type] || 'Мероприятие'}${place(e) ? ' · ' + place(e) : ''}</span>${e.demo ? ' <span class="pill">Пример</span>' : ''}
-          <h3 style="margin-top:2px">${esc(e.title)}</h3>
-          ${e.place ? `<div class="small muted" style="display:flex;gap:4px;align-items:center"><span style="width:15px;display:inline-flex">${ic.pin}</span>${esc(e.place)}</div>` : ''}
-          ${e.note ? `<p class="small" style="margin-top:4px">${esc(e.note)}</p>` : ''}
-          <div class="acts">${past ? '' : `<button class="btn sm ${e.going ? 'on' : ''}" data-go="${e.id}" aria-pressed="${!!e.going}">${e.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${e.goingCount}</span></button>`}
-            <button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>
-            ${e.link ? `<a class="btn sm ghost" href="${esc(e.link)}" target="_blank" rel="noopener">Организатор</a>` : ''}
-            ${past || e.resultsCount ? `<button class="btn sm ${past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
+      const st = eventStatus(e.date, today);
+      const where = [e.city, C.name(e.country)].filter(Boolean).join(', ');
+      return `<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''}" aria-label="${esc(e.title)}, ${esc(fullDate(e.date))}, ${st.text}">
+        <div class="date" aria-hidden="true"><b class="num">${+e.date.slice(8)}</b><span>${MONTHS[+e.date.slice(5, 7) - 1]}</span><span class="yr">${e.date.slice(0, 4)}</span></div>
+        <div style="min-width:0">
+          <div class="ev-meta"><span class="ev-status ${st.past ? 'past' : ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span>${e.major ? '<span class="pill major-pill">★ Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}</div>
+          <h3>${esc(e.title)}</h3>
+          <p class="small ev-when">${esc(fullDate(e.date))}${where ? ` · ${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}` : ''}</p>
+          ${e.place ? `<div class="small muted ev-place"><span aria-hidden="true">${ic.pin}</span>${esc(e.place)}</div>` : ''}
+          ${e.note ? `<p class="small ev-note">${linkifyNote(e.note)}</p>` : ''}
+          <p class="small muted ev-src">${e.link ? `Источник: сайт организатора, ${esc(CGUrls.displayHost(e.link))}` : 'Источник: участник Cosplaygram'}${e.author ? `, добавил(а) <a class="link" href="#/u/${encodeURIComponent(e.author)}">@${esc(e.author)}</a>` : ''}. Время и билеты уточняйте у организатора.</p>
+          <div class="acts">${st.past ? '' : `<button class="btn sm ${e.going ? 'on' : ''}" data-go="${e.id}" aria-pressed="${!!e.going}">${e.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${e.goingCount}</span></button>`}
+            ${st.past ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
+            ${e.link ? `<a class="btn sm ghost" href="${esc(e.link)}" target="_blank" rel="noopener noreferrer nofollow">${ic.link}Сайт мероприятия</a>` : ''}
+            ${st.past || e.resultsCount ? `<button class="btn sm ${st.past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
             ${isMod(state.me) ? `<button class="btn sm ghost" data-major="${e.id}">${e.major ? 'Снять «крупный»' : '★ Крупный'}</button>` : ''}
-            ${own ? `<button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие">${ic.trash}</button>` : ''}</div></div></div>`;
-    }).join('') || `<div class="empty"><h2>${past ? 'Прошедших мероприятий нет' : 'Ближайших мероприятий нет'}</h2><p>Знаете о фестивале или встрече? Добавьте, чтобы о нём узнали другие.</p></div>`}</div></div>`;
+            ${own ? `<button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие «${esc(e.title)}»">${ic.trash}</button>` : ''}</div></div></article>`;
+    }).join('') || `<div class="empty ev-empty"><h2>${past ? 'В архиве таких мероприятий нет' : 'Ближайших мероприятий пока нет'}</h2>
+        <p>Фильтры: ${esc(filtersText)}. Измените фильтры или предложите мероприятие, о котором знаете.</p><div class="row">${emptyActions}</div></div>`}</div></div>`;
+  $('[data-ne2]')?.addEventListener('click', () => requireAuth(openNewEvent));
   $('#ne').onclick = () => requireAuth(openNewEvent);
   $$('[data-ics]').forEach((b) => (b.onclick = () => downloadIcs(events.find((e) => e.id === b.dataset.ics))));
   $$('[data-go]').forEach((b) => (b.onclick = () => requireAuth(async () => {
@@ -2229,7 +2281,7 @@ function openNewEvent() {
     <div class="row"><div class="field"><label for="ne-co">Страна</label><select class="input" id="ne-co" name="country">${countryOptions(state.me?.country || '', 'Онлайн или не указана')}</select></div>
       <div class="field"><label for="ne-c">Город</label><input class="input" id="ne-c" name="city" value="${esc(state.me?.city || '')}" maxlength="40"></div></div>
     <div class="field"><label for="ne-p">Место</label><input class="input" id="ne-p" name="place" maxlength="120" placeholder="Площадка или адрес"></div>
-    <div class="field"><label for="ne-l">Ссылка на организатора</label><input class="input" id="ne-l" name="link" type="url" inputmode="url" placeholder="https://"></div>
+    <div class="field"><label for="ne-l">Сайт мероприятия или страница организатора <span class="muted">(необязательно)</span></label><input class="input" id="ne-l" name="link" type="url" inputmode="url" placeholder="https://"></div>
     <div class="field"><label for="ne-n">Описание</label><textarea class="input" id="ne-n" name="note" maxlength="300" placeholder="Номинации, взнос, как участвовать"></textarea></div>
     ${isMod(state.me) ? '<label class="check"><input type="checkbox" name="major" value="1"> ★ Крупный фестиваль</label>' : ''}
     <p class="error" id="neE" role="alert" hidden></p><button class="btn primary lg block">Добавить мероприятие</button></form>`));
