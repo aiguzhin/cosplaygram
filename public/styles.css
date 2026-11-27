@@ -1040,3 +1040,6 @@ button.cd-tile { cursor: pointer; }
 .cd-art.sm .emb .e2, .cd-art.sm .emb .e3 { font-size: .7rem; }
 
 .char .meta .nm, .char .meta .fr { width: 100%; text-align: left; }
+.char .art .ch-art, .cd-art .ch-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.char.has-photo .sw { top: auto; bottom: 8px; left: 10px; }
+.char.has-photo .art .cnt { top: 8px; }

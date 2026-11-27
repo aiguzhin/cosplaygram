@@ -19,6 +19,9 @@ test('в каждой записи есть автор, лицензия и сс
     .map((e) => e.id || e.char);
   assert.deepEqual(bad, []);
 });
-test('официальных артов без источника в проекте нет', () => {
-  assert.equal(fs.existsSync(path.join(dir, 'art')), false);
+// Изображения персонажей (chars/art) возвращены по решению владельца сайта: список в art.json совпадает с файлами
+test('у каждого арта из art.json есть файл, и лишних файлов нет', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(dir, 'art.json'), 'utf8')).sort();
+  const files = fs.readdirSync(path.join(dir, 'art')).map((f) => f.replace(/\.jpg$/, '')).sort();
+  assert.deepEqual(files, list);
 });
