@@ -744,7 +744,7 @@ function openMenu() {
     <a href="#/chat" class="mob-only">${ic.chat}Чат</a>
     <a href="#/people" class="mob-only">${ic.users}Люди</a>
     <div class="sep"></div>
-    <button class="mi" data-act="picker">${ic.palette}Сменить персонажа<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
+    <button class="mi" data-act="picker">${ic.palette}Выбор темы<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
     <a href="#/settings">${ic.gear}Настройки профиля</a>
     <a href="#/safety">${ic.shield}Безопасность и приватность</a>
     <a href="#/plans">${ic.verified}Подписка: ${planOf(state.me).name}</a>
@@ -1814,7 +1814,7 @@ async function pageProfile(username) {
       <div class="stats"><span><b class="num">${stats.posts}</b>${plural(stats.posts, 'работа', 'работы', 'работ')}</span><span id="folN"><b class="num">${stats.followers}</b>${plural(stats.followers, 'подписчик', 'подписчика', 'подписчиков')}</span><span><b class="num">${stats.following}</b>${plural(stats.following, 'подписка', 'подписки', 'подписок')}</span><span><b class="num">${stats.likes}</b>${plural(stats.likes, 'отметка', 'отметки', 'отметок')}</span></div>
     </div>
     <div class="prof-acts">${mine
-      ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a><button class="btn" data-act="picker">${ic.palette}Сменить персонажа</button><button class="btn" id="shP">${ic.share}Поделиться</button>`
+      ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a><button class="btn" data-act="picker">${ic.palette}Выбор темы</button><button class="btn" id="shP">${ic.share}Поделиться</button>`
       : `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><a class="btn" href="#/messages/${encodeURIComponent(u.username)}">${ic.mail}Написать</a><button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>`}</div>
     ${rel.blocked ? '<p class="notice">Вы заблокировали этого человека: он не может писать вам, комментировать и подписываться. <button type="button" class="link-btn" id="unbHere">Разблокировать</button></p>' : rel.muted ? '<p class="notice">Без звука: уведомления от этого человека не приходят.</p>' : ''}
     ${u.ordersOpen || (isSeller(u) && services.length) || reviews.length ? `<section class="ach"><div class="ach-h"><h2>${ic.bag}Услуги и цены</h2>${mine ? '<a class="btn sm" href="#/settings">Изменить</a>' : u.ordersOpen ? '<button class="btn sm primary" data-order="">Заказать</button>' : ''}</div>
@@ -2591,7 +2591,7 @@ async function pageSettings() {
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Настройки</h1></div><a class="btn sm" href="${userLink(u)}">Мой профиль</a></div>
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
       <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Выбирать персонажа необязательно — без него сайт в стиле Cosplaygram. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Сменить персонажа</button><button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Выбор темы</button><button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
         <label class="check"><input type="checkbox" id="motifsOn" ${document.documentElement.dataset.motifs === 'off' ? '' : 'checked'}> Элементы мира персонажа на фоне</label>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
       <div class="ach-list" id="myThemes" style="margin-top:12px"></div></section>
