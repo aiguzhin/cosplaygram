@@ -99,6 +99,12 @@ async function seed(api) {
     check(await p.locator('#land .char').count() === 1, '«Искать по всему каталогу» находит персонажа из другого раздела');
     await p.locator('#land .char').first().click();
     check(await p.locator('[data-choose]').isVisible(), 'карточка персонажа открывает детали с кнопкой выбора стиля');
+    await p.waitForSelector('#cdG .cd-empty, #cdG .cd-tile');
+    check((await p.locator('#cdUh').innerText()) === 'Работы участников', 'в карточке есть раздел «Работы участников»');
+    check((await p.locator('#cdG .cd-empty').innerText()).includes('Пока нет работ участников'), 'без работ участников это сказано прямо');
+    check((await p.locator('#cdCh').innerText()) === 'Фото с Wikimedia Commons' && await p.locator('#cdC .cd-tile[href*="commons.wikimedia.org"]').count() === 1, 'фото с Wikimedia Commons показано отдельным разделом со ссылкой на файл');
+    check(await p.locator('#cdG [href*="wikimedia"]').count() === 0, 'фото с Commons не смешаны с работами участников');
+    check(await p.locator('[data-photo-report]').count() === 1, 'у фото есть кнопка «Ошибка в подписи или просьба убрать фото»');
     check(await p.locator('.land-links a[href="#/events"]').count() === 1, 'гостю видны ссылки на разделы');
 
     // ---- регистрация: проверки формы без создания аккаунта
@@ -124,6 +130,31 @@ async function seed(api) {
     await p.waitForSelector('.plan');
     check(await p.locator('[data-plan]').count() === 0, 'на странице подписок нет кнопок покупки');
     check(await p.locator('.plan-state.soon').count() === 2, 'Про и Макс помечены как «Скоро»');
+    check((await p.locator('.plan h2').allInnerTexts()).join('|') === 'Бесплатный|Про|Макс', 'тарифы называются «Бесплатный», «Про», «Макс» без латинских дублей');
+    const nChars = Number((await p.locator('.plan.free').innerText()).match(/(\d+) персонаж/)[1]);
+    await p.goto(U + '/');
+    await p.waitForSelector('.char-more');
+    check((await p.locator('.char-more').innerText()).includes(`${nChars} персонаж`), 'число персонажей на главной и в подписках совпадает');
+
+    // ---- гость: каталог людей и мастеров открывается без входа
+    for (const h of ['#/people', '#/people?kind=master']) {
+      await p.goto(U + '/' + h);
+      await p.waitForSelector('#pl .item, #pl .empty, .empty[role=alert]');
+      check(await p.locator('#pl .item').count() > 0 && await p.locator('#overlay').isHidden(), `${h}: гость видит список без окна регистрации`);
+    }
+    check((await p.locator('#pl').innerText()).includes('Ару'), 'в каталоге мастеров есть мастер');
+    await p.fill('#pq', 'Nonexistentxyz');
+    check((await p.locator('#pl .empty').innerText()).includes('никого не нашли'), 'пустой поиск по людям объясняет, что делать');
+    check(await p.locator('#pl .empty a[href="#/people"]').count() === 1, 'в пустом результате есть «Показать всех участников»');
+
+    // ---- форум: пустой раздел честно говорит, что он новый, и даёт примеры вопросов
+    await p.goto(U + '/#/forum');
+    await p.waitForSelector('.forum-empty');
+    check((await p.locator('.forum-empty h2').innerText()).includes('только открылся'), 'пустой форум объясняет, что раздел новый');
+    check(await p.locator('.forum-empty [data-ex]').count() >= 3 && await p.locator('.list a.item').count() === 0, 'примеры вопросов — подсказки, а не созданные темы');
+    await p.locator('.forum-empty [data-ex]').first().click();
+    check(await p.locator('#authForm').isVisible(), 'гость по примеру попадает в регистрацию, тема не создаётся');
+    await p.keyboard.press('Escape');
 
     // ---- мероприятия: фильтры и пустой список
     await p.goto(U + '/#/events?major=1');

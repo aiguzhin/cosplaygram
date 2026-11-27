@@ -178,7 +178,7 @@ const userLink = (u) => `#/u/${encodeURIComponent(u?.username || '')}`;
 const isMod = (u) => ['admin', 'dev'].includes(u?.role);
 const ROLE_LABEL = { dev: 'Разработчик', admin: 'Модератор' };
 const vmark = (u) => (u?.verified || u?.role === 'dev' ? `<span class="vmark" title="Подтверждённый аккаунт" aria-label="Подтверждённый аккаунт">${ic.verified}</span>` : '') +
-  (u?.plan === 'pro' || u?.plan === 'max' ? `<span class="pmark ${u.plan}" title="Подписка ${u.plan === 'max' ? 'Макс' : 'Про'}">${u.plan.toUpperCase()}</span>` : '');
+  (u?.plan === 'pro' || u?.plan === 'max' ? `<span class="pmark ${u.plan}" title="Подписка «${u.plan === 'max' ? 'Макс' : 'Про'}»">${u.plan === 'max' ? 'Макс' : 'Про'}</span>` : '');
 const rolePill = (u) => (ROLE_LABEL[u?.role] ? `<span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span>` : '');
 // Роль на сайте: каждый выбирает сам. Заказы принимают только мастера и фотографы
 const KINDS = {
@@ -317,7 +317,9 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     const clip = limit && !expanded && !q && all.length > limit;
     const list = clip ? all.slice(0, limit) : all;
     moreBtn.hidden = !clip;
-    moreBtn.textContent = `Показать всех персонажей: ${all.length}`;
+    // считаем так же, как на странице подписок: персонажи отдельно от встроенных стилей Cosplaygram
+    const nChars = all.filter((t) => t.cat).length, nBase = all.length - nChars;
+    moreBtn.textContent = `Показать весь каталог: ${nChars} ${plural(nChars, 'персонаж', 'персонажа', 'персонажей')}${nBase ? ` и ${nBase} ${plural(nBase, 'стиль', 'стиля', 'стилей')} Cosplaygram` : ''}`;
     const mk = state.me && (cat === 'mine' || (search?.value || '').trim())
       ? `<button type="button" class="char char-new" data-newchar><span class="art">${ic.plus}</span><span class="meta"><span class="nm">Свой персонаж</span><span class="fr">Тема из фото вашего косплея</span></span></button>` : '';
     const cards = list.map((t) => charCard(t, t.id === holder.dataset.sel)).join('');
@@ -341,7 +343,8 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
   clearBtn?.addEventListener('click', clearSearch);
   $$('[data-ctab]', holder).forEach((b) => (b.onclick = () => selectTab(b.dataset.ctab)));
   loadChars().then(draw);
-  // Детали персонажа: сам персонаж сверху, ниже — косплеи участников; стиль включается кнопкой
+  // Детали персонажа: сам персонаж сверху, ниже — отдельно работы участников и фото с Wikimedia Commons;
+  // стиль включается кнопкой
   const detail = document.createElement('div');
   detail.className = 'char-detail';
   detail.hidden = true;
@@ -366,8 +369,9 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
       <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(charName(t))}">` : `<b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}</span>
         <span class="cd-t"><span class="small">${t.cat ? esc(CG.CATS[t.cat]) : 'Стиль Cosplaygram'}</span><b>${nt(charName(t))}</b><span>${nt(charWork(t))}</span></span></div>
       ${ph ? `<p class="cd-credit small muted">Фото косплея. ${ph.href ? `<a class="link" href="${esc(ph.href)}" target="_blank" rel="noopener noreferrer">${esc(ph.credit.replace(/^Фото: /, ''))}</a>` : esc(ph.credit)}. <button type="button" class="link-btn" data-photo-report="${esc(id)}">Ошибка в подписи или просьба убрать фото</button></p>` : ''}
-      <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `Выбрать стиль «${nt(charName(t))}»`}</button>
-      <h3 class="cd-h">Косплеи</h3><div class="cd-grid" id="cdG"><div class="skel" style="height:140px"></div></div>`;
+      <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `<span>Выбрать стиль «${nt(charName(t))}»</span>`}</button>
+      <h3 class="cd-h" id="cdUh">Работы участников</h3><div class="cd-grid" id="cdG" aria-labelledby="cdUh"><div class="skel" style="height:140px"></div></div>
+      <div id="cdC"></div>`;
     $('[data-back]', detail).onclick = showGrid;
     $('[data-choose]', detail).onclick = () => choose(id);
     $('[data-photo-report]', detail)?.addEventListener('click', () => openPhotoReport(id));
@@ -375,11 +379,15 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     let posts = [];
     if (t.cat) { try { posts = (await api(feedQuery('char:' + id))).posts || []; } catch {} }
     if (detail.hidden) return;
-    const tiles = posts.map((p) => `<button type="button" class="cd-tile" ${inOverlay ? '' : `data-open="${p.id}"`} aria-label="${esc(p.character)} — @${esc(p.author?.username)}"><img src="${esc(p.slides?.[0]?.image || '')}" alt="" loading="lazy"><span>@${esc(p.author?.username || '')}</span></button>`);
-    const c = charData.commons[id];
-    if (c) tiles.push(`<a class="cd-tile" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer" aria-label="Фото косплея с Wikimedia Commons: ${esc(c.author)}, ${esc(c.license)}"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></a>`);
+    // Работы участников: публикации с этим персонажем и фото автора своего стиля
+    const tiles = posts.map((p) => `<button type="button" class="cd-tile" ${inOverlay ? '' : `data-open="${p.id}"`} aria-label="Косплей ${esc(charName(t))} от @${esc(p.author?.username)}"><img src="${esc(p.slides?.[0]?.image || '')}" alt="" loading="lazy"><span>@${esc(p.author?.username || '')}</span></button>`);
     if (t.custom && t.photo) tiles.unshift(`<span class="cd-tile"><img src="${esc(t.photo)}" alt="Косплей @${esc(t.by)}" loading="lazy"><span>@${esc(t.by)}</span></span>`);
-    $('#cdG', detail).innerHTML = tiles.join('') || `<p class="muted" style="grid-column:1/-1">Пока никто не показал косплей ${nt(charName(t))}. Станьте первым!</p>`;
+    $('#cdG', detail).innerHTML = tiles.join('') || `<p class="muted cd-empty">Пока нет работ участников с этим персонажем.${state.me ? ' Опубликуйте свой косплей и укажите персонажа — работа появится здесь.' : ' Зарегистрируйтесь и опубликуйте свой косплей — работа появится здесь.'}</p>`;
+    // Внешние фото: свободные снимки с Wikimedia Commons, с автором, лицензией и ссылкой на файл
+    const c = charData.commons[id];
+    $('#cdC', detail).innerHTML = c ? `<h3 class="cd-h" id="cdCh">Фото с Wikimedia Commons</h3>
+      <p class="small muted">Свободный снимок косплея с открытой лицензией. Это не публикация участника Cosplaygram.</p>
+      <div class="cd-grid" aria-labelledby="cdCh"><a class="cd-tile" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer" aria-label="Фото косплея с Wikimedia Commons: ${esc(c.author)}, ${esc(c.license)}. Откроется страница файла"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></a></div>` : '';
     if (!inOverlay) bindCards(detail);
   }
   grid.addEventListener('click', (e) => {
@@ -399,7 +407,7 @@ function openPicker({ onboarding = false } = {}) {
   const o = openOverlay(`<div class="sheet wide picker" role="dialog" aria-modal="true" aria-labelledby="pkT" data-sel="${esc(prev)}">
     <div class="grab"></div>
     <div class="head"><h2 class="display" id="pkT" style="font-size:1.7rem">${onboarding ? 'Кто вы сегодня?' : 'Выберите персонажа'}</h2>
-      <p class="muted">Нажмите на персонажа — откроются его косплеи и кнопка «Выбрать стиль». Сайт оденется в цвета и шрифт персонажа.</p></div>
+      <p class="muted">Нажмите на персонажа, чтобы посмотреть фото и применить его стиль: цвета, шрифты и узоры сайта. Работы участников и фото с Wikimedia Commons показаны отдельно.</p></div>
     <div class="tabs">${charTabs()}</div>
     <div class="body"><div class="char-grid"></div></div>
     <div class="foot"><div class="t"><span class="small muted">Ваш стиль</span><b id="pkN" class="notranslate" translate="no">${esc(charName(CG.get(prev)))}</b></div>
@@ -1538,21 +1546,21 @@ function pageLanding() {
     <header class="land-hero">
       <h1>Кто вы сегодня?</h1>
       <div class="land-intro">
-        <p class="lead">Соцсеть для косплееров. Выберите персонажа из аниме, манги, книг, фильмов или игр, и сайт оденется в его стиль: цвета, шрифт, узор.</p>
+        <p class="lead">Сообщество для косплееров. Выберите персонажа из аниме, манги, книг, фильмов или игр — и оформление сайта изменится в его стиле: цвета, шрифты и узоры.</p>
         <div class="land-acts"><button class="btn primary lg" data-act="register">Зарегистрироваться</button><button class="btn lg" data-act="login">Войти</button></div>
       </div>
     </header>
     <nav class="land-links" aria-label="Разделы для гостей"><a href="#/people?kind=master">Мастера и фотографы</a><a href="#/events">Мероприятия</a><a href="#/forum">Форум</a><a href="#/plans">Подписки</a><a href="/terms" target="_blank" rel="noopener">Правила</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a></nav>
-    <div id="land" data-sel="${sel}">${charTabs()}<p class="small muted land-how">Нажмите на персонажа: сайт сразу примет его цвета, а внизу откроются косплеи участников и кнопка «Выбрать стиль».</p><div class="char-grid"></div></div>
+    <div id="land" data-sel="${sel}">${charTabs()}<p class="small muted land-how">Нажмите на персонажа: сайт примет его цвета, а ниже появятся кнопка «Выбрать стиль», работы участников и фото с Wikimedia Commons — отдельными разделами.</p><div class="char-grid"></div></div>
     <div class="land-cta" aria-live="polite"><div class="t"><span class="small muted">Ваш стиль</span><b id="lnN" class="notranslate" translate="no">${esc(charName(CG.get(sel)))}</b></div>
       <div class="acts"><button class="btn" data-act="login">Войти</button><button class="btn primary" data-act="register">Зарегистрироваться</button></div></div>
     <dl class="perks">
-      <div><dt>Процесс по шагам</dt><dd>От выкройки до готового образа, с подписью к каждому фото.</dd></div>
-      <div><dt>Мастера рядом</dt><dd>Швеи, реквизиторы, мастера париков и фотографы с ценами и сроками.</dd></div>
-      <div><dt>Косплееры из ${C.LIST.length} стран</dt><dd>Лента и чат вашей страны, фестивали по всему миру.</dd></div>
+      <div><dt>Процесс по шагам</dt><dd>Показывайте создание костюма — от выкройки до готового образа — и добавляйте подпись к каждому фото.</dd></div>
+      <div><dt>Каталог мастеров</dt><dd>Швеи, реквизиторы, мастера париков и фотографы. Фильтр по стране и городу, в профиле — услуги с ценой и сроком, если мастер их указал.</dd></div>
+      <div><dt>Лента и чат вашей страны</dt><dd>Отдельные чаты для ${C.LIST.length} стран и мероприятия с фильтром по стране. Сообщество только запускается, поэтому во многих чатах пока тихо.</dd></div>
       <div><dt><a href="#/events">Мероприятия и итоги</a></dt><dd>Фестивали, косплей-шоу и встречи с отметкой «Пойду».</dd></div>
     </dl>
-    <p class="hint">Нажмите на персонажа, чтобы увидеть косплеи участников и свободные фото с Wikimedia Commons. <a class="link" href="#/credits">Авторы фото</a>, <a class="link" href="#/plans">подписки</a>.</p>
+    <p class="hint">Нажмите на персонажа, чтобы увидеть работы участников и, отдельно, свободные фото с Wikimedia Commons. <a class="link" href="#/credits">Авторы фото</a>, <a class="link" href="#/plans">подписки</a>.</p>
   </section>`;
   bindCharPicker($('#land'), (t) => { CG.store(t.id); $('#lnN').textContent = charName(t); }, { limit: 18 });
 }
@@ -1689,8 +1697,17 @@ async function pagePeople(params) {
   const country = C.valid(params.get('country'));
   const city = params.get('city') || '';
   const onlyOrders = params.get('orders') === '1';
-  const kind = KINDS[params.get('kind')] ? params.get('kind') : onlyOrders ? '' : '';
-  const { users } = await api('/users' + (kind ? '?kind=' + kind : ''));
+  const kind = KINDS[params.get('kind')] ? params.get('kind') : '';
+  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>${kind ? KINDS[kind].many : 'Люди'}</h1></div></div><p class="muted" role="status">Загружаем каталог…</p></div>`;
+  let users;
+  try {
+    ({ users } = await api('/users' + (kind ? '?kind=' + kind : '')));
+  } catch (err) {
+    view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Каталог не загрузился</h2>
+      <p>${esc(err.message)}</p><button class="btn" id="ppRetry">Повторить</button></div></div>`;
+    $('#ppRetry').onclick = () => route();
+    return;
+  }
   const href = (o) => { const q = new URLSearchParams(); if (o.kind ?? kind) q.set('kind', o.kind ?? kind); if (o.country) q.set('country', o.country); if (o.city) q.set('city', o.city); const s = q.toString(); return '#/people' + (s ? '?' + s : ''); };
   const inCountry = users.filter((u) => (!country || u.country === country) && (!onlyOrders || u.ordersOpen));
   const kindChips = `<div class="chips" style="margin-bottom:8px" role="group" aria-label="Роль"><a class="chip ${!kind ? 'on' : ''}" href="${href({ kind: '', country })}">Все</a>${Object.entries(KINDS).map(([k, v]) => `<a class="chip ${k === kind ? 'on' : ''}" href="${href({ kind: k, country })}">${v.icon} ${v.many}</a>`).join('')}</div>`;
@@ -1705,7 +1722,11 @@ async function pagePeople(params) {
   const draw = () => {
     const t = $('#pq').value.trim().toLowerCase();
     const list = inCountry.filter((u) => (!city || u.city === city) && (!t || [u.name, u.username, u.specialty, u.city, C.name(u.country)].join(' ').toLowerCase().includes(t)));
-    $('#pl').innerHTML = list.map(personItem).join('') || '<div class="empty"><p>Никого не нашли. Попробуйте другое слово.</p></div>';
+    const filtered = kind || country || city || onlyOrders;
+    $('#pl').innerHTML = list.map(personItem).join('') || `<div class="empty"><p>${t
+      ? `По запросу «${esc(t)}» никого не нашли. Проверьте написание или поищите по городу.`
+      : `${kind ? KINDS[kind].many + ' с такими фильтрами' : 'Участники с такими фильтрами'} пока не зарегистрированы.`}</p>
+      ${filtered ? '<a class="btn sm" href="#/people">Показать всех участников</a>' : ''}</div>`;
   };
   $('#pq').oninput = draw;
   if ($('#ppSugg')) $('#ppSugg').onclick = () => openFollowSuggest(false);
@@ -2172,15 +2193,33 @@ async function pageForum(params) {
       <span style="min-width:0"><span class="cat">${CATS[t.category]}${place(t) ? ' · ' + place(t) : ''}</span><h3 class="notranslate" translate="no">${esc(t.title)}</h3>
       <span class="meta">@${esc(t.author?.username)} · ${ago(t.lastAt)}</span></span>
       <span class="count-b"><b class="num">${t.replyCount}</b>${plural(t.replyCount, 'ответ', 'ответа', 'ответов')}</span></a>`).join('')
-      || '<div class="empty"><h2>Здесь пока нет тем</h2><p>Задайте первый вопрос.</p></div>'}</div></div>`;
+      || forumEmpty(threads.length, cat, country, fq)}</div></div>`;
   $('#nt').onclick = () => requireAuth(openNewThread);
+  $$('[data-ex]').forEach((b) => (b.onclick = () => requireAuth(() => openNewThread(FORUM_EXAMPLES[b.dataset.ex]))));
 }
-function openNewThread() {
+// Примеры вопросов для пустого форума. Это подсказки, а не темы: по нажатию открывается форма
+// с заполненным заголовком, тема появится только после того, как участник сам её отправит.
+const FORUM_EXAMPLES = [
+  { category: 'materials', title: 'Где купить worbla или EVA-пену в моём городе?' },
+  { category: 'sewing', title: 'Как подогнать готовую выкройку под свои мерки?' },
+  { category: 'props', title: 'Чем покрасить реквизит из EVA, чтобы краска не трескалась?' },
+  { category: 'wigs', title: 'Как уложить парик с объёмными шипами и чтобы он держал форму?' },
+  { category: 'photo', title: 'Ищу фотографа для косплей-фотосета: что обсудить заранее?' },
+];
+function forumEmpty(total, cat, country, fq) {
+  if (total) return `<div class="empty"><h2>В этом разделе пока нет тем</h2><p>Темы есть в других разделах или странах.</p><a class="btn sm" href="${fq({})}">Показать все темы</a></div>`;
+  const ex = FORUM_EXAMPLES.map((x, i) => [x, i]).filter(([x]) => !cat || x.category === cat);
+  return `<div class="empty forum-empty"><h2>Форум только открылся</h2>
+    <p>Тем пока нет. Задайте первый вопрос — ответят участники, которые уже шили, клеили и снимали.</p>
+    ${ex.length ? `<p class="small muted">Например, можно спросить:</p><ul class="ex-list">${ex.map(([x, i]) => `<li><button type="button" class="link-btn" data-ex="${i}">${esc(x.title)}</button></li>`).join('')}</ul>` : ''}
+    <p class="small muted">${state.me ? 'Нажмите на пример, чтобы открыть форму с готовым заголовком.' : 'Читать форум можно без аккаунта, чтобы задать вопрос — зарегистрируйтесь.'}</p></div>`;
+}
+function openNewThread(preset = {}) {
   const o = openOverlay(sheet('Новая тема', `<form class="form" id="ntF">
-    <div class="row"><div class="field"><label for="nt-c">Раздел</label><select class="input" id="nt-c" name="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+    <div class="row"><div class="field"><label for="nt-c">Раздел</label><select class="input" id="nt-c" name="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${preset.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="field"><label for="nt-co">Страна</label><select class="input" id="nt-co" name="country">${countryOptions(state.me?.country || '', 'Весь мир')}</select></div></div>
     <div class="field"><label for="nt-ci">Город</label><input class="input" id="nt-ci" name="city" value="${esc(state.me?.city || '')}" maxlength="40" placeholder="Необязательно"></div>
-    <div class="field"><label for="nt-t">Вопрос</label><input class="input" id="nt-t" name="title" required maxlength="140" placeholder="Где купить worbla в моём городе?"></div>
+    <div class="field"><label for="nt-t">Вопрос</label><input class="input" id="nt-t" name="title" required maxlength="140" placeholder="Где купить worbla в моём городе?" value="${esc(preset.title || '')}"></div>
     <div class="field"><label for="nt-b">Подробности</label><textarea class="input" id="nt-b" name="body" required maxlength="4000" placeholder="Что ищете, сроки, бюджет"></textarea></div>
     <p class="error" id="ntE" role="alert" hidden></p><button class="btn primary lg block">Создать тему</button></form>`));
   $('#ntF', o).onsubmit = async (e) => {
@@ -2831,12 +2870,12 @@ function openPhotoReport(charId) {
 // now — уже работает; later — будет только после запуска оплаты. Цены — предварительные.
 // Кнопку оплаты добавим вместе с платёжной системой: цена в ней должна совпадать с суммой в счёте.
 const PLANS = [
-  { id: 'free', name: 'Обычная', price: 0, tag: 'Для всех. Работает сейчас',
-    now: ['Лента, публикации, истории и процесс по шагам', '125 стилей персонажей и свои стили', 'Мероприятия, форум, чаты и личные сообщения', 'Заказы и до 20 услуг для мастеров и фотографов'], later: [] },
+  { id: 'free', name: 'Бесплатный', price: 0, tag: 'Для всех. Работает сейчас',
+    now: ['Лента, публикации, истории и процесс по шагам', `${CG.THEMES.filter((t) => t.cat && !t.custom).length} персонажей в каталоге, 2 стиля Cosplaygram и свой стиль по фото косплея`, 'Мероприятия, форум, чаты и личные сообщения', 'Заказы и до 20 услуг для мастеров и фотографов'], later: [] },
   { id: 'pro', name: 'Про', price: 1990, tag: 'Для активных косплееров и мастеров',
-    now: ['Значок PRO рядом с именем (сейчас включает модератор)'], later: ['Статистика просмотров профиля и работ', 'Выше в поиске мастеров'] },
+    now: ['Значок «Про» рядом с именем (сейчас включает модератор)'], later: ['Статистика просмотров профиля и работ', 'Выше в поиске мастеров'] },
   { id: 'max', name: 'Макс', price: 4990, tag: 'Для мастеров, которые живут заказами',
-    now: ['Значок MAX рядом с именем (сейчас включает модератор)'], later: ['Первые места в поиске мастеров', 'Работа на главной раз в неделю', 'Приоритетная поддержка'] },
+    now: ['Значок «Макс» рядом с именем (сейчас включает модератор)'], later: ['Первые места в поиске мастеров', 'Работа на главной раз в неделю', 'Приоритетная поддержка'] },
 ];
 const planOf = (u) => PLANS.find((x) => x.id === (u?.plan || 'free')) || PLANS[0];
 const tenge = (n) => n.toLocaleString('ru-RU').replace(/\u00a0|,/g, ' ') + ' ₸';
@@ -2848,9 +2887,9 @@ function planAction(p, cur) {
 function pagePlans() {
   const cur = state.me ? planOf(state.me).id : null;
   view().innerHTML = `<div class="plans-page"><div class="page-head"><div><h1>Подписки</h1>
-    <p class="muted">Всё, что есть на Cosplaygram сейчас, бесплатно. Платные подписки Про и Макс появятся, когда запустим онлайн-оплату.</p></div></div>
+    <p class="muted">Всё, что есть на Cosplaygram сейчас, бесплатно. Платные подписки «Про» и «Макс» появятся, когда запустим онлайн-оплату.</p></div></div>
     <div class="plans">${PLANS.map((p) => `<article class="plan ${p.id}${cur === p.id ? ' cur' : ''}" aria-labelledby="pl-${p.id}">
-      <div class="plan-h"><h2 id="pl-${p.id}">${p.name}${p.id !== 'free' ? ` <span class="pmark ${p.id}">${p.id.toUpperCase()}</span>` : ''}</h2><p class="muted small">${p.tag}</p></div>
+      <div class="plan-h"><h2 id="pl-${p.id}">${p.name}</h2><p class="muted small">${p.tag}</p></div>
       <p class="plan-p"><b class="num">${p.price ? tenge(p.price) : '0 ₸'}</b><span class="muted">${p.price ? ' в месяц, цена предварительная' : ' навсегда'}</span></p>
       ${p.now.length ? `<h3 class="plan-sub">${p.id === 'free' ? 'Что входит' : 'Работает сейчас'}</h3><ul>${p.now.map((f) => `<li>${ic.check}<span>${f}</span></li>`).join('')}</ul>` : ''}
       ${p.later.length ? `<h3 class="plan-sub">Появится с запуском оплаты</h3><ul class="later">${p.later.map((f) => `<li><span class="dash" aria-hidden="true">—</span><span>${f}</span></li>`).join('')}</ul>` : ''}

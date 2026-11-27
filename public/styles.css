@@ -793,7 +793,7 @@ button.cd-tile { cursor: pointer; }
 @media (max-width: 520px) { .hide-xs { display: none !important; } }
 
 /* подписки */
-.pmark { display: inline-flex; align-items: center; margin-inline-start: .35em; padding: 1px 6px; border-radius: 4px; font: 800 .62em/1.4 var(--font-body); letter-spacing: .06em; vertical-align: .15em; background: var(--accent); color: var(--on-accent); }
+.pmark { display: inline-flex; align-items: center; margin-inline-start: .35em; padding: 1px 6px; border-radius: 4px; font: 800 .62em/1.4 var(--font-body); letter-spacing: .02em; vertical-align: .15em; background: var(--accent); color: var(--on-accent); }
 .pmark.max { background: #E2B24F; color: #2A1C00; }
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
 @media (max-width: 860px) { .plans { grid-template-columns: 1fr; } }
@@ -966,3 +966,12 @@ button.cd-tile { cursor: pointer; }
   .land-cta .acts { flex: none; gap: 6px; }
   .land-cta .acts .btn { flex: none; min-height: 40px; padding: 0 11px; font-size: .84rem; }
 }
+
+/* Пустой форум: примеры вопросов — подсказки, а не темы */
+.forum-empty { max-width: 56ch; margin-inline: auto; }
+.ex-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; text-align: start; width: 100%; }
+.ex-list li { border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 10px 12px; }
+.ex-list .link-btn { text-align: start; color: var(--ink); }
+/* Карточка персонажа: пусто в работах участников */
+.cd-empty { grid-column: 1 / -1; margin: 0; }
+.char-more { white-space: normal; max-width: 100%; text-align: center; height: auto; min-height: 44px; }
