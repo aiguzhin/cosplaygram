@@ -240,12 +240,19 @@ function charPhoto(id) {
 }
 const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 
+// Иконка персонажа: предметы из его мира (эмодзи) на цветах и узоре его темы.
+// Это не изображение самого персонажа: официальные арты и кадры мы не используем (авторские права).
+const motifList = (t) => {
+  const raw = (t.custom && t.raw?.motifs) || CG.MOTIFS[t.id] || (t.custom ? '🧵✨📸' : '🧵🪡✂️');
+  return typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter('ru', { granularity: 'grapheme' }).segment(raw)].map((x) => x.segment) : Array.from(raw);
+};
+const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
+
 function charCard(t, on) {
-  const ph = charArt(t.id);
   const st = charStats(t.id);
   const kind = [t.cat ? CG.CATS[t.cat] : '', st.cosplays ? `${st.cosplays} ${plural(st.cosplays, 'косплей', 'косплея', 'косплеев')}` : ''].filter(Boolean).join(', ');
-  return `<button type="button" class="char ${on ? 'on' : ''} ${ph ? 'has-photo' : ''}" data-char="${t.id}" style="${CG.styleAttr(t)}" aria-pressed="${!!on}" aria-label="${esc(charName(t))}${t.from ? ', ' + esc(charWork(t)) : ''}">
-    <span class="art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(charName(t))}" loading="lazy" decoding="async"><span class="cr">${esc(ph.credit)}</span>` : `<i class="mono" aria-hidden="true">${esc(t.name.trim().charAt(0))}</i><b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
+  return `<button type="button" class="char ${on ? 'on' : ''}" data-char="${t.id}" style="${CG.styleAttr(t)}" aria-pressed="${!!on}" aria-label="${esc(charName(t))}${t.from ? ', ' + esc(charWork(t)) : ''}">
+    <span class="art">${emblem(t)}${st.cosplays ? `<span class="cnt">${ic.image}${st.cosplays}</span>` : ''}<span class="sw"><i style="background:${t.accent}"></i><i style="background:${t.accent2}"></i><i style="background:${t.ink}"></i></span></span>
     <span class="meta"><span class="nm notranslate" translate="no">${esc(charName(t))}</span>${t.from ? `<span class="fr notranslate" translate="no" title="${esc(charWork(t))}">${esc(charWork(t))}</span>` : ''}${kind ? `<span class="fr k">${esc(kind)}</span>` : ''}</span>
     <span class="ok">${ic.check}</span></button>`;
 }
@@ -362,21 +369,18 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
   };
   async function openDetail(id) {
     const t = CG.get(id);
-    const ph = charArt(id);
     const inOverlay = !!holder.closest('.overlay');
     chrome().forEach((el) => (el.hidden = true));
     detail.hidden = false;
     CG.apply(id);
     detail.innerHTML = `<button type="button" class="btn sm ghost" data-back>${ic.left || '←'} Все персонажи</button>
-      <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${ph ? `<img src="${esc(ph.src)}" alt="Фото косплея: ${esc(charName(t))}">` : `<b aria-hidden="true">${esc(t.name.trim().charAt(0))}</b>`}</span>
+      <div class="cd-head" style="${CG.styleAttr(t)}"><span class="cd-art">${emblem(t)}</span>
         <span class="cd-t"><span class="small">${t.cat ? esc(CG.CATS[t.cat]) : 'Стиль Cosplaygram'}</span><b>${nt(charName(t))}</b><span>${nt(charWork(t))}</span></span></div>
-      ${ph ? `<p class="cd-credit small muted">Фото косплея. ${ph.href ? `<a class="link" href="${esc(ph.href)}" target="_blank" rel="noopener noreferrer">${esc(ph.credit.replace(/^Фото: /, ''))}</a>` : esc(ph.credit)}. <button type="button" class="link-btn" data-photo-report="${esc(id)}">Ошибка в подписи или просьба убрать фото</button></p>` : ''}
       <button type="button" class="btn primary block" data-choose>${holder.dataset.sel === id ? `${ic.check}Это ваш стиль` : `<span>Выбрать стиль «${nt(charName(t))}»</span>`}</button>
       <h3 class="cd-h" id="cdUh">Работы участников</h3><div class="cd-grid" id="cdG" aria-labelledby="cdUh"><div class="skel" style="height:140px"></div></div>
       <div id="cdC"></div>`;
     $('[data-back]', detail).onclick = showGrid;
     $('[data-choose]', detail).onclick = () => choose(id);
-    $('[data-photo-report]', detail)?.addEventListener('click', () => openPhotoReport(id));
     detail.scrollIntoView({ block: 'nearest' });
     let posts = [];
     if (t.cat) { try { posts = (await api(feedQuery('char:' + id))).posts || []; } catch {} }
@@ -389,7 +393,9 @@ function bindCharPicker(holder, onPick, { limit = 0 } = {}) {
     const c = charData.commons[id];
     $('#cdC', detail).innerHTML = c ? `<h3 class="cd-h" id="cdCh">Фото с Wikimedia Commons</h3>
       <p class="small muted">Свободный снимок косплея с открытой лицензией. Это не публикация участника Cosplaygram.</p>
-      <div class="cd-grid" aria-labelledby="cdCh"><a class="cd-tile" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer" aria-label="Фото косплея с Wikimedia Commons: ${esc(c.author)}, ${esc(c.license)}. Откроется страница файла"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></a></div>` : '';
+      <div class="cd-grid" aria-labelledby="cdCh"><a class="cd-tile" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer" aria-label="Фото косплея с Wikimedia Commons: ${esc(c.author)}, ${esc(c.license)}. Откроется страница файла"><img src="/chars/${esc(id)}.jpg" alt="" loading="lazy"><span>${esc(c.author)}, ${esc(c.license)}</span></a></div>
+      <p class="small"><button type="button" class="link-btn" data-photo-report="${esc(id)}">Ошибка в подписи или просьба убрать фото</button></p>` : '';
+    $('[data-photo-report]', detail)?.addEventListener('click', () => openPhotoReport(id));
     if (!inOverlay) bindCards(detail);
   }
   grid.addEventListener('click', (e) => {
@@ -1046,7 +1052,8 @@ async function afterLogin() {
   await ensureTheme(state.me.theme);
   if (state.me.theme) { CG.apply(state.me.theme); CG.store(state.me.theme); nextOnboard(); }
   else if (CG.stored()) { await saveTheme(CG.stored(), true); nextOnboard(); }
-  else setTimeout(() => openPicker({ onboarding: true }), 400);
+  // персонаж необязателен: без выбора сайт остаётся в стиле Cosplaygram, сменить можно в меню в любой момент
+  else { await saveTheme('classic', true); nextOnboard(); }
 }
 // После регистрации (и выбора персонажа) — предложить, на кого подписаться
 function nextOnboard() {
@@ -1649,8 +1656,7 @@ async function pageCharFeed(id) {
   const t = CG.get(id);
   await loadChars();
   const { posts } = await api(feedQuery('char:' + id));
-  const ph = charPhoto(id);
-  view().innerHTML = `<div class="page-head"><div class="who">${ph ? `<img src="${esc(ph.src)}" alt="" style="width:64px;height:80px;border-radius:14px;object-fit:cover">` : ''}
+  view().innerHTML = `<div class="page-head"><div class="who"><span class="cd-art sm" style="${CG.styleAttr(t)}">${emblem(t)}</span>
       <div><h1>${nt(charName(t))}</h1><p class="muted">${nt(charWork(t))}, ${posts.length} ${plural(posts.length, 'косплей', 'косплея', 'косплеев')} на Cosplaygram</p></div></div>
     <button class="btn primary" data-act="create">${ic.plus}Показать свой косплей</button></div>
     ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>` : `<div class="empty"><h2>Пока никто не показал косплей ${nt(charName(t))}</h2><p>Станьте первым — ваше фото появится на карточке персонажа.</p></div>`}`;
@@ -2578,7 +2584,7 @@ async function pageSettings() {
   let avatar = null;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Настройки</h1></div><a class="btn sm" href="${userLink(u)}">Мой профиль</a></div>
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
-      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
+      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Выбирать персонажа необязательно — без него сайт в стиле Cosplaygram. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Сменить персонажа</button><button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
         <label class="check"><input type="checkbox" id="motifsOn" ${document.documentElement.dataset.motifs === 'off' ? '' : 'checked'}> Элементы мира персонажа на фоне</label>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
@@ -2995,8 +3001,7 @@ window.addEventListener('hashchange', route);
   if (state.me?.theme) { await ensureTheme(state.me.theme); CG.apply(state.me.theme); CG.store(state.me.theme); rememberCustom(state.me.theme); }
   await route();
   if (state.me && !state.me.theme) {
-    if (CG.stored()) saveTheme(CG.stored(), true);
-    else openPicker({ onboarding: true });
+    saveTheme(CG.stored() || 'classic', true);
   }
   setInterval(async () => {
     if (!state.me || document.hidden) return;
