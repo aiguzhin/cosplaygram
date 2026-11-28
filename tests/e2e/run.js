@@ -86,7 +86,7 @@ async function seed(api) {
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(U + '/');
     await p.waitForSelector('.wl #authForm');
-    check(await p.locator('.wl-card h1').innerText() === 'Cosplaygram' && await p.locator('#wlTabLogin').isVisible() && await p.locator('#wlTabRegister').isVisible(), 'приветствие: логотип, название, вкладки «Войти» и «Создать аккаунт»');
+    check(await p.locator('.wl-card h1').innerText() === 'Cosplaygram' && await p.locator('#wlTabLogin').isVisible() && await p.locator('#wlTabRegister').isVisible(), 'приветствие: логотип, название, вкладки «Войти» и «Регистрация»');
     check(await p.locator('.header').isHidden() && await p.locator('#topNav a').count() === 0, 'гостю не видны шапка и разделы сайта');
     check((await p.locator('.wl-age').innerText()).includes('14 лет'), 'правило 14+ на экране');
     check(await p.locator('.wl-links a[href="/rules"]').count() === 1 && await p.locator('.wl-links a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
@@ -109,7 +109,7 @@ async function seed(api) {
     await p.goto(U + '/');
     await p.waitForSelector('#authForm');
     await p.click('#wlTabRegister');
-    check(p.url().endsWith('#/register') && await p.getAttribute('#wlTabRegister', 'aria-selected') === 'true', 'вкладка «Создать аккаунт» открывает регистрацию');
+    check(p.url().endsWith('#/register') && await p.getAttribute('#wlTabRegister', 'aria-selected') === 'true', 'вкладка «Регистрация» открывает регистрацию');
     check(await p.evaluate(() => document.querySelector('.wl-age').compareDocumentPosition(document.querySelector('#au-mail')) & Node.DOCUMENT_POSITION_FOLLOWING), 'правило 14+ стоит до полей формы');
     check((await p.locator('#auStyle').innerText()).includes('классическое'), 'без выбранного персонажа — нейтральное оформление, без чужого стиля');
     await p.click('#authForm [type=submit]');

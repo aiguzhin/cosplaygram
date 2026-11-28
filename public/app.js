@@ -251,7 +251,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=42" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=43" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -725,7 +725,7 @@ function renderChrome() {
        <a class="iconbtn" href="#/notifications" aria-label="Уведомления">${ic.bell}${badge(state.unread)}</a>
        <button class="iconbtn plus desk-only" data-act="create" aria-label="Опубликовать">${ic.plus}</button>
        <button class="me-btn" id="meBtn" aria-haspopup="true" aria-label="Меню профиля">${ava(me, 32)}</button>`
-    : `<button class="iconbtn lang-btn" data-act="lang" aria-label="Язык: ${esc(CGLang.name(CGLang.current()))}">${ic.globe}<span class="lang-code notranslate" translate="no">${CGLang.current().split('-')[0].toUpperCase()}</span></button><button class="btn ghost sm" data-act="login">Войти</button><button class="btn primary sm hide-xs" data-act="register">Создать аккаунт</button>`;
+    : `<button class="iconbtn lang-btn" data-act="lang" aria-label="Язык: ${esc(CGLang.name(CGLang.current()))}">${ic.globe}<span class="lang-code notranslate" translate="no">${CGLang.current().split('-')[0].toUpperCase()}</span></button><button class="btn ghost sm" data-act="login">Войти</button><button class="btn primary sm hide-xs" data-act="register">Регистрация</button>`;
   const bn = $('#bottomNav');
   bn.hidden = !me;
   bn.innerHTML = !me ? '' : `
@@ -881,7 +881,7 @@ function bindEyes(root) {
   }));
 }
 
-// Гостю вход и регистрация — всегда на приветственном экране (pageWelcome). Кнопки «Войти»/«Создать аккаунт»
+// Гостю вход и регистрация — всегда на приветственном экране (pageWelcome). Кнопки «Войти»/«Регистрация»
 // и requireAuth ведут туда же; after — что сделать после входа (по умолчанию вернуться на страницу, где был человек).
 function openAuth(mode = 'login', after) {
   if (state.me) return after?.();
@@ -910,7 +910,7 @@ function renderAuthPanel(panel, mode) {
         <p class="hint" id="auStyle">${own ? `Оформление: «${nt(charName(own))}» — вы выбрали этот стиль раньше. <button type="button" class="link-btn" id="auStyleReset">Сбросить</button>` : STYLE_NEUTRAL}</p>
         ${consentBlock('au')}` : ''}
       <p class="error" id="authErr" role="alert" hidden></p>
-      <button class="btn primary lg block" type="submit">${reg ? 'Создать аккаунт' : 'Войти'}</button>
+      <button class="btn primary lg block" type="submit">${reg ? 'Зарегистрироваться' : 'Войти'}</button>
       ${reg ? '' : `<details class="visibility"><summary>Забыли пароль?</summary>
         <p>Восстановления пароля по почте пока нет. Если к профилю привязан Google или Telegram, войдите через него и задайте новый пароль в настройках, в разделе «Пароль». Если другого способа входа нет, напишите нам с почты, указанной в профиле: адрес есть в <a href="/rules" target="_blank" rel="noopener">правилах сообщества</a>.</p></details>`}
     </form>`;
@@ -1049,7 +1049,7 @@ function openSocialSignup(s, after) {
         <div class="field"><label for="sg-city">Город <span class="muted">(необязательно)</span></label><input class="input" id="sg-city" name="city" placeholder="Необязательно"></div></div>
       ${consentBlock('sg')}
       <p class="error" id="sgErr" role="alert" hidden></p>
-      <button class="btn primary lg block" type="submit">Создать аккаунт</button>
+      <button class="btn primary lg block" type="submit">Зарегистрироваться</button>
     </form>`));
   let avatar = null;
   bindPhoto(o, 'sg-ph', (d) => (avatar = d));
@@ -1602,7 +1602,7 @@ function pageWelcome(mode, { notice = '' } = {}) {
       ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}
       <div class="wl-tabs" role="tablist" aria-label="Вход или регистрация">
         <button type="button" role="tab" id="wlTabLogin" aria-controls="wlPanel" aria-selected="${!reg}" tabindex="${reg ? -1 : 0}" data-mode="login">Войти</button>
-        <button type="button" role="tab" id="wlTabRegister" aria-controls="wlPanel" aria-selected="${reg}" tabindex="${reg ? 0 : -1}" data-mode="register">Создать аккаунт</button>
+        <button type="button" role="tab" id="wlTabRegister" aria-controls="wlPanel" aria-selected="${reg}" tabindex="${reg ? 0 : -1}" data-mode="register">Регистрация</button>
       </div>
       <div id="wlPanel" role="tabpanel" aria-labelledby="${reg ? 'wlTabRegister' : 'wlTabLogin'}"></div>
       <nav class="wl-links" aria-label="Документы и язык"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
@@ -3022,8 +3022,8 @@ async function route() {
     state.authNext = next;
     document.body.classList.add('welcome');
     pageWelcome(parts[0] === 'register' ? 'register' : 'login',
-      { notice: next ? 'Эта страница доступна после входа. Войдите или создайте аккаунт — потом откроем её.' : '' });
-    document.title = parts[0] === 'register' ? 'Создать аккаунт — Cosplaygram' : 'Вход — Cosplaygram';
+      { notice: next ? 'Эта страница доступна после входа. Войдите или зарегистрируйтесь — потом откроем её.' : '' });
+    document.title = parts[0] === 'register' ? 'Регистрация — Cosplaygram' : 'Вход — Cosplaygram';
     return;
   }
   if (parts[0] === 'login' || parts[0] === 'register') { location.replace(safeNext(params.get('next')) || '#/'); return; }

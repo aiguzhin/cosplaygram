@@ -351,7 +351,7 @@ async function main() {
   const OPEN = new Set(['/register', '/login', '/logout', '/me', '/auth/providers', '/auth/google', '/auth/telegram', '/auth/complete']);
   // Гостям открыт просмотр: каталог людей и мастеров, профили, работы, мероприятия с итогами и форум
   // (писать — только после регистрации). Каталог показывает только публичные поля профиля (userView, без почты).
-  app.use('/api', (req, _res, next) => (OPEN.has(req.path) || req.user ? next() : next(new HttpError(401, 'Войдите или создайте аккаунт, чтобы открыть Cosplaygram'))));
+  app.use('/api', (req, _res, next) => (OPEN.has(req.path) || req.user ? next() : next(new HttpError(401, 'Войдите или зарегистрируйтесь, чтобы открыть Cosplaygram'))));
   // Защита от спама: не больше 120 действий в минуту от одного участника
   app.use('/api', (req, _res, next) => {
     if (req.method === 'GET' || !req.user || ['/login', '/logout'].includes(req.path)) return next();
@@ -1663,7 +1663,7 @@ async function main() {
   }
   // Ссылки на профили, работы и мероприятия открывают обычную страницу: без входа она показывает экран входа,
   // а в превью ссылки (мессенджеры, поисковики) нет имён, фото и текстов участников — сайт закрыт для гостей
-  const CLOSED = { title: 'Cosplaygram — сообщество косплееров', description: 'Войдите или создайте аккаунт, чтобы открыть эту страницу. Регистрация с 14 лет.' };
+  const CLOSED = { title: 'Cosplaygram — сообщество косплееров', description: 'Войдите или зарегистрируйтесь, чтобы открыть эту страницу. Регистрация с 14 лет.' };
   app.get(['/u/:username', '/p/:id', '/e/:id'], (req, res) => page(req, res, CLOSED));
   // Политика конфиденциальности и правила (нужны Google для кнопки входа)
   app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
