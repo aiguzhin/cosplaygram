@@ -1166,3 +1166,16 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 @media (max-width: 380px) { .rq-acts .btn.ghost { flex-basis: 100%; order: 3; } }
 .rq-out { padding: 6px 14px 0; line-height: 1.4; }
 .seen { align-self: flex-end; font-size: .72rem; color: var(--muted); margin: -2px 6px 4px 0; }
+
+/* ---------- единый раздел «Сообщения»: общие чаты и личные в одном списке ---------- */
+.cv-top { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 16px; flex: none; }
+.cv-top b { font-size: 1.05rem; }
+.cv-h { font-size: .74rem; font-weight: 600; color: var(--muted); padding: 14px 16px 4px; margin: 0; }
+.room-ava { display: inline-grid; place-items: center; width: var(--s); height: var(--s); flex: none; border-radius: 50%;
+  background: var(--surface-2); font-size: calc(var(--s) * .46); line-height: 1; font-weight: 700; color: var(--muted); }
+.convs .room-pick { margin: 4px 16px 6px; width: calc(100% - 32px); font-size: .86rem; padding-top: 8px; padding-bottom: 8px; }
+.cv-empty { padding: 14px 16px 18px; text-align: left; }
+.cv-empty p { margin-bottom: 10px; }
+.thread .th-head .room-ava + div b { display: block; line-height: 1.2; }
+.nm-list { max-height: min(52vh, 420px); overflow-y: auto; margin-top: 6px; }
+.nm-hint { margin: 6px 0 4px; line-height: 1.45; }

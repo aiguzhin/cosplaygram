@@ -254,7 +254,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=46" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=47" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -705,12 +705,11 @@ const NAV = [
   { k: 'process', href: '#/process', label: 'Мастерская', icon: 'needle' },
   { k: 'events', href: '#/events', label: 'Мероприятия', icon: 'calendar' },
   { k: 'forum', href: '#/forum', label: 'Форум', icon: 'forum' },
-  { k: 'chat', href: '#/chat', label: 'Чат', icon: 'chat' },
   { k: 'people', href: '#/people', label: 'Люди', icon: 'users' },
   { k: 'messages', href: '#/messages', label: 'Сообщения', icon: 'mail', rail: true, count: () => state.unreadDm },
   { k: 'notifications', href: '#/notifications', label: 'Уведомления', icon: 'bell', rail: true, count: () => state.unread },
 ];
-const curKey = () => (location.hash.slice(2).split(/[/?]/)[0]) || '';
+const curKey = () => { const k = (location.hash.slice(2).split(/[/?]/)[0]) || ''; return k === 'chat' ? 'messages' : k; };
 const badge = (n) => (n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : '');
 
 function renderChrome() {
@@ -758,7 +757,6 @@ function openMenu() {
     <a href="#/saved">${ic.save}Сохранённое</a>
     <div class="sep mob-only"></div>
     <a href="#/forum" class="mob-only">${ic.forum}Форум</a>
-    <a href="#/chat" class="mob-only">${ic.chat}Чат</a>
     <a href="#/people" class="mob-only">${ic.users}Люди</a>
     <div class="sep"></div>
     <button class="mi" data-act="picker">${ic.palette}Выбор темы<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
@@ -841,7 +839,7 @@ function requireAuth(fn) { if (state.me) return fn(); openAuth('register', fn); 
 // Перед созданием профиля: возрастное правило, что увидят другие, согласие с правилами.
 // Флажки обязательны и на сервере (requireConsent). Дату рождения не спрашиваем.
 const consentBlock = (p) => `<details class="visibility"><summary>Что увидят другие участники</summary>
-    <p>Профиль и работы видят только участники Cosplaygram: гостям без аккаунта сайт закрыт. Город скрыт. Написать вам в личку могут только взаимные подписчики.</p>
+    <p>Профиль и работы видят только участники Cosplaygram: гостям без аккаунта сайт закрыт. Город скрыт. Напрямую в личку пишут взаимные подписчики, остальные — через «Запросы».</p>
     <p>Не видно никому: почта и пароль. Личные сообщения видят только собеседники. Всё это можно изменить в настройках, в разделе «Безопасность и приватность».</p></details>
   <div class="consent" role="group" aria-label="Подтверждения">
     <label class="check"><input type="checkbox" name="ageOk" id="${p}-age" required> <span>Мне есть 14 лет</span></label>
@@ -1863,7 +1861,7 @@ function priceRow(x, canOrder) {
 async function pageProfile(username) {
   let d;
   try { d = await api('/users/' + encodeURIComponent(username)); }
-  catch { view().innerHTML = '<div class="empty"><h2>Такого косплеера нет</h2><a class="btn" href="#/people">Все люди</a></div>'; return; }
+  catch { view().innerHTML = '<div class="empty"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p><a class="btn" href="#/people">Все люди</a></div>'; return; }
   const { user: u, posts, stats } = d;
   const ach = d.achievements || [];
   const services = d.services || [], reviews = d.reviews || [], rating = d.rating || { count: 0 };
@@ -1949,19 +1947,20 @@ async function pageSaved() {
 }
 
 /* ================= личные сообщения ================= */
-// Личные сообщения, как в Instagram: две папки — «Чаты» и «Запросы». В запросы попадают сообщения
-// от тех, кого вы ещё не приняли: их можно принять, удалить или заблокировать отправителя.
-async function pageMessages(username, params = new URLSearchParams()) {
-  let folder = params.get('f') === 'requests' ? 'requests' : 'chats';
-  view().innerHTML = `<h1 class="sr-only">Сообщения</h1><div class="msgr ${username ? 'in-thread' : ''}"><div class="convs" id="convs"><div class="skel" style="height:60px;margin:12px"></div></div>
-    <section class="thread" id="thr">${username ? '' : '<div class="empty" style="margin:auto"><h2>Выберите диалог</h2><p>Напишите другу из списка или откройте профиль мастера и нажмите «Написать».</p></div>'}</section></div>`;
+// Сообщения — один раздел для всего общения, как в Instagram: общие чаты (мир, своя страна, срочная помощь)
+// и личные переписки в одном списке. Две папки — «Чаты» и «Запросы»: в запросы попадают сообщения
+// от тех, кого вы ещё не приняли. Написать можно любому пользователю — кнопка «Новое сообщение».
+async function pageMessages(username, params = new URLSearchParams(), room = '') {
+  let folder = params.get('f') === 'requests' && !room ? 'requests' : 'chats';
+  view().innerHTML = `<h1 class="sr-only">${room ? 'Чат: ' + esc(roomName(room)) : 'Сообщения'}</h1><div class="msgr ${username || room ? 'in-thread' : ''}"><div class="convs" id="convs"><div class="skel" style="height:60px;margin:12px"></div></div>
+    <section class="thread" id="thr">${username || room ? '' : `<div class="empty" style="margin:auto"><h2>Выберите переписку</h2><p>Откройте общий чат или личный диалог слева. Чтобы написать любому пользователю, нажмите «Новое сообщение».</p><button type="button" class="btn primary" data-new-dm>${ic.edit}Новое сообщение</button></div>`}</section></div>`;
   let friendsHtml = '';
   const loadFriends = async () => {
     try {
       const { friends } = await api('/friends');
       friendsHtml = `<div class="friends"><div class="fr-head"><b>Друзья</b><span class="muted">взаимные подписки</span></div>
         ${friends.length ? `<div class="fr-row">${friends.map((f) => `<a class="fr ${f.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(f.username)}" title="Написать ${esc(f.name)}">${ava(f, 52)}<span>${esc(f.name.split(' ')[0])}</span></a>`).join('')}</div>`
-          : '<p class="muted fr-empty">Подпишитесь на косплееров. Когда они подпишутся в ответ, они появятся здесь и им можно будет сразу написать.</p>'}</div>`;
+          : '<p class="muted fr-empty">Подпишитесь на других пользователей. Когда они подпишутся в ответ, они появятся здесь и им можно будет сразу написать.</p>'}</div>`;
     } catch {}
   };
   await loadFriends();
@@ -1973,15 +1972,16 @@ async function pageMessages(username, params = new URLSearchParams()) {
     if (!box) return;
     const chats = convs.filter((c) => !c.request), reqs = convs.filter((c) => c.request);
     const nReq = reqs.filter((c) => c.unreadRequest).length;
-    const tabs = `<div class="dm-tabs" role="tablist" aria-label="Папки сообщений">
+    const head = `<div class="cv-top"><b>Сообщения</b><button type="button" class="iconbtn" data-new-dm aria-label="Новое сообщение" title="Новое сообщение">${ic.edit}</button></div>`;
+    const tabs = head + `<div class="dm-tabs" role="tablist" aria-label="Папки сообщений">
       <button type="button" role="tab" data-folder="chats" aria-selected="${folder === 'chats'}">Чаты</button>
       <button type="button" role="tab" data-folder="requests" aria-selected="${folder === 'requests'}">Запросы${reqs.length ? ` <span class="${nReq ? 'rq-n new' : 'rq-n'}">${reqs.length}</span>` : ''}</button></div>`;
     const body = folder === 'requests'
       ? `<p class="rq-note">Сообщения от тех, кого вы ещё не приняли. Пока вы не примете запрос, человек не узнает, что вы прочитали сообщение, и не сможет написать ещё.</p>
         ${reqs.map(convHtml).join('') || '<div class="empty"><h2>Запросов нет</h2><p>Если вам напишет человек, с которым вы не подписаны друг на друга, сообщение появится здесь.</p></div>'}
         <a class="rq-set" href="#/safety">Кто может вам писать</a>`
-      : friendsHtml + (chats.map(convHtml).join('')
-        || '<div class="empty"><h2>Пока нет сообщений</h2><p>Напишите другу выше или мастеру из его профиля.</p><a class="btn" href="#/people?kind=master">Найти мастеров</a></div>');
+      : friendsHtml + roomsHtml(room) + `<h2 class="cv-h">Личные</h2>` + (chats.map(convHtml).join('')
+        || `<div class="empty cv-empty"><p>Личных переписок пока нет. Напишите любому пользователю — не только косплеерам.</p><button type="button" class="btn sm" data-new-dm>${ic.edit}Новое сообщение</button></div>`);
     const keep = box.querySelector('.conv-scroll')?.scrollTop || 0;
     box.innerHTML = tabs + `<div class="conv-scroll">${body}</div>`;
     box.querySelector('.conv-scroll').scrollTop = keep;
@@ -1989,6 +1989,8 @@ async function pageMessages(username, params = new URLSearchParams()) {
   const loadConvs = async () => {
     try { ({ conversations: convs } = await api('/dm')); drawConvs(); } catch {}
   };
+  $('.msgr').addEventListener('click', (e) => { if (e.target.closest('[data-new-dm]')) openNewMessage(); });
+  $('#convs').addEventListener('change', (e) => { if (e.target.id === 'roomPick' && e.target.value) location.hash = '#/chat?r=' + e.target.value; });
   $('#convs').addEventListener('click', (e) => {
     const t = e.target.closest('[data-folder]');
     if (!t || t.dataset.folder === folder) return;
@@ -2005,10 +2007,12 @@ async function pageMessages(username, params = new URLSearchParams()) {
   });
   await loadConvs();
   state.timers.convs = setInterval(loadConvs, 12000);
+  $('#convs .conv.on')?.scrollIntoView({ block: 'nearest' });
+  if (room) return openRoom(room);
   if (!username) return;
   let other, info;
   try { info = await api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`); other = info.user; }
-  catch { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого косплеера нет</h2></div>'; return; }
+  catch { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p></div>'; return; }
   if (other.id === state.me.id) { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Это вы</h2><p>Себе написать нельзя.</p></div>'; return; }
   if (info.request && folder !== 'requests') { folder = 'requests'; drawConvs(); }
   const rel = info.relation || {};
@@ -2523,22 +2527,28 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
 /* ================= чат ================= */
 // Комнаты: общая на весь мир, срочная помощь и по одной на каждую страну
 const ROOMS = { general: '🌍 Общий', help: 'Срочная помощь', ...Object.fromEntries(C.LIST.map(([c, n]) => [c.toLowerCase(), `${C.flag(c)} ${n}`])) };
-async function pageChat(params) {
-  let room = params.get('r');
-  if (!ROOMS[room]) { try { room = localStorage.getItem('cg-room'); } catch {} }
-  if (!ROOMS[room]) room = 'general';
-  try { localStorage.setItem('cg-room', room); } catch {}
+const roomName = (k) => (ROOMS[k] || '').replace(/^[^\p{L}\s]+\s/u, ''); // без флага или значка в начале
+const roomIcon = (k) => (k === 'help' ? '#' : k === 'general' ? '🌍' : C.flag(k.toUpperCase()));
+const ROOM_NOTE = { general: 'Все участники со всего мира', help: 'Срочно: найти мастера, материалы, помощь с костюмом' };
+const roomNote = (k) => ROOM_NOTE[k] || 'Участники из этой страны';
+// Общие чаты в списке сообщений: мировой, своя страна, срочная помощь и выбор другой страны
+function roomsHtml(active) {
   const mine = state.me?.country?.toLowerCase();
-  const shown = [...new Set(['general', mine, room].filter((k) => ROOMS[k] && k !== 'help'))];
-  const link = (k) => `<a class="room ${k === room ? 'on' : ''}" href="#/chat?r=${k}">${k === 'help' ? '# ' : ''}${ROOMS[k]}</a>`;
-  view().innerHTML = `<h1 class="sr-only">Чат: ${esc(ROOMS[room])}</h1><div class="msgr chat in-thread"><nav class="rooms" aria-label="Комнаты">${state.me ? `<a class="room dm-link" href="#/messages">${ic.mail} Личные</a>` : ''}${shown.map(link).join('')}
-      <select class="input room-pick" id="roomPick" aria-label="Чат другой страны"><option value="">🌐 Другая страна…</option>${C.sorted().map(([c, n]) => `<option value="${c.toLowerCase()}">${C.flag(c)} ${n}</option>`).join('')}</select>${link('help')}</nav>
-    <section class="thread" id="thr"><div class="msgs" id="ml" aria-live="polite"></div>
-      ${restrictionNotice()}<p class="chat-rules small muted">Общий чат видят все участники. Не публикуйте адрес, телефон и другие личные данные. <a class="link" href="/rules" target="_blank" rel="noopener">Правила</a></p>
-      <form class="composer" id="mf">${state.me ? `<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button>` : ''}<textarea class="input" id="mt" rows="1" maxlength="1000" enterkeyhint="send" placeholder="Сообщение: ${esc(ROOMS[room].replace(/^\S+ /, ''))}" aria-label="Сообщение"></textarea>
-        ${state.me ? `<button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button>` : ''}<button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form></section></div>`;
-  $('.room.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  $('#roomPick').onchange = (e) => { if (e.target.value) location.hash = '#/chat?r=' + e.target.value; };
+  const keys = [...new Set(['general', mine, active, 'help'].filter((k) => ROOMS[k]))];
+  return `<h2 class="cv-h">Общие чаты</h2>${keys.map((k) => `<a class="conv room-row ${k === active ? 'on' : ''}" href="#/chat?r=${k}"${k === active ? ' aria-current="page"' : ''}>
+      <span class="ava room-ava" style="--s:44px" aria-hidden="true">${roomIcon(k)}</span><span class="t"><b>${esc(roomName(k))}</b><p>${esc(roomNote(k))}</p></span></a>`).join('')}
+    <label class="sr-only" for="roomPick">Чат другой страны</label><select class="input room-pick" id="roomPick"><option value="">🌐 Чат другой страны…</option>${C.sorted().map(([c, n]) => `<option value="${c.toLowerCase()}">${C.flag(c)} ${n}</option>`).join('')}</select>`;
+}
+// Общий чат в правой части раздела «Сообщения»
+async function openRoom(room) {
+  try { localStorage.setItem('cg-room', room); } catch {}
+  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages" aria-label="Все переписки">${ic.back}</a>
+      <span class="ava room-ava" style="--s:36px" aria-hidden="true">${roomIcon(room)}</span><div style="min-width:0;flex:1"><b>${esc(roomName(room))}</b><span class="muted small" style="display:block">Общий чат · ${esc(roomNote(room))}</span></div>
+      <button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button></div>
+    <div class="msgs" id="ml" aria-live="polite"></div>
+    ${restrictionNotice()}<p class="chat-rules small muted">Этот чат видят все участники. Не публикуйте адрес, телефон и другие личные данные. <a class="link" href="/rules" target="_blank" rel="noopener">Правила</a></p>
+    <form class="composer" id="mf"><textarea class="input" id="mt" rows="1" maxlength="1000" enterkeyhint="send" placeholder="Сообщение в чат «${esc(roomName(room))}»" aria-label="Сообщение"></textarea>
+      <button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button><button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form>`;
   await threadLoop({
     kind: 'message',
     load: (after) => api(`/chat/${room}?after=${after}`),
@@ -2547,7 +2557,46 @@ async function pageChat(params) {
     authorOf: (m) => (state.me && m.authorId === state.me.id ? null : m.author),
     thr: $('#thr'),
   });
-  $('#ctBtn')?.addEventListener('click', () => chatThemePicker($('#thr'), 'room:' + room, false));
+  $('#ctBtn').onclick = () => chatThemePicker($('#thr'), 'room:' + room, false);
+  if (!isMobile()) $('#mt').focus({ preventScroll: true });
+}
+// Старые ссылки #/chat?r=… ведут в тот же раздел «Сообщения»
+function pageChat(params) {
+  let room = params.get('r');
+  if (!ROOMS[room]) { try { room = localStorage.getItem('cg-room'); } catch {} }
+  if (!ROOMS[room]) room = 'general';
+  return pageMessages('', new URLSearchParams(), room);
+}
+// «Новое сообщение»: найти любого пользователя по имени или нику — косплеера, мастера, фотографа, зрителя
+function openNewMessage() {
+  const o = openOverlay(sheet('Новое сообщение', `<div class="field"><label for="nmQ">Кому</label>
+      <input class="input" id="nmQ" type="search" autocomplete="off" placeholder="Имя или ник пользователя" enterkeyhint="search"></div>
+    <p class="muted small nm-hint">Написать можно любому пользователю. Если вы не подписаны друг на друга, сообщение придёт ему в «Запросы».</p>
+    <div class="list nm-list" id="nmL" aria-live="polite"></div>`, 'nm-sheet'));
+  const inp = $('#nmQ', o), box = $('#nmL', o);
+  const row = (u) => `<a class="item" href="#/messages/${encodeURIComponent(u.username)}">${ava(u, 40)}<span style="min-width:0;flex:1"><b>${esc(u.name)}</b><span class="meta" style="display:block">@${esc(u.username)}${u.specialty ? ' · ' + esc(u.specialty) : ''}</span></span></a>`;
+  let friends = null, seq = 0;
+  const show = async () => {
+    const term = inp.value.trim();
+    const my = ++seq;
+    try {
+      if (!term) {
+        friends ??= (await api('/friends')).friends;
+        if (my !== seq) return;
+        box.innerHTML = friends.length ? `<p class="cv-h" style="padding:4px 0">Друзья</p>${friends.map(row).join('')}` : '<p class="muted small">Начните вводить имя или ник.</p>';
+        return;
+      }
+      const { users } = await api('/search?q=' + encodeURIComponent(term));
+      if (my !== seq) return;
+      const list = users.filter((u) => u.id !== state.me.id);
+      box.innerHTML = list.map(row).join('') || `<p class="muted small">Никого не нашли по запросу «${esc(term)}». Проверьте ник — он есть в профиле после @.</p>`;
+    } catch (err) { box.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+  };
+  let t;
+  inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(show, 220); });
+  box.addEventListener('click', (e) => { if (e.target.closest('a')) closeOverlay({ silent: true }); });
+  show();
+  setTimeout(() => inp.focus(), 50);
 }
 
 /* ================= уведомления ================= */
@@ -3337,7 +3386,7 @@ async function route() {
     view().innerHTML = `<div class="empty"><h2>Не удалось загрузить</h2><p>${esc(e.message)}</p><button class="btn" id="retry">Повторить</button></div>`;
     $('#retry').onclick = route;
   }
-  const titles = { orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Чат', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
+  const titles = { orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Сообщения', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
   document.title = parts[0] ? `${titles[parts[0]] || ''} — Cosplaygram` : 'Cosplaygram';
 }
 

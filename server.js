@@ -964,7 +964,7 @@ async function main() {
 
   app.get('/api/users/:username', wrap(async (req, res) => {
     const r = await one(`SELECT ${userCols} FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase()]);
-    if (!r) throw new HttpError(404, 'Косплеер не найден');
+    if (!r) throw new HttpError(404, 'Пользователь не найден');
     const user = userView(r);
     const vis = await one('SELECT visibility FROM users WHERE id = $1', [user.id]);
     const relation = req.user && req.user.id !== user.id ? {
@@ -1092,7 +1092,7 @@ async function main() {
 
   app.post('/api/users/:username/follow', auth, wrap(async (req, res) => {
     const u = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
-    if (!u) throw new HttpError(404, 'Косплеер не найден');
+    if (!u) throw new HttpError(404, 'Пользователь не найден');
     if (u.id === req.user.id) throw new HttpError(400, 'Нельзя подписаться на себя');
     if (await safety.blockedEither(req.user.id, u.id)) throw new HttpError(403, 'Подписаться на этот профиль нельзя.');
     const del = await q('DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2 RETURNING 1', [req.user.id, u.id]);
@@ -1429,7 +1429,7 @@ async function main() {
   }));
   app.get('/api/dm/:username', auth, wrap(async (req, res) => {
     const other = await one(`SELECT ${userCols} FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Косплеер не найден');
+    if (!other) throw new HttpError(404, 'Пользователь не найден');
     const me = req.user.id;
     const cleared = (await one('SELECT before FROM dm_cleared WHERE user_id = $1 AND other_id = $2', [me, other.id]))?.before || 0;
     const pair = `((from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1 AND hidden = FALSE))`;
@@ -1455,7 +1455,7 @@ async function main() {
   }));
   app.post('/api/dm/:username', auth, wrap(async (req, res) => {
     const other = await one(`SELECT ${DM_SEL}, demo FROM users WHERE username = $1`, [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Косплеер не найден');
+    if (!other) throw new HttpError(404, 'Пользователь не найден');
     if (other.id === req.user.id) throw new HttpError(400, 'Нельзя написать самому себе');
     const { text, hasVoice } = msgInput(req, 2000);
     await safety.assertCanWrite(req);
@@ -1475,7 +1475,7 @@ async function main() {
   // Принять запрос: переписка переходит в «Чаты», собеседник может писать дальше и видит «Просмотрено»
   app.post('/api/dm/:username/accept', auth, wrap(async (req, res) => {
     const other = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Косплеер не найден');
+    if (!other) throw new HttpError(404, 'Пользователь не найден');
     await safety.accept(req.user.id, other.id);
     await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, req.user.id]);
     res.json({ ok: true });
@@ -1483,7 +1483,7 @@ async function main() {
   // Удалить переписку у себя (и отклонить запрос): у собеседника всё остаётся, он об этом не узнаёт
   app.post('/api/dm/:username/clear', auth, wrap(async (req, res) => {
     const other = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Косплеер не найден');
+    if (!other) throw new HttpError(404, 'Пользователь не найден');
     await q(`INSERT INTO dm_cleared (user_id, other_id, before) VALUES ($1,$2,$3)
       ON CONFLICT (user_id, other_id) DO UPDATE SET before = EXCLUDED.before`, [req.user.id, other.id, now()]);
     await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, req.user.id]);
@@ -1588,7 +1588,7 @@ async function main() {
     if (kind === 'room' && ROOMS.includes(name)) return { key: 'room:' + name, shared: false };
     if (kind === 'dm' && name) {
       const other = await one('SELECT id FROM users WHERE username = $1', [name.toLowerCase()]);
-      if (!other || other.id === me) throw new HttpError(404, 'Косплеер не найден');
+      if (!other || other.id === me) throw new HttpError(404, 'Пользователь не найден');
       return { key: 'dm:' + [me, other.id].sort().join(':'), shared: true };
     }
     throw new HttpError(400, 'Неизвестный чат');
