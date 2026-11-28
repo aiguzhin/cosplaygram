@@ -79,26 +79,23 @@ async function seed(api) {
       return c;
     };
 
-    // ---- гость: только стартовый экран; любая внутренняя ссылка ведёт на вход и возвращает обратно
+    // ---- гость: приветственный экран с карточкой входа; любая внутренняя ссылка ведёт туда же и возвращает обратно
     let c = await ctxFor({ width: 1280, height: 900 });
     let p = await c.newPage();
     const errs = [];
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(U + '/');
-    await p.waitForSelector('.lp');
-    check(await p.locator('.lp h1').isVisible() && await p.locator('.lp-acts [data-act=register]').isVisible() && await p.locator('.lp-acts [data-act=login]').isVisible(), 'стартовый экран: заголовок, «Создать аккаунт» и «Войти»');
-    check((await p.locator('.lp').innerText()).includes('14 лет'), 'на стартовом экране сказано про 14+');
-    check(await p.locator('.lp-foot a[href="/rules"]').count() === 1 && await p.locator('.lp-foot a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
-    check(await p.locator('#topNav a').count() === 0, 'гостю не показаны внутренние разделы');
-    check(await p.locator('.lp-perks li').count() === 4, 'четыре преимущества');
-    await p.click('[data-try=frieren]');
-    check(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()) !== '#F2B33D' && await p.getAttribute('[data-try=frieren]', 'aria-pressed') === 'true', 'примерка оформления меняет стиль сайта');
-    check(await p.evaluate(() => (localStorage.getItem('cg-char') || '') !== 'frieren'), 'примерка не сохраняет стиль без «Оставить»');
-    await p.click('#lpReset');
+    await p.waitForSelector('.wl #authForm');
+    check(await p.locator('.wl-card h1').innerText() === 'Cosplaygram' && await p.locator('#wlTabLogin').isVisible() && await p.locator('#wlTabRegister').isVisible(), 'приветствие: логотип, название, вкладки «Войти» и «Создать аккаунт»');
+    check(await p.locator('.header').isHidden() && await p.locator('#topNav a').count() === 0, 'гостю не видны шапка и разделы сайта');
+    check((await p.locator('.wl-age').innerText()).includes('14 лет'), 'правило 14+ на экране');
+    check(await p.locator('.wl-links a[href="/rules"]').count() === 1 && await p.locator('.wl-links a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
+    check(await p.locator('.wl-bg img').count() > 0 && await p.locator('.wl-bg img[src^="/img/"]').count() === 0, 'в фоне только арты каталога, без фото участников');
+    check(await p.locator('#socBox').count() === 0, 'кнопки Google и Telegram не показываются, если вход через них не настроен');
     for (const h of ['#/forum', '#/people?kind=master', '#/events', '#/plans', '#/u/dana.cos', '#/messages', '#/chat']) {
       await p.goto(U + '/' + h);
       await p.waitForSelector('#authForm');
-      check(p.url().includes('#/login?next=' + encodeURIComponent(h)) && (await p.locator('.sheet .notice').innerText()).includes('после входа'), `гость ${h} → экран входа с объяснением`);
+      check(p.url().includes('#/login?next=' + encodeURIComponent(h)) && (await p.locator('.wl-card .notice').innerText()).includes('после входа'), `гость ${h} → приветствие с объяснением`);
     }
     for (const ap of ['/users', '/forum', '/events', '/characters', '/themes', '/feed?char=miku', '/users/dana.cos']) check((await api('guest', ap)).status === 401, `API ${ap} закрыт для гостя`);
     check(!/Дана/.test(await (await fetch(U + '/u/dana.cos')).text()) && !/\/u\//.test(await (await fetch(U + '/sitemap.xml')).text()), 'в превью ссылок и в sitemap нет данных участников');
@@ -108,12 +105,12 @@ async function seed(api) {
     const privacy = await (await fetch(U + '/privacy')).text();
     check(/Google Fonts/.test(privacy) && /Google Переводчик/.test(privacy) && /Удалить профиль/.test(privacy), 'политика называет сторонние сервисы и способ удалить профиль');
 
-    // ---- вход и регистрация: окна, переключение, ошибки, возврат на исходную страницу
+    // ---- вход и регистрация: вкладки, ошибки, возврат на исходную страницу
     await p.goto(U + '/');
-    await p.waitForSelector('.lp');
-    const opener = p.locator('.lp-acts [data-act=register]');
-    await opener.click();
-    check(await p.locator('.sheet .age-note').isVisible(), 'регистрация: правило 14+ показано до полей формы');
+    await p.waitForSelector('#authForm');
+    await p.click('#wlTabRegister');
+    check(p.url().endsWith('#/register') && await p.getAttribute('#wlTabRegister', 'aria-selected') === 'true', 'вкладка «Создать аккаунт» открывает регистрацию');
+    check(await p.evaluate(() => document.querySelector('.wl-age').compareDocumentPosition(document.querySelector('#au-mail')) & Node.DOCUMENT_POSITION_FOLLOWING), 'правило 14+ стоит до полей формы');
     check((await p.locator('#auStyle').innerText()).includes('классическое'), 'без выбранного персонажа — нейтральное оформление, без чужого стиля');
     await p.click('#authForm [type=submit]');
     check(!(await p.locator('#authErr').isHidden()), 'пустая форма регистрации показывает ошибки');
@@ -121,9 +118,14 @@ async function seed(api) {
     check(await p.locator('#au-age').count() === 1 && await p.locator('#au-terms').count() === 1, 'есть подтверждение возраста и принятие правил');
     await p.click('[data-eye=au-pass]');
     check(await p.getAttribute('#au-pass', 'type') === 'text' && await p.getAttribute('[data-eye=au-pass]', 'aria-pressed') === 'true', 'кнопка показа пароля работает');
-    await p.keyboard.press('Escape');
-    check(await p.locator('#overlay').isHidden(), 'Escape закрывает окно');
-    check(await opener.evaluate((el) => el === document.activeElement), 'после закрытия фокус возвращается на кнопку');
+    await p.focus('#wlTabRegister');
+    await p.keyboard.press('ArrowLeft');
+    check(p.url().endsWith('#/login') && await p.evaluate(() => document.activeElement.id === 'wlTabLogin'), 'вкладки переключаются стрелками, фокус остаётся на вкладке');
+    await p.evaluate(() => { localStorage.setItem('cg-char', 'deadpool'); });
+    await p.click('#wlTabRegister');
+    check((await p.locator('#auStyle').innerText()).includes('вы выбрали этот стиль раньше'), 'ранее выбранный стиль назван прямо');
+    await p.click('#auStyleReset');
+    check((await p.locator('#auStyle').innerText()).includes('классическое') && await p.evaluate(() => localStorage.getItem('cg-char')) === 'classic', '«Сбросить» возвращает классику');
     await p.goto(U + '/#/forum');
     await p.waitForSelector('#authForm');
     await p.click('details.visibility summary');
@@ -208,11 +210,11 @@ async function seed(api) {
 
     // ---- выход
     await p.evaluate(() => logout());
-    await p.waitForSelector('.lp');
-    check((await p.locator('#toast, .toast').allInnerTexts()).join(' ').includes('Вы вышли'), 'сообщение о выходе, снова стартовый экран');
+    await p.waitForSelector('.wl #authForm');
+    check((await p.locator('#toast, .toast').allInnerTexts()).join(' ').includes('Вы вышли'), 'сообщение о выходе, снова приветственный экран');
 
     // ---- клавиатура: видимый фокус
-    await p.locator('.lp-acts [data-act=register]').focus();
+    await p.locator('.wl-links a').first().focus();
     await p.keyboard.press('Tab');
     const ring = await p.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; });
     check(ring, 'у элемента в фокусе видна рамка');
@@ -224,12 +226,17 @@ async function seed(api) {
     await c.addCookies([{ name: 'googtrans', value: '/ru/en', url: U }]);
     p = await c.newPage();
     await p.goto(U + '/');
-    await p.waitForSelector('.lp');
+    await p.waitForSelector('.wl');
     check(await p.locator('#mtBar').isVisible(), 'видно предупреждение о машинном переводе с кнопкой «Оригинал»');
-    check((await p.locator('[data-try=miku] .nm').innerText()) === 'Hatsune Miku' && await p.locator('[data-try=miku] .nm').getAttribute('translate') === 'no', 'на английском — официальное имя, без машинного перевода');
+    check(await p.locator('.wl-card h1').getAttribute('translate') === 'no', 'название Cosplaygram не отдаётся машинному переводчику');
     await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
-    await p.goto(U + '/#/messages/timur.foto');
     await p.reload();
+    await p.waitForSelector('#topNav a');
+    await p.evaluate(() => openPicker());
+    await p.fill('.picker [data-csearch]', 'Miku');
+    check((await p.locator('.picker .char .nm').first().innerText()) === 'Hatsune Miku' && await p.locator('.picker .char .nm').first().getAttribute('translate') === 'no', 'на английском — официальное имя персонажа, без машинного перевода');
+    await p.keyboard.press('Escape');
+    await p.goto(U + '/#/messages/timur.foto');
     await p.waitForSelector('.bubble');
     check(await p.locator('.bubble').first().getAttribute('translate') === 'no', 'личные сообщения не отправляются в переводчик');
     await c.close();
@@ -279,14 +286,14 @@ async function seed(api) {
       await c.close();
     }
 
-    // ---- адаптивность: стартовый экран без прокрутки вбок, кнопки видны на первом экране
+    // ---- адаптивность: приветствие помещается, без прокрутки вбок
     for (const [w, h] of [[360, 740], [390, 844], [768, 1024], [1280, 800]]) {
       c = await ctxFor({ width: w, height: h }, { isMobile: w < 800, hasTouch: w < 800 });
       p = await c.newPage();
       await p.goto(U + '/');
-      await p.waitForSelector('.lp');
-      check(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, `${w}px: нет горизонтальной прокрутки на стартовом экране`);
-      check(await p.evaluate(() => document.querySelector('.lp-acts [data-act=register]').getBoundingClientRect().bottom <= innerHeight), `${w}px: «Создать аккаунт» видна без прокрутки`);
+      await p.waitForSelector('.wl #authForm');
+      check(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, `${w}px: нет горизонтальной прокрутки на приветствии`);
+      check(await p.evaluate(() => document.querySelector('#authForm [type=submit]').getBoundingClientRect().bottom <= innerHeight), `${w}px: кнопка «Войти» видна без прокрутки`);
       await c.close();
     }
 

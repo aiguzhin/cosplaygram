@@ -251,7 +251,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=41" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=42" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -881,54 +881,57 @@ function bindEyes(root) {
   }));
 }
 
-function openAuth(mode = 'login', after, { notice = '', onClose } = {}) {
+// Гостю вход и регистрация — всегда на приветственном экране (pageWelcome). Кнопки «Войти»/«Создать аккаунт»
+// и requireAuth ведут туда же; after — что сделать после входа (по умолчанию вернуться на страницу, где был человек).
+function openAuth(mode = 'login', after) {
+  if (state.me) return after?.();
+  if (after) state.authAfter = after;
+  const next = state.authNext || safeNext(location.hash);
+  const h = `#/${mode === 'register' ? 'register' : 'login'}${next ? '?next=' + encodeURIComponent(next) : ''}`;
+  if (location.hash === h) route(); else location.hash = h;
+}
+const STYLE_NEUTRAL = 'Оформление — классическое. Персонажа можно выбрать потом, это необязательно.';
+// Форма входа или регистрации внутри карточки приветствия. Регистрация короткая: остальное — в настройках.
+function renderAuthPanel(panel, mode) {
   const reg = mode === 'register';
-  // вернуть на страницу, с которой человека отправили на вход
-  if (!after && state.authNext) { const next = state.authNext; after = () => { location.hash = next; }; }
   // стиль показываем, только если человек сам выбрал персонажа; иначе — нейтральное оформление
   const st = CG.stored();
   const own = st && CG.has(st) && !isBaseTheme(st) ? CG.get(st) : null;
-  const o = openOverlay(sheet(reg ? 'Создать аккаунт' : 'Вход', `
-    ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}
-    ${reg ? `<p class="age-note"><b>Регистрация с 14 лет.</b> Если вам меньше 14, создать аккаунт нельзя.</p>
-      <p class="muted small" id="auStyle" style="margin-bottom:14px">${own ? `Оформление: «${nt(charName(own))}» — вы выбрали этот стиль раньше. <button type="button" class="link-btn" id="auStyleReset">Сбросить</button>` : 'Оформление — классическое. Персонажа можно выбрать потом, это необязательно.'}</p>`
-      : '<p class="muted" style="margin-bottom:16px">Войдите по почте или нику и паролю, через Google или Telegram.</p>'}
+  panel.innerHTML = `
     <div class="social" id="socBox" hidden></div>
     <form class="form" id="authForm" novalidate>
-      ${reg ? '<p class="hint req-note">Обязательно: почта, ник и пароль. Остальное можно заполнить потом.</p>' : ''}
-      ${reg ? photoField('au-ph', null, 'Необязательно — можно добавить потом') : ''}
       ${reg ? `<div class="field"><label for="au-mail">Почта</label><input class="input" id="au-mail" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="name@mail.ru">
-        <p class="hint">По почте и паролю вы будете входить. Другие участники её не видят.</p></div>` : ''}
-      <div class="field"><label for="au-user">${reg ? 'Ник' : 'Почта или ник'}</label><input class="input" id="au-user" name="username" autocomplete="${reg ? 'nickname' : 'username'}" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="${reg ? 'например, aru.cos' : 'name@mail.ru или aru.cos'}"></div>
-      ${reg ? `<div class="field"><label for="au-name">Имя <span class="muted">(необязательно)</span></label><input class="input" id="au-name" name="name" autocomplete="given-name" placeholder="Как вас называть"></div>
-        ${kindPick('cosplayer', 'au-kind')}
-        <div class="field"><label for="au-spec">Ваше лучшее качество <span class="muted">(необязательно)</span></label><input class="input" id="au-spec" name="specialty" maxlength="60" placeholder="Необязательно">
-          <p class="hint">Крафт, вигмейкинг, грим, сценическое выступление, макияж и т. д.</p></div>
-        <div class="row"><div class="field"><label for="au-country">Страна</label><select class="input" id="au-country" name="country" autocomplete="country">${countryOptions(C.guess())}</select></div>
-        <div class="field"><label for="au-city">Город <span class="muted">(необязательно)</span></label><input class="input" id="au-city" name="city" autocomplete="address-level2" placeholder="Необязательно"></div></div>` : ''}
+        <p class="hint">Для входа. Другие участники её не видят.</p></div>` : ''}
+      <div class="field"><label for="au-user">${reg ? 'Ник' : 'Почта или ник'}</label><input class="input" id="au-user" name="username" autocomplete="${reg ? 'nickname' : 'username'}" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="${reg ? 'например, aru.cos' : 'name@mail.ru или aru.cos'}">
+        ${reg ? '<p class="hint">Латиницей, от 3 символов: буквы, цифры, точка или _.</p>' : ''}</div>
       <div class="field"><label for="au-pass">Пароль</label>${pwField('au-pass', 'password', reg ? 'new-password' : 'current-password', reg ? 'Не короче 8 символов' : '')}</div>
-      ${reg ? '<p class="hint">Ник — латиницей, от 3 символов: буквы, цифры, точка или _.</p>' + consentBlock('au') : ''}
+      ${reg ? `<div class="row"><div class="field"><label for="au-kind">Кто вы</label><select class="input" id="au-kind" name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select></div>
+        <div class="field"><label for="au-country">Страна</label><select class="input" id="au-country" name="country" autocomplete="country">${countryOptions(C.guess())}</select></div></div>
+        <p class="hint" id="auStyle">${own ? `Оформление: «${nt(charName(own))}» — вы выбрали этот стиль раньше. <button type="button" class="link-btn" id="auStyleReset">Сбросить</button>` : STYLE_NEUTRAL}</p>
+        ${consentBlock('au')}` : ''}
       <p class="error" id="authErr" role="alert" hidden></p>
       <button class="btn primary lg block" type="submit">${reg ? 'Создать аккаунт' : 'Войти'}</button>
-      <button type="button" class="btn ghost block" id="authSwitch">${reg ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Создать'}</button>
       ${reg ? '' : `<details class="visibility"><summary>Забыли пароль?</summary>
-        <p>Восстановления пароля по почте пока нет. Если к профилю привязан Google или Telegram, войдите через него выше и задайте новый пароль в настройках, в разделе «Пароль». Если другого способа входа нет, напишите нам с почты, указанной в профиле: адрес есть в <a href="/rules" target="_blank" rel="noopener">правилах сообщества</a>.</p></details>
-        <p class="hint" style="text-align:center"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a>, <a href="/terms" target="_blank" rel="noopener">условия</a> и <a href="/privacy" target="_blank" rel="noopener">политика конфиденциальности</a>.</p>`}
-    </form>`), { onClose });
-  bindEyes(o);
-  $('#auStyleReset', o)?.addEventListener('click', () => {
+        <p>Восстановления пароля по почте пока нет. Если к профилю привязан Google или Telegram, войдите через него и задайте новый пароль в настройках, в разделе «Пароль». Если другого способа входа нет, напишите нам с почты, указанной в профиле: адрес есть в <a href="/rules" target="_blank" rel="noopener">правилах сообщества</a>.</p></details>`}
+    </form>`;
+  bindEyes(panel);
+  $('#auStyleReset', panel)?.addEventListener('click', () => {
     CG.store('classic');
     CG.apply('classic');
-    $('#auStyle', o).textContent = 'Оформление — классическое. Персонажа можно выбрать потом, это необязательно.';
+    $('#auStyle', panel).textContent = STYLE_NEUTRAL;
   });
-  let avatar = null;
-  if (reg) bindPhoto(o, 'au-ph', (d) => (avatar = d));
-  mountSocial($('#socBox', o), { after });
-  $('#authSwitch', o).onclick = () => openAuth(reg ? 'login' : 'register', after, { notice, onClose });
-  $('#authForm', o).onsubmit = async (e) => {
+  // что сделать после входа: действие, ради которого просили войти, или страница, с которой пришли
+  const after = () => {
+    const a = state.authAfter, next = state.authNext;
+    state.authAfter = null;
+    state.authNext = '';
+    if (a) { location.hash = next || '#/'; setTimeout(a, 300); } else if (next) location.hash = next; else { history.replaceState(null, '', '#/'); route(); }
+  };
+  mountSocial($('#socBox', panel), { after }).then((shown) => { if (!shown) $('#socBox', panel)?.remove(); });
+  $('#authForm', panel).onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
-    const err = $('#authErr', o);
+    const err = $('#authErr', panel);
     const problems = validateForm(e.target, reg ? SIGNUP_RULES : [
       ['[name=username]', (v) => v.length > 0, 'Укажите почту или ник'],
       ['[name=password]', (v) => v.length > 0, 'Введите пароль'],
@@ -936,24 +939,21 @@ function openAuth(mode = 'login', after, { notice = '', onClose } = {}) {
     if (problems.length) { err.textContent = problems.join('. ') + '.'; err.hidden = false; return; }
     const body = Object.fromEntries(new FormData(e.target));
     body.username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
-    if (reg) { body.ageOk = true; body.termsOk = true; body.email = String(body.email || '').trim().toLowerCase(); body.theme = own ? own.id : ''; if (avatar) body.avatar = avatar; }
+    if (reg) { body.ageOk = true; body.termsOk = true; body.email = String(body.email || '').trim().toLowerCase(); body.theme = own ? own.id : ''; }
     btn.disabled = true;
     try {
       const { user } = await api(reg ? '/register' : '/login', { body });
       state.me = user;
-      closeOverlay();
-      state.authNext = '';
       toast(reg ? `Аккаунт создан. Добро пожаловать, ${user.name}!` : `Вы вошли. Привет, ${user.name}!`);
-      if (reg) state.onboard = !after;
+      if (reg) state.onboard = !state.authNext && !state.authAfter;
       await afterLogin();
-      if (after) after(); else route();
+      after();
     } catch (ex) {
       err.textContent = ex.message;
       err.hidden = false;
       btn.disabled = false;
     }
   };
-  if (!isMobile()) setTimeout(() => $(reg ? '#au-mail' : '#au-user', o)?.focus(), 80);
 }
 
 /* ----- вход через Google и Telegram ----- */
@@ -1024,7 +1024,6 @@ async function socialAuth(provider, body) {
     state.me = r.user;
     if (r.linked) { toast(`Готово — теперь можно входить через ${PROV[provider]}`); return route(); }
     closeOverlay();
-    state.authNext = '';
     toast(`Вы вошли. Привет, ${r.user.name}!`);
     await afterLogin();
     const a = social.after;
@@ -1574,75 +1573,54 @@ function openStory(gi, ii = 0) {
 }
 
 /* ================= стартовый экран ================= */
-// Стартовый экран для гостя. Только то, что можно показать без входа: что такое Cosplaygram,
-// кнопки «Создать аккаунт» и «Войти», и примерка оформления — темы персонажей хранятся в самом сайте,
-// данных участников здесь нет.
-const LAND_PINS = ['miku', 'frieren', 'naruto'];
-const LAND_PERKS = [
-  ['needle', 'Процесс по шагам', 'Выкройка, примерка, покраска, готовый образ — с подписью к каждому фото.'],
-  ['users', 'Мастера и фотографы', 'Швеи, реквизиторы, мастера париков и фотографы: услуги, цены и сроки в профиле.'],
-  ['chat', 'Общение', 'Чаты по странам, форум о крафте и личные сообщения между взаимными подписчиками.'],
-  ['calendar', 'Мероприятия', 'Фестивали и сходки с фильтром по стране, отметка «Пойду» и итоги конкурсов.'],
-];
-// Деталь выкройки на раскройном коврике: полочка с припуском, надсечками и долевой нитью
-const PATTERN_SVG = `<svg class="lp-piece" viewBox="0 0 320 380" aria-hidden="true" focusable="false">
+// Приветственный экран для гостя: как окно входа соцсети — фирменный фон и карточка входа по центру.
+// Фон — раскройный коврик с выкройками и артами персонажей из каталога (они лежат в самом сайте):
+// ни работ, ни профилей, ни сообщений участников тут нет.
+const WL_PINS = ['miku', 'frieren', 'levi', 'naruto', 'yor', 'zerotwo'];
+const WL_PIECE = `<svg viewBox="0 0 320 380" aria-hidden="true" focusable="false">
   <path class="cut" d="M60 30 C 92 44, 128 46, 150 34 L 168 30 C 172 78, 196 104, 238 112 L 262 118 C 254 190, 258 262, 272 346 L 70 352 C 74 286, 62 214, 46 150 C 40 112, 46 70, 60 30 Z"/>
   <path class="seam" d="M72 46 C 100 58, 128 60, 150 50 L 158 48 C 164 92, 190 120, 232 128 L 248 132 C 242 198, 246 262, 256 334 L 84 338 C 88 280, 78 214, 62 152 C 56 116, 62 80, 72 46 Z"/>
-  <path class="dart" d="M150 352 L 164 230 L 178 352"/>
-  <path class="grain" d="M120 120 V 300 M112 132 L120 120 L128 132 M112 288 L120 300 L128 288"/>
-  <path class="notch" d="M46 150 l 12 2 M262 200 l -12 0 M270 300 l -12 0"/>
-  <text x="138" y="196" class="lbl">Полочка</text><text x="138" y="214" class="lbl sm">крой 2 детали</text>
+  <path class="mark" d="M150 352 L 164 230 L 178 352 M120 120 V 300 M112 132 L120 120 L128 132 M112 288 L120 300 L128 288"/>
 </svg>`;
-function pageLanding() {
-  const tried = { id: '' };
-  view().innerHTML = `<section class="lp">
-    <div class="lp-hero">
-      <div class="lp-copy">
-        <h1>Костюм виден от выкройки до сцены</h1>
-        <p class="lead">Cosplaygram — сообщество косплееров, мастеров, фотографов и организаторов. Показывайте, как делаете костюм, находите мастеров и встречайтесь на фестивалях.</p>
-        <div class="lp-acts"><button class="btn primary lg" data-act="register">Создать аккаунт</button><button class="btn lg" data-act="login">Войти</button></div>
-        <p class="lp-age small">Регистрация с 14 лет. Аккаунт бесплатный.</p>
-      </div>
-      <figure class="lp-mat"><div class="lp-board">
-        ${PATTERN_SVG}
-        <div class="lp-pins" role="group" aria-label="Примерить оформление персонажа">
-          ${LAND_PINS.map((id, i) => { const t = CG.get(id); return `<button type="button" class="lp-pin p${i}" data-try="${id}" aria-pressed="false" aria-label="Примерить оформление: ${esc(charName(t))}">
-            <span class="ph" style="${CG.styleAttr(t)}"><img src="/chars/art/${id}.jpg" alt="" loading="${i ? 'lazy' : 'eager'}"></span><span class="nm notranslate" translate="no">${esc(charName(t))}</span></button>`; }).join('')}
-        </div></div>
-        <figcaption class="lp-try" aria-live="polite"><span id="lpTry">Нажмите на персонажа — сайт примерит его цвета, шрифты и узоры.</span>
-          <span class="lp-try-acts"><button type="button" class="link-btn" id="lpKeep" hidden>Оставить этот стиль</button><button type="button" class="link-btn" id="lpReset" hidden>Вернуть классику</button><button type="button" class="link-btn" data-act="picker">Все персонажи</button></span></figcaption>
-      </figure>
+const WL_SLEEVE = `<svg viewBox="0 0 300 260" aria-hidden="true" focusable="false">
+  <path class="cut" d="M20 200 C 40 120, 90 40, 150 30 C 210 40, 260 120, 280 200 L 240 232 L 60 232 Z"/>
+  <path class="seam" d="M40 196 C 58 128, 100 56, 150 46 C 200 56, 242 128, 260 196 L 232 218 L 68 218 Z"/>
+  <path class="mark" d="M150 70 V 200 M142 82 L150 70 L158 82 M142 188 L150 200 L158 188"/>
+</svg>`;
+function pageWelcome(mode, { notice = '' } = {}) {
+  const reg = mode === 'register';
+  const logo = $('.logo-mark')?.outerHTML || '';
+  view().innerHTML = `<section class="wl">
+    <div class="wl-bg" aria-hidden="true">
+      <span class="wl-piece a">${WL_PIECE}</span><span class="wl-piece b">${WL_SLEEVE}</span>
+      ${WL_PINS.map((id, i) => `<span class="wl-pin n${i}"><img src="/chars/art/${id}.jpg" alt="" loading="lazy" decoding="async"></span>`).join('')}
     </div>
-    <ul class="lp-perks" aria-label="Что есть в Cosplaygram">
-      ${LAND_PERKS.map(([i, t, d]) => `<li><span class="lp-ic" aria-hidden="true">${ic[i]}</span><b>${t}</b><span>${d}</span></li>`).join('')}
-    </ul>
-    <footer class="lp-foot small">
-      <p>Внутренние разделы — лента, каталог мастеров, форум, чаты и мероприятия — открываются после входа. Выбирать персонажа необязательно.</p>
-      <nav aria-label="Документы"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия пользования</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="#/credits">Авторы фото</a></nav>
-    </footer>
+    <div class="wl-card">
+      <div class="wl-brand">${logo}<h1 class="notranslate" translate="no">Cosplaygram</h1></div>
+      <p class="wl-tag">Сообщество косплееров, мастеров и фотографов: костюмы от выкройки до сцены, заказы, чаты и фестивали.</p>
+      <p class="wl-age"><b>Регистрация с 14 лет.</b> Если вам меньше 14, создать аккаунт нельзя.</p>
+      ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}
+      <div class="wl-tabs" role="tablist" aria-label="Вход или регистрация">
+        <button type="button" role="tab" id="wlTabLogin" aria-controls="wlPanel" aria-selected="${!reg}" tabindex="${reg ? -1 : 0}" data-mode="login">Войти</button>
+        <button type="button" role="tab" id="wlTabRegister" aria-controls="wlPanel" aria-selected="${reg}" tabindex="${reg ? 0 : -1}" data-mode="register">Создать аккаунт</button>
+      </div>
+      <div id="wlPanel" role="tabpanel" aria-labelledby="${reg ? 'wlTabRegister' : 'wlTabLogin'}"></div>
+      <nav class="wl-links" aria-label="Документы и язык"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
+    </div>
   </section>`;
-  const status = $('#lpTry'), keep = $('#lpKeep'), reset = $('#lpReset');
-  const mark = () => $$('[data-try]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.try === tried.id)));
-  $$('[data-try]').forEach((b) => (b.onclick = () => {
-    tried.id = b.dataset.try;
-    CG.apply(tried.id); // примерка: оформление меняется, но не сохраняется, пока человек сам не нажмёт «Оставить»
-    status.textContent = `Примерка: «${charName(CG.get(tried.id))}».`;
-    keep.hidden = false; reset.hidden = false;
-    mark();
-  }));
-  keep.onclick = () => {
-    CG.store(tried.id);
-    status.textContent = `Стиль «${charName(CG.get(tried.id))}» сохранится в аккаунте после регистрации.`;
-    keep.hidden = true;
+  renderAuthPanel($('#wlPanel'), reg ? 'register' : 'login');
+  // переключение вкладок: адрес меняется (#/login ↔ #/register), страница, куда вернуть после входа, сохраняется
+  const go = (m) => {
+    const next = state.authNext;
+    history.replaceState(null, '', `#/${m}${next ? '?next=' + encodeURIComponent(next) : ''}`);
+    pageWelcome(m, { notice });
+    $(`#wlTab${m === 'register' ? 'Register' : 'Login'}`).focus();
   };
-  reset.onclick = () => {
-    tried.id = '';
-    CG.store('classic');
-    CG.apply('classic');
-    status.textContent = 'Классическое оформление Cosplaygram.';
-    keep.hidden = true; reset.hidden = true;
-    mark();
-  };
+  $$('.wl-tabs [role=tab]').forEach((t) => {
+    t.onclick = () => { if (t.getAttribute('aria-selected') !== 'true') go(t.dataset.mode); };
+    t.onkeydown = (e) => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); go(t.dataset.mode === 'login' ? 'register' : 'login'); } };
+  });
+  if (!isMobile()) setTimeout(() => $(reg ? '#au-mail' : '#au-user')?.focus({ preventScroll: true }), 60);
 }
 
 /* ================= лента ================= */
@@ -3032,6 +3010,7 @@ async function route() {
   renderChrome();
   renderMtNotice();
   window.scrollTo(0, 0);
+  document.body.classList.remove('welcome');
   // Авторы фото — открыто всем: этого требуют лицензии Wikimedia Commons
   if (parts[0] === 'credits') { await pageCredits(); document.title = 'Авторы фото — Cosplaygram'; return; }
   // Гость видит только стартовый экран. Любая внутренняя ссылка ведёт на экран входа,
@@ -3039,16 +3018,12 @@ async function route() {
   if (!state.me) {
     const auth = parts[0] === 'login' || parts[0] === 'register';
     const next = auth ? safeNext(params.get('next')) : parts[0] ? location.hash : '';
-    if (!auth && next) { history.replaceState(null, '', '#/login?next=' + encodeURIComponent(next)); }
+    if (!auth && next) history.replaceState(null, '', '#/login?next=' + encodeURIComponent(next));
     state.authNext = next;
-    pageLanding();
-    document.title = 'Cosplaygram — сообщество косплееров';
-    if (auth || next) {
-      // закрыли окно — остаёмся на стартовом экране (адрес без #/login, чтобы обновление страницы не открывало окно снова)
-      openAuth(parts[0] === 'register' ? 'register' : 'login', null,
-        { notice: next ? 'Эта страница доступна после входа. Войдите или создайте аккаунт — потом откроем её.' : '',
-          onClose: () => { if (!state.me && /^#\/(login|register)/.test(location.hash)) history.replaceState(null, '', '#/'); } });
-    }
+    document.body.classList.add('welcome');
+    pageWelcome(parts[0] === 'register' ? 'register' : 'login',
+      { notice: next ? 'Эта страница доступна после входа. Войдите или создайте аккаунт — потом откроем её.' : '' });
+    document.title = parts[0] === 'register' ? 'Создать аккаунт — Cosplaygram' : 'Вход — Cosplaygram';
     return;
   }
   if (parts[0] === 'login' || parts[0] === 'register') { location.replace(safeNext(params.get('next')) || '#/'); return; }
