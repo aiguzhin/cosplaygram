@@ -251,7 +251,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=43" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=44" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1587,11 +1587,36 @@ const WL_SLEEVE = `<svg viewBox="0 0 300 260" aria-hidden="true" focusable="fals
   <path class="seam" d="M40 196 C 58 128, 100 56, 150 46 C 200 56, 242 128, 260 196 L 232 218 L 68 218 Z"/>
   <path class="mark" d="M150 70 V 200 M142 82 L150 70 L158 82 M142 188 L150 200 L158 188"/>
 </svg>`;
+// Игла с ниткой прошивает коврик по кривой и оставляет строчку; потом строчка исчезает и всё повторяется.
+// SVG на весь экран (масштабируется вместе с окном). Без анимации, если человек просил меньше движения.
+const WL_STITCH = (moving) => `<svg class="wl-stitch" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <defs><mask id="wlRev"><path d="M -60 790 C 200 640, 320 860, 560 720 S 880 470, 1040 590 S 1300 330, 1520 220" fill="none" stroke="#fff" stroke-width="14" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="${moving ? 1000 : 0}">
+    ${moving ? '<animate attributeName="stroke-dashoffset" values="1000;0;0;-1000" keyTimes="0;.6;.82;1" dur="18s" repeatCount="indefinite"/>' : ''}</path></mask></defs>
+  <path id="wlThread" class="thread" mask="url(#wlRev)" d="M -60 790 C 200 640, 320 860, 560 720 S 880 470, 1040 590 S 1300 330, 1520 220"/>
+  ${moving ? `<g class="needle"><g transform="scale(1.7)"><path d="M -58 -1.6 L -4 -1.6 L 6 0 L -4 1.6 L -58 1.6 Z"/><rect x="-54" y="-1" width="9" height="2" rx="1" class="eye"/></g>
+    <animateMotion dur="18s" repeatCount="indefinite" rotate="auto" keyPoints="0;1;1" keyTimes="0;.6;1" calcMode="linear"><mpath href="#wlThread"/></animateMotion>
+    <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;.6;.64;.98;1" dur="18s" repeatCount="indefinite"/></g>` : ''}
+</svg>`;
+// Мышь на компьютере слегка сдвигает фон: выкройки и фото на разной «высоте» над ковриком
+function bindWelcomeParallax(root) {
+  if (!root || reducedMotion() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  let raf = 0;
+  root.addEventListener('pointermove', (e) => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      root.style.setProperty('--px', ((e.clientX / innerWidth) - 0.5).toFixed(3));
+      root.style.setProperty('--py', ((e.clientY / innerHeight) - 0.5).toFixed(3));
+    });
+  });
+}
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function pageWelcome(mode, { notice = '' } = {}) {
   const reg = mode === 'register';
   const logo = $('.logo-mark')?.outerHTML || '';
   view().innerHTML = `<section class="wl">
     <div class="wl-bg" aria-hidden="true">
+      ${WL_STITCH(!reducedMotion())}
       <span class="wl-piece a">${WL_PIECE}</span><span class="wl-piece b">${WL_SLEEVE}</span>
       ${WL_PINS.map((id, i) => `<span class="wl-pin n${i}"><img src="/chars/art/${id}.jpg" alt="" loading="lazy" decoding="async"></span>`).join('')}
     </div>
@@ -1609,6 +1634,7 @@ function pageWelcome(mode, { notice = '' } = {}) {
     </div>
   </section>`;
   renderAuthPanel($('#wlPanel'), reg ? 'register' : 'login');
+  bindWelcomeParallax($('.wl'));
   // переключение вкладок: адрес меняется (#/login ↔ #/register), страница, куда вернуть после входа, сохраняется
   const go = (m) => {
     const next = state.authNext;
