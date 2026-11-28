@@ -69,7 +69,8 @@ async function seed(api) {
     check(noAge.status === 400 && /14/.test(noAge.json.error), 'регистрация без подтверждения возраста отклоняется');
     const noTerms = await api('x', '/register', { username: 'no.terms', password: 'password123', email: 'noterms@example.com', ageOk: true });
     check(noTerms.status === 400, 'регистрация без принятия правил отклоняется');
-    const ev = (await api('x', '/events')).json.events.find((e) => e.title === 'Сходка в парке');
+    check((await api('x', '/events')).status === 401, 'гость не получает мероприятия через API');
+    const ev = (await api('dana.cos', '/events')).json.events.find((e) => e.title === 'Сходка в парке');
     check(ev.link === 'https://fest.example.kz/meet?id=3', 'метки отслеживания удалены из ссылки мероприятия');
 
     const ctxFor = async (vp, extra = {}) => {
@@ -78,86 +79,119 @@ async function seed(api) {
       return c;
     };
 
-    // ---- гость: каталог и поиск
+    // ---- гость: только стартовый экран; любая внутренняя ссылка ведёт на вход и возвращает обратно
     let c = await ctxFor({ width: 1280, height: 900 });
     let p = await c.newPage();
     const errs = [];
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(U + '/');
-    await p.waitForSelector('#land .char');
-    check(await p.locator('#land .char').count() === 18, 'сначала показаны 18 персонажей');
-    await p.click('.char-more');
-    check(await p.locator('#land .char').count() > 100, 'кнопка «Показать всех персонажей» открывает весь каталог');
-    for (const q of ['Miku', 'Hatsune Miku', 'Хацунэ Мику', '  hatsune MIKU ']) {
-      await p.fill('[data-csearch]', q);
-      check((await p.locator('#land .char .nm').first().innerText()).includes('Мику'), `поиск «${q.trim()}» находит Хацунэ Мику`);
+    await p.waitForSelector('.lp');
+    check(await p.locator('.lp h1').isVisible() && await p.locator('.lp-acts [data-act=register]').isVisible() && await p.locator('.lp-acts [data-act=login]').isVisible(), 'стартовый экран: заголовок, «Создать аккаунт» и «Войти»');
+    check((await p.locator('.lp').innerText()).includes('14 лет'), 'на стартовом экране сказано про 14+');
+    check(await p.locator('.lp-foot a[href="/rules"]').count() === 1 && await p.locator('.lp-foot a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
+    check(await p.locator('#topNav a').count() === 0, 'гостю не показаны внутренние разделы');
+    check(await p.locator('.lp-perks li').count() === 4, 'четыре преимущества');
+    await p.click('[data-try=frieren]');
+    check(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()) !== '#F2B33D' && await p.getAttribute('[data-try=frieren]', 'aria-pressed') === 'true', 'примерка оформления меняет стиль сайта');
+    check(await p.evaluate(() => (localStorage.getItem('cg-char') || '') !== 'frieren'), 'примерка не сохраняет стиль без «Оставить»');
+    await p.click('#lpReset');
+    for (const h of ['#/forum', '#/people?kind=master', '#/events', '#/plans', '#/u/dana.cos', '#/messages', '#/chat']) {
+      await p.goto(U + '/' + h);
+      await p.waitForSelector('#authForm');
+      check(p.url().includes('#/login?next=' + encodeURIComponent(h)) && (await p.locator('.sheet .notice').innerText()).includes('после входа'), `гость ${h} → экран входа с объяснением`);
     }
-    await p.fill('[data-csearch]', 'Nonexistentxyz');
-    check(await p.locator('.char-empty').isVisible(), 'пустой результат поиска объясняет, что делать');
-    await p.click('[data-cclear2]');
-    check((await p.inputValue('[data-csearch]')) === '', 'кнопка «Очистить поиск» очищает запрос');
-    await p.click('[data-ctab=film]');
-    await p.fill('[data-csearch]', 'Miku');
-    check((await p.locator('[data-cstatus]').innerText()).includes('Фильмы'), 'поиск внутри раздела сообщает, где искали');
-    await p.click('[data-call2]');
-    check(await p.locator('#land .char').count() === 1, '«Искать по всему каталогу» находит персонажа из другого раздела');
-    await p.locator('#land .char').first().click();
-    check(await p.locator('[data-choose]').isVisible(), 'карточка персонажа открывает детали с кнопкой выбора стиля');
-    await p.waitForSelector('#cdG .cd-empty, #cdG .cd-tile');
-    check((await p.locator('#cdUh').innerText()) === 'Работы участников', 'в карточке есть раздел «Работы участников»');
-    check((await p.locator('#cdG .cd-empty').innerText()).includes('Пока нет работ участников'), 'без работ участников это сказано прямо');
-    check((await p.locator('#cdCh').innerText()) === 'Фото с Wikimedia Commons' && await p.locator('#cdC .cd-tile[href*="commons.wikimedia.org"]').count() === 1, 'фото с Wikimedia Commons показано отдельным разделом со ссылкой на файл');
-    check(await p.locator('#cdG [href*="wikimedia"]').count() === 0, 'фото с Commons не смешаны с работами участников');
-    check(await p.locator('[data-photo-report]').count() === 1, 'у фото есть кнопка «Ошибка в подписи или просьба убрать фото»');
-    check(await p.locator('.land-links a[href="#/events"]').count() === 1, 'гостю видны ссылки на разделы');
+    for (const ap of ['/users', '/forum', '/events', '/characters', '/themes', '/feed?char=miku', '/users/dana.cos']) check((await api('guest', ap)).status === 401, `API ${ap} закрыт для гостя`);
+    check(!/Дана/.test(await (await fetch(U + '/u/dana.cos')).text()) && !/\/u\//.test(await (await fetch(U + '/sitemap.xml')).text()), 'в превью ссылок и в sitemap нет данных участников');
+    for (const url of ['/terms', '/privacy', '/rules']) check((await fetch(U + url)).status === 200, `документ ${url} открыт без входа`);
+    const docs = await Promise.all(['/terms', '/privacy', '/rules'].map(async (u) => (await (await fetch(U + u)).text()).match(/Редакция от [^.<]+/)?.[0]));
+    check(docs.every((d) => d === 'Редакция от 28 ноября 2026 года'), 'даты редакций документов в одном формате и совпадают: ' + docs.join(' / '));
+    const privacy = await (await fetch(U + '/privacy')).text();
+    check(/Google Fonts/.test(privacy) && /Google Переводчик/.test(privacy) && /Удалить профиль/.test(privacy), 'политика называет сторонние сервисы и способ удалить профиль');
 
-    // ---- регистрация: проверки формы без создания аккаунта
+    // ---- вход и регистрация: окна, переключение, ошибки, возврат на исходную страницу
     await p.goto(U + '/');
-    await p.locator('[data-act=register]:visible').first().click();
+    await p.waitForSelector('.lp');
+    const opener = p.locator('.lp-acts [data-act=register]');
+    await opener.click();
+    check(await p.locator('.sheet .age-note').isVisible(), 'регистрация: правило 14+ показано до полей формы');
+    check((await p.locator('#auStyle').innerText()).includes('классическое'), 'без выбранного персонажа — нейтральное оформление, без чужого стиля');
     await p.click('#authForm [type=submit]');
     check(!(await p.locator('#authErr').isHidden()), 'пустая форма регистрации показывает ошибки');
     check(await p.getAttribute('#au-mail', 'aria-invalid') === 'true', 'неверное поле помечено для скринридера');
     check(await p.locator('#au-age').count() === 1 && await p.locator('#au-terms').count() === 1, 'есть подтверждение возраста и принятие правил');
-    check(await p.locator('#authForm a[href="/terms"]').count() === 1 && await p.locator('#authForm a[href="/privacy"]').count() === 1, 'в форме есть ссылки на правила и политику');
     await p.click('[data-eye=au-pass]');
     check(await p.getAttribute('#au-pass', 'type') === 'text' && await p.getAttribute('[data-eye=au-pass]', 'aria-pressed') === 'true', 'кнопка показа пароля работает');
-    const opener = p.locator('[data-act=register]:visible').first();
     await p.keyboard.press('Escape');
     check(await p.locator('#overlay').isHidden(), 'Escape закрывает окно');
     check(await opener.evaluate((el) => el === document.activeElement), 'после закрытия фокус возвращается на кнопку');
-    for (const url of ['/terms', '/privacy']) check((await fetch(U + url)).status === 200, `страница ${url} открывается`);
-    const privacy = await (await fetch(U + '/privacy')).text();
-    check(/Google Fonts/.test(privacy) && /Google Переводчик/.test(privacy) && /Удалить профиль/.test(privacy), 'политика называет сторонние сервисы и способ удалить профиль');
+    await p.goto(U + '/#/forum');
+    await p.waitForSelector('#authForm');
+    await p.click('details.visibility summary');
+    check((await p.locator('details.visibility').innerText()).includes('Восстановления пароля по почте пока нет'), 'окно входа заранее объясняет, как восстановить доступ');
+    await p.fill('#au-user', 'dana.cos');
+    await p.fill('#au-pass', 'wrong-pass');
+    await p.click('#authForm [type=submit]');
+    await p.waitForSelector('#authErr:not([hidden])');
+    check((await p.locator('#authErr').innerText()).includes('Неверный'), 'неверный пароль — понятная ошибка');
+    await p.fill('#au-pass', 'password123');
+    await p.click('#authForm [type=submit]');
+    await p.waitForFunction(() => location.hash === '#/forum');
+    check(true, 'после входа человек возвращается на страницу, которую открывал');
+    check((await p.locator('#toast, .toast').allInnerTexts()).join(' ').includes('Вы вошли'), 'сообщение об успешном входе');
 
-    // ---- подписки: нет кнопок, похожих на покупку
+    // ---- (вошли) каталог персонажей: поиск, разделы, карточка, Wikimedia
+    await p.waitForSelector('.forum-empty, .list');
+    await p.evaluate(() => openPicker());
+    await p.waitForSelector('.picker .char');
+    const pk = '.picker';
+    for (const q of ['Miku', 'Hatsune Miku', 'Хацунэ Мику', '  hatsune MIKU ']) {
+      await p.fill(`${pk} [data-csearch]`, q);
+      check((await p.locator(`${pk} .char .nm`).first().innerText()).includes('Мику'), `поиск «${q.trim()}» находит Хацунэ Мику`);
+    }
+    await p.fill(`${pk} [data-csearch]`, 'Nonexistentxyz');
+    check(await p.locator(`${pk} .char-empty`).isVisible(), 'пустой результат поиска объясняет, что делать');
+    await p.click(`${pk} [data-cclear2]`);
+    check((await p.inputValue(`${pk} [data-csearch]`)) === '', 'кнопка «Очистить поиск» очищает запрос');
+    await p.click(`${pk} [data-ctab=film]`);
+    await p.fill(`${pk} [data-csearch]`, 'Miku');
+    check((await p.locator(`${pk} [data-cstatus]`).innerText()).includes('Фильмы'), 'поиск внутри раздела сообщает, где искали');
+    await p.click(`${pk} [data-call2]`);
+    check(await p.locator(`${pk} .char[data-char]`).count() === 1, '«Искать по всему каталогу» находит персонажа из другого раздела');
+    const metas = await p.$$eval(`${pk} [data-ctab]`, (b) => b.length);
+    check(metas >= 7, 'разделы каталога на месте');
+    await p.locator(`${pk} .char`).first().click();
+    check(await p.locator('[data-choose]').isVisible(), 'карточка персонажа открывает детали с кнопкой выбора стиля');
+    await p.waitForSelector('#cdG .cd-empty, #cdG .cd-tile');
+    check((await p.locator('#cdUh').innerText()) === 'Работы участников' && (await p.locator('#cdG .cd-empty').innerText()).includes('Пока нет работ участников'), 'раздел «Работы участников» честно пуст');
+    check(await p.locator('#cdC .cd-tile[href^="https://commons.wikimedia.org/wiki/File:"]').count() === 1, 'фото с Wikimedia Commons отдельно, ссылка ведёт на страницу файла');
+    check(await p.locator('#cdG [href*="wikimedia"]').count() === 0, 'фото с Commons не смешаны с работами участников');
+    await p.keyboard.press('Escape');
+
+    // ---- подписки: нет покупки; число персонажей совпадает с каталогом
     await p.goto(U + '/#/plans');
     await p.waitForSelector('.plan');
     check(await p.locator('[data-plan]').count() === 0, 'на странице подписок нет кнопок покупки');
     check(await p.locator('.plan-state.soon').count() === 2, 'Про и Макс помечены как «Скоро»');
-    check((await p.locator('.plan h2').allInnerTexts()).join('|') === 'Бесплатный|Про|Макс', 'тарифы называются «Бесплатный», «Про», «Макс» без латинских дублей');
+    check((await p.locator('.plan h2').allInnerTexts()).join('|') === 'Бесплатный|Про|Макс', 'тарифы называются «Бесплатный», «Про», «Макс»');
     const nChars = Number((await p.locator('.plan.free').innerText()).match(/(\d+) персонаж/)[1]);
-    await p.goto(U + '/');
-    await p.waitForSelector('.char-more');
-    check((await p.locator('.char-more').innerText()).includes(`${nChars} персонаж`), 'число персонажей на главной и в подписках совпадает');
+    check(nChars === await p.evaluate(() => CG.THEMES.filter((t) => t.cat && !t.custom).length), 'число персонажей в подписках совпадает с каталогом');
 
-    // ---- гость: каталог людей и мастеров открывается без входа
+    // ---- люди и мастера: список, фильтр, пустой результат
     for (const h of ['#/people', '#/people?kind=master']) {
       await p.goto(U + '/' + h);
-      await p.waitForSelector('#pl .item, #pl .empty, .empty[role=alert]');
-      check(await p.locator('#pl .item').count() > 0 && await p.locator('#overlay').isHidden(), `${h}: гость видит список без окна регистрации`);
+      await p.waitForSelector('#pl .item, #pl .empty');
+      check(await p.locator('#pl .item').count() > 0, `${h}: список загружается`);
     }
     check((await p.locator('#pl').innerText()).includes('Ару'), 'в каталоге мастеров есть мастер');
     await p.fill('#pq', 'Nonexistentxyz');
     check((await p.locator('#pl .empty').innerText()).includes('никого не нашли'), 'пустой поиск по людям объясняет, что делать');
-    check(await p.locator('#pl .empty a[href="#/people"]').count() === 1, 'в пустом результате есть «Показать всех участников»');
 
-    // ---- форум: пустой раздел честно говорит, что он новый, и даёт примеры вопросов
+    // ---- форум: пустой раздел и примеры
     await p.goto(U + '/#/forum');
     await p.waitForSelector('.forum-empty');
     check((await p.locator('.forum-empty h2').innerText()).includes('только открылся'), 'пустой форум объясняет, что раздел новый');
-    check(await p.locator('.forum-empty [data-ex]').count() >= 3 && await p.locator('.list a.item').count() === 0, 'примеры вопросов — подсказки, а не созданные темы');
     await p.locator('.forum-empty [data-ex]').first().click();
-    check(await p.locator('#authForm').isVisible(), 'гость по примеру попадает в регистрацию, тема не создаётся');
+    check(await p.locator('#nt-t').inputValue() !== '' && await p.locator('.list a.item').count() === 0, 'пример открывает форму с заголовком, тема не создаётся сама');
     await p.keyboard.press('Escape');
 
     // ---- мероприятия: фильтры и пустой список
@@ -170,17 +204,19 @@ async function seed(api) {
     check(/\d{4}/.test(await p.locator('.ev .ev-when').first().innerText()), 'в дате мероприятия есть год');
     await p.goto(U + '/#/events');
     await p.waitForSelector('.ev');
-    const text = await p.locator('.ev').first().innerText();
-    check(!/utm_|fbclid/.test(text), 'в карточке нет длинной ссылки с метками отслеживания');
+    check(!/utm_|fbclid/.test(await p.locator('.ev').first().innerText()), 'в карточке нет длинной ссылки с метками отслеживания');
+
+    // ---- выход
+    await p.evaluate(() => logout());
+    await p.waitForSelector('.lp');
+    check((await p.locator('#toast, .toast').allInnerTexts()).join(' ').includes('Вы вышли'), 'сообщение о выходе, снова стартовый экран');
 
     // ---- клавиатура: видимый фокус
-    await p.goto(U + '/');
-    await p.waitForSelector('#land .char');
-    await p.locator('[data-csearch]').focus();
+    await p.locator('.lp-acts [data-act=register]').focus();
     await p.keyboard.press('Tab');
     const ring = await p.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; });
     check(ring, 'у элемента в фокусе видна рамка');
-    check(errs.length === 0, 'ошибки JS у гостя: ' + errs.join(' | '));
+    check(errs.length === 0, 'ошибки JS: ' + errs.join(' | '));
     await c.close();
 
     // ---- английский интерфейс: официальные названия, личные сообщения не переводятся
@@ -188,11 +224,9 @@ async function seed(api) {
     await c.addCookies([{ name: 'googtrans', value: '/ru/en', url: U }]);
     p = await c.newPage();
     await p.goto(U + '/');
-    await p.waitForSelector('#land .char');
-    await p.fill('[data-csearch]', 'Miku');
-    check((await p.locator('#land .char .nm').first().innerText()) === 'Hatsune Miku', 'на английском показано официальное имя Hatsune Miku');
-    check(await p.locator('#land .char .nm').first().getAttribute('translate') === 'no', 'имя персонажа не отдаётся машинному переводчику');
+    await p.waitForSelector('.lp');
     check(await p.locator('#mtBar').isVisible(), 'видно предупреждение о машинном переводе с кнопкой «Оригинал»');
+    check((await p.locator('[data-try=miku] .nm').innerText()) === 'Hatsune Miku' && await p.locator('[data-try=miku] .nm').getAttribute('translate') === 'no', 'на английском — официальное имя, без машинного перевода');
     await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
     await p.goto(U + '/#/messages/timur.foto');
     await p.reload();
@@ -245,21 +279,14 @@ async function seed(api) {
       await c.close();
     }
 
-    // ---- адаптивность: нет прокрутки вбок, закреплённая панель не закрывает кнопку «Показать всех»
+    // ---- адаптивность: стартовый экран без прокрутки вбок, кнопки видны на первом экране
     for (const [w, h] of [[360, 740], [390, 844], [768, 1024], [1280, 800]]) {
       c = await ctxFor({ width: w, height: h }, { isMobile: w < 800, hasTouch: w < 800 });
       p = await c.newPage();
       await p.goto(U + '/');
-      await p.waitForSelector('#land .char');
-      const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      check(over <= 1, `${w}px: нет горизонтальной прокрутки на главной`);
-      await p.locator('.char-more').scrollIntoViewIfNeeded();
-      const covered = await p.evaluate(() => {
-        const b = document.querySelector('.char-more').getBoundingClientRect();
-        const bar = document.querySelector('.land-cta').getBoundingClientRect();
-        return b.bottom > bar.top && b.top < bar.bottom;
-      });
-      check(!covered, `${w}px: закреплённая панель не закрывает кнопку «Показать всех»`);
+      await p.waitForSelector('.lp');
+      check(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, `${w}px: нет горизонтальной прокрутки на стартовом экране`);
+      check(await p.evaluate(() => document.querySelector('.lp-acts [data-act=register]').getBoundingClientRect().bottom <= innerHeight), `${w}px: «Создать аккаунт» видна без прокрутки`);
       await c.close();
     }
 
@@ -270,7 +297,7 @@ async function seed(api) {
     const wrong = await api('aru.wigs', '/me', { password: 'wrong-password' }, 'DELETE');
     check(wrong.status === 400, 'удаление профиля с неверным паролем отклоняется');
     const del = await api('aru.wigs', '/me', { password: 'password123' }, 'DELETE');
-    check(del.status === 200 && (await fetch(U + '/api/users/aru.wigs')).status === 404, 'профиль удаляется после подтверждения паролем');
+    check(del.status === 200 && (await api('dana.cos', '/users/aru.wigs')).status === 404, 'профиль удаляется после подтверждения паролем');
   } finally {
     await browser.close();
     srv.kill();

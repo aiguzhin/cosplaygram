@@ -51,8 +51,8 @@ test('новый профиль: безопасные настройки по у
   assert.equal(json.user.city, 'Алматы', 'свой город человек видит');
   const other = (await api('bob', '/users/alice')).json.user;
   assert.equal(other.city, '', 'другим город не виден');
-  const guest = await fetch(U + '/api/users');
-  assert.equal((await guest.json()).users.length, 0, 'гостю закрытые профили не показываются');
+  assert.equal((await fetch(U + '/api/users')).status, 401, 'гостю каталог участников закрыт');
+  assert.equal((await fetch(U + '/api/users/alice')).status, 401, 'гостю профиль закрыт');
 });
 
 test('блокировка запрещает личные сообщения, комментарии и подписки, о блокировке не сообщает', async () => {
@@ -122,9 +122,8 @@ test('настройки приватности и личных сообщени
   assert.equal((await api('alice', '/dm/carol', { text: 'вопрос' })).status, 403, 'нужно подписаться');
   await follow('alice', 'carol');
   assert.equal((await api('alice', '/dm/carol', { text: 'вопрос' })).status, 200);
-  const guest = await (await fetch(U + '/api/users')).json();
-  assert.deepEqual(guest.users.map((u) => u.username), ['carol'], 'гость видит только открытый профиль');
-  assert.equal(guest.users[0].city, '', 'скрытый город не виден');
+  const list = (await api('bob', '/users')).json.users;
+  assert.equal(list.find((u) => u.username === 'carol').city, '', 'скрытый город не виден другим участникам');
 });
 
 test('жалоба: контекст для модераторов, приоритет, без раскрытия пожаловавшегося', async () => {

@@ -1060,3 +1060,92 @@ button.cd-tile { cursor: pointer; }
 .char:has(.ch-logo) .art { align-items: center; justify-content: center; }
 @media (max-width: 520px) { .char .meta .nm { font-size: .93rem; } }
 .char:has(.ch-logo) .sw { position: absolute; bottom: 8px; left: 10px; }
+
+/* ================= стартовый экран для гостя =================
+   Одна яркая деталь — раскройный коврик с выкройкой и приколотыми персонажами (примерка оформления).
+   Всё остальное тихое: заголовок шрифтом темы, текст, две кнопки, четыре пункта списком. */
+.lp { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; padding: 8px 0 24px; }
+.lp-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 32px 56px; align-items: center; min-height: min(72vh, 640px); }
+.lp-copy { display: flex; flex-direction: column; gap: 22px; }
+.lp-copy h1 { font-size: clamp(2.5rem, 6.4vw, 4.9rem); line-height: .98; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+.lp-copy .lead { color: var(--muted); font-size: var(--t-lg); line-height: 1.55; max-width: 44ch; margin: 0; }
+.lp-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.lp-acts .btn { min-width: 168px; }
+.lp-age { color: var(--muted); margin: -6px 0 0; }
+
+/* коврик: зелёный, как настоящий раскройный, сетка 1 см и разметка по краю */
+.lp-mat { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.lp-board { --mat: color-mix(in srgb, #1d5640 78%, var(--bg)); --mat-line: rgba(255,255,255,.09); --mat-line2: rgba(255,255,255,.2);
+  position: relative; border-radius: var(--r-lg); min-height: 440px; overflow: hidden; isolation: isolate;
+  background:
+    linear-gradient(var(--mat-line2) 1px, transparent 1px) 0 0 / 100px 100px,
+    linear-gradient(90deg, var(--mat-line2) 1px, transparent 1px) 0 0 / 100px 100px,
+    linear-gradient(var(--mat-line) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px) 0 0 / 20px 20px,
+    var(--mat);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.lp-piece { position: absolute; left: 3%; top: 7%; width: 44%; height: auto; z-index: 0; }
+.lp-piece .cut { fill: color-mix(in srgb, #f3ead7 10%, transparent); stroke: #f3ead7; stroke-width: 1.6; }
+.lp-piece .seam { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 6 5; }
+.lp-piece .dart, .lp-piece .grain, .lp-piece .notch { fill: none; stroke: #f3ead7; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.lp-piece .lbl { fill: #f3ead7; font: 400 15px var(--font-display); }
+.lp-piece .lbl.sm { font: 400 11px var(--font-body); opacity: .8; }
+.lp-pins { position: absolute; inset: 0; z-index: 1; }
+.lp-pin { position: absolute; width: 29%; max-width: 170px; padding: 8px 8px 10px; border: 0; border-radius: 6px; background: #f6f1e6; color: #1b1a22; cursor: pointer;
+  display: flex; flex-direction: column; gap: 6px; text-align: left; font: 600 .84rem/1.2 var(--font-body);
+  box-shadow: 0 14px 30px rgba(0,0,0,.35); transition: transform .2s ease; }
+.lp-pin::before { content: ""; position: absolute; top: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff8a9b, #ff2e4d 55%, #9c1026); box-shadow: 0 2px 3px rgba(0,0,0,.4); }
+.lp-pin .ph { display: block; aspect-ratio: 4 / 5; border-radius: 3px; overflow: hidden; background: var(--pattern), var(--bg); }
+.lp-pin img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block; }
+.lp-pin.p0 { left: 40%; top: 9%; transform: rotate(-5deg); }
+.lp-pin.p1 { right: 3%; top: 5%; transform: rotate(4deg); }
+.lp-pin.p2 { right: 9%; top: 51%; transform: rotate(-3deg); }
+.lp-pin:hover { transform: rotate(0) translateY(-4px); }
+.lp-pin[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 3px; }
+.lp-pin:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.lp-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 2px 2px 0; font-size: var(--t-sm); color: var(--muted); }
+.lp-try > span:first-child { flex: 1 1 220px; }
+.lp-try-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.lp-try .link-btn { color: var(--accent); font-weight: 600; }
+
+.lp-perks { list-style: none; margin: 0; padding: 28px 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 32px;
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); }
+.lp-perks li { display: flex; flex-direction: column; gap: 6px; }
+.lp-perks b { font-family: var(--font-display); font-weight: 500; font-size: var(--t-lg); }
+.lp-perks li > span:last-child { color: var(--muted); font-size: var(--t-sm); line-height: 1.5; }
+.lp-ic { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); margin-bottom: 4px; }
+.lp-ic svg { width: 20px; height: 20px; }
+.lp-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; color: var(--muted); padding-top: 18px; border-top: 1px solid var(--line); }
+.lp-foot p { margin: 0; max-width: 60ch; }
+.lp-foot nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.lp-foot a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.lp-foot a:hover { text-decoration-color: currentColor; }
+.age-note { margin: 0 0 10px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); font-size: var(--t-sm); }
+
+@media (max-width: 900px) {
+  .lp-hero { grid-template-columns: 1fr; min-height: 0; gap: 28px; }
+  .lp-perks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .lp { gap: 30px; }
+  .lp-copy { gap: 18px; }
+  .lp-acts .btn { flex: 1 1 0; min-width: 0; }
+  .lp-board { min-height: 0; aspect-ratio: 1 / .88; }
+  .lp-piece { width: 62%; left: -6%; top: 6%; }
+  .lp-pin { width: 34%; padding: 5px 5px 7px; font-size: .74rem; }
+  .lp-pin.p0 { left: 30%; top: 7%; } .lp-pin.p1 { right: 2%; top: 3%; } .lp-pin.p2 { right: 14%; top: 45%; }
+  .lp-perks { grid-template-columns: 1fr; gap: 18px; }
+  .lp-perks li { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 14px; row-gap: 2px; }
+  .lp-perks .lp-ic { grid-row: span 2; margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .lp-pin { transition: none; } }
+/* заголовок пункта списка: уровень h2 для структуры страницы, вид — как у h3 */
+h2.h3 { font-size: 1rem; font-weight: 600; font-family: inherit; }
+.item h2.h3 { overflow-wrap: anywhere; font-weight: 500; }
+/* счётчик непрочитанного: белый текст на тёмно-красном — контраст не ниже 4.5:1 */
+.badge { background: #C8264A; }
+.ev h2.h3 { margin-top: 4px; }
+/* время в своих сообщениях — без прозрачности, иначе на цвете темы не хватает контраста */
+.msg.mine .bubble time { opacity: .85; }
+.kind-opt:has(input:checked) .ko-t small { color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }

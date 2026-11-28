@@ -318,12 +318,15 @@ async function main() {
     setHeaders: (res, file) => { if (/\.(html|webmanifest)$|sw\.js$/.test(file)) res.setHeader('Cache-Control', 'no-cache'); },
   }));
 
+  // Загруженные участниками фото видны только вошедшим (cookie сеанса отправляется вместе с <img>)
   app.get('/img/:id', wrap(async (req, res) => {
+    const sid = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
+    if (!sid || !(await one('SELECT 1 FROM sessions WHERE sid = $1', [sid[1]]))) return res.status(401).end();
     const r = await one('SELECT mime, data, url FROM images WHERE id = $1', [req.params.id]);
     if (!r) return res.status(404).end();
-    if (r.url) { res.setHeader('Cache-Control', 'public, max-age=86400'); return res.redirect(301, r.url); }
+    if (r.url) { res.setHeader('Cache-Control', 'private, max-age=86400'); return res.redirect(301, r.url); }
     res.setHeader('Content-Type', r.mime);
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     if (r.mime === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.end(Buffer.from(r.data, 'base64'));
   }));
@@ -343,12 +346,12 @@ async function main() {
   }));
   const auth = (req, _res, next) => (req.user ? next() : next(new HttpError(401, 'Войдите, чтобы продолжить')));
   // сайт закрыт для гостей: без входа доступны только регистрация, вход и проверка сессии
-  const OPEN = new Set(['/register', '/login', '/logout', '/me', '/characters', '/auth/providers', '/auth/google', '/auth/telegram', '/auth/complete']);
+  // Сайт закрыт для гостей: без входа доступны только регистрация, вход, проверка сессии и кнопки Google/Telegram.
+  // Каталог, профили, работы, мероприятия, форум, чаты и всё остальное — только после входа.
+  const OPEN = new Set(['/register', '/login', '/logout', '/me', '/auth/providers', '/auth/google', '/auth/telegram', '/auth/complete']);
   // Гостям открыт просмотр: каталог людей и мастеров, профили, работы, мероприятия с итогами и форум
   // (писать — только после регистрации). Каталог показывает только публичные поля профиля (userView, без почты).
-  const GUEST_GET = [/^\/themes(\/[a-z0-9-]+)?$/, /^\/users$/, /^\/users\/[^/]+$/, /^\/posts\/[^/]+$/, /^\/events$/, /^\/events\/[^/]+\/results$/, /^\/forum(\/[^/]+)?$/];
-  const guestOk = (req) => req.method === 'GET' && (GUEST_GET.some((r) => r.test(req.path)) || (req.path === '/feed' && !!req.query.char)); // гостям — косплеи конкретного персонажа
-  app.use('/api', (req, _res, next) => (OPEN.has(req.path) || guestOk(req) || req.user ? next() : next(new HttpError(401, 'Зарегистрируйтесь или войдите, чтобы пользоваться Cosplaygram'))));
+  app.use('/api', (req, _res, next) => (OPEN.has(req.path) || req.user ? next() : next(new HttpError(401, 'Войдите или создайте аккаунт, чтобы открыть Cosplaygram'))));
   // Защита от спама: не больше 120 действий в минуту от одного участника
   app.use('/api', (req, _res, next) => {
     if (req.method === 'GET' || !req.user || ['/login', '/logout'].includes(req.path)) return next();
@@ -1658,40 +1661,19 @@ async function main() {
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(html);
   }
-  const short = (s, n = 180) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-  app.get('/u/:username', wrap(async (req, res) => {
-    const u = await one(`SELECT ${userCols} FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase()]);
-    if (!u) return page(req, res, { title: 'Cosplaygram', description: 'Платформа косплееров' });
-    const v = userView(u);
-    const cover = await one('SELECT pi.image_id FROM posts p JOIN post_images pi ON pi.post_id = p.id AND pi.idx = 0 WHERE p.author_id = $1 ORDER BY p.created_at DESC LIMIT 1', [v.id]);
-    const ach = await one('SELECT (SELECT count(*)::int FROM achievements WHERE user_id = $1) + (SELECT count(*)::int FROM event_results WHERE user_id = $1) AS n', [v.id]);
-    page(req, res, { type: 'profile', title: `${v.name} (@${v.username}) — Cosplaygram`,
-      description: short([v.specialty, v.city, ach.n ? `🏆 достижений: ${ach.n}` : '', v.bio].filter(Boolean).join(' · ') || 'Косплеер на Cosplaygram'),
-      image: imgUrl(cover?.image_id) || v.avatar });
-  }));
-  app.get('/p/:id', wrap(async (req, res) => {
-    const p = await one('SELECT p.character, p.fandom, p.caption, u.name, u.username FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $1', [req.params.id]);
-    if (!p) return page(req, res, { title: 'Cosplaygram', description: 'Платформа косплееров' });
-    const im = await one('SELECT image_id FROM post_images WHERE post_id = $1 AND idx = 0', [req.params.id]);
-    page(req, res, { type: 'article', title: `${p.character || 'Косплей'}${p.fandom ? ' · ' + p.fandom : ''} — @${p.username}`, description: short(p.caption || `Работа ${p.name} на Cosplaygram`), image: imgUrl(im?.image_id) });
-  }));
-  app.get('/e/:id', wrap(async (req, res) => {
-    const e = await one('SELECT title, date, city, country, note FROM events WHERE id = $1', [req.params.id]);
-    if (!e) return page(req, res, { title: 'Мероприятия — Cosplaygram', description: 'Фестивали, ивенты, вечеринки, сходки' });
-    const w = await q('SELECT r.nomination, r.place, COALESCE(u.name, r.name) AS who FROM event_results r LEFT JOIN users u ON u.id = r.user_id WHERE r.event_id = $1 ORDER BY r.created_at LIMIT 6', [req.params.id]);
-    page(req, res, { title: `${e.title}${w.length ? ' — итоги' : ''} · Cosplaygram`,
-      description: short(w.length ? w.map((r) => `${r.nomination}: ${r.place} — ${r.who}`).join('; ') : [e.date.split('-').reverse().join('.'), e.city, COUNTRIES.name(e.country), e.note].filter(Boolean).join(' · ')) });
-  }));
+  // Ссылки на профили, работы и мероприятия открывают обычную страницу: без входа она показывает экран входа,
+  // а в превью ссылки (мессенджеры, поисковики) нет имён, фото и текстов участников — сайт закрыт для гостей
+  const CLOSED = { title: 'Cosplaygram — сообщество косплееров', description: 'Войдите или создайте аккаунт, чтобы открыть эту страницу. Регистрация с 14 лет.' };
+  app.get(['/u/:username', '/p/:id', '/e/:id'], (req, res) => page(req, res, CLOSED));
   // Политика конфиденциальности и правила (нужны Google для кнопки входа)
   app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
   app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
   app.get('/rules', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'rules.html')));
-  app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin(req)}/sitemap.xml\n`));
+  // Поисковикам — только стартовая страница и документы; страницы участников закрыты
+  app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\nAllow: /$\nAllow: /rules\nAllow: /terms\nAllow: /privacy\nDisallow: /api/\nDisallow: /img/\nDisallow: /u/\nDisallow: /p/\nDisallow: /e/\nSitemap: ${origin(req)}/sitemap.xml\n`));
   app.get('/sitemap.xml', wrap(async (req, res) => {
     const o = origin(req);
-    const urls = [o + '/', ...(await q('SELECT username FROM users ORDER BY created_at DESC LIMIT 5000')).map((r) => `${o}/u/${encodeURIComponent(r.username)}`),
-      ...(await q('SELECT id FROM posts ORDER BY created_at DESC LIMIT 20000')).map((r) => `${o}/p/${r.id}`),
-      ...(await q('SELECT id FROM events ORDER BY date DESC LIMIT 2000')).map((r) => `${o}/e/${r.id}`)];
+    const urls = [o + '/', o + '/rules', o + '/terms', o + '/privacy'];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${escH(u)}</loc></url>`).join('')}</urlset>`);
   }));
   app.get(/^\/(?!api\/|img\/|chars\/).*/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public', 'index.html')); });

@@ -239,8 +239,7 @@ async function adminSafety(box) {
 /* ---------- страница «Безопасность и приватность» ---------- */
 const PRIVACY_OPTS = {
   visibility: ['Кто видит профиль и работы', [
-    ['all', 'Все', 'Профиль, работы и услуги видят и гости без аккаунта, и поисковики.'],
-    ['members', 'Только участники Cosplaygram', 'Гости и поисковики видят только, что такой профиль есть.'],
+    ['members', 'Все участники Cosplaygram', 'Гостям без аккаунта сайт закрыт — им профиль не виден.'],
     ['friends', 'Только взаимные подписчики', 'Остальные видят имя, фото и роль, но не работы, описание и услуги.']]],
   dmPolicy: ['Кто может писать в личку', [
     ['mutual', 'Взаимные подписчики', 'Те, на кого вы подписаны и кто подписан на вас.'],
@@ -257,9 +256,9 @@ async function pageSafety() {
       <p class="muted">Кто видит ваш профиль и может вам писать, блокировки, жалобы и сеансы входа.</p></div></div>
     ${restrictionNotice()}
     <form id="prF">${Object.entries(PRIVACY_OPTS).map(([k, [title, opts]]) => `<section class="section"><fieldset class="opts"><legend><h2>${title}</h2></legend>
-      ${opts.map(([v, t, d]) => `<label class="opt"><input type="radio" name="${k}" value="${v}" ${u[k] === v ? 'checked' : ''}><span><b>${t}</b>${d ? `<span class="opt-d">${d}</span>` : ''}</span></label>`).join('')}
+      ${opts.map(([v, t, d]) => `<label class="opt"><input type="radio" name="${k}" value="${v}" ${u[k] === v || (k === 'visibility' && v === 'members' && u[k] === 'all') ? 'checked' : ''}><span><b>${t}</b>${d ? `<span class="opt-d">${d}</span>` : ''}</span></label>`).join('')}
       ${k === 'dmPolicy' ? '<p class="hint">Ответить вам всегда могут те, кому вы написали сами, и участники ваших заказов. Заблокированные не могут писать вообще.</p>' : ''}
-      ${k === 'visibility' && isSeller(u) ? '<p class="hint" id="sellHint">Если профиль открыт не всем, гости не увидят ваши услуги и цены.</p>' : ''}</fieldset></section>`).join('')}
+</fieldset></section>`).join('')}
       <section class="section"><h2>Город</h2><label class="check"><input type="checkbox" name="cityVisible" ${u.cityVisible ? 'checked' : ''}> Показывать город в профиле и каталоге</label>
         <p class="hint">${u.city ? `Сейчас указан: ${esc(u.city)}. ` : ''}Страна видна всегда. Точный адрес мы не спрашиваем и не показываем.</p></section></form>
     <p class="sr-only" id="prS" role="status" aria-live="polite"></p>
