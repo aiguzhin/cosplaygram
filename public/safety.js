@@ -70,6 +70,8 @@ function openReport(type, id) {
 function openUserActions(u, rel = {}, onChange = () => route(), extra = {}) {
   if (!state.me) return openAuth('register');
   const o = openOverlay(sheet(`@${u.username}`, `<div class="act-list">
+    ${extra.profile ? `<a class="act" href="${userLink(u)}">${ic.user}<span><b>Открыть профиль</b><span class="opt-d">Работы, услуги и подписки</span></span></a>` : ''}
+    ${extra.theme ? `<button type="button" class="act" data-ua="theme">${ic.palette}<span><b>Тема переписки</b><span class="opt-d">Цвет фона и сообщений — для вас двоих или только для вас</span></span></button>` : ''}
     <button type="button" class="act" data-ua="mute">${ic.bell}<span><b>${rel.muted ? 'Вернуть уведомления' : 'Без звука'}</b><span class="opt-d">${rel.muted ? 'Уведомления и счётчик сообщений от этого человека снова будут приходить.' : 'Сообщения доходят, но уведомлений и счётчика непрочитанных от этого человека не будет. Он об этом не узнает.'}</span></span></button>
     <button type="button" class="act ${rel.blocked ? '' : 'danger'}" data-ua="block">${ic.shield}<span><b>${rel.blocked ? 'Разблокировать' : 'Заблокировать'}</b><span class="opt-d">${rel.blocked ? 'Человек снова сможет писать вам и комментировать по вашим настройкам.' : 'Не сможет писать вам, комментировать и подписываться. Он об этом не узнает.'}</span></span></button>
     ${extra.clear ? `<button type="button" class="act" data-ua="clear">${ic.trash}<span><b>${extra.request ? 'Удалить запрос' : 'Удалить переписку у себя'}</b><span class="opt-d">Сообщения пропадут только у вас. Собеседник об этом не узнает.</span></span></button>` : ''}
@@ -85,6 +87,9 @@ function openUserActions(u, rel = {}, onChange = () => route(), extra = {}) {
   };
   $('[data-ua=block]', o).onclick = () => (rel.blocked ? unblock(u, onChange) : confirmBlock(u, onChange));
   $('[data-ua=report]', o).onclick = () => { closeOverlay({ silent: true }); openReport('user', u.id); };
+  const th = $('[data-ua=theme]', o);
+  if (th) th.onclick = () => { closeOverlay({ silent: true }); extra.theme(); };
+  $('a.act[href^="#/u/"]', o)?.addEventListener('click', () => closeOverlay({ silent: true }));
   const cl = $('[data-ua=clear]', o);
   if (cl) cl.onclick = () => { closeOverlay({ silent: true }); extra.clear(); };
 }

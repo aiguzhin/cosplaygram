@@ -254,7 +254,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=47" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=48" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1972,7 +1972,7 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
     if (!box) return;
     const chats = convs.filter((c) => !c.request), reqs = convs.filter((c) => c.request);
     const nReq = reqs.filter((c) => c.unreadRequest).length;
-    const head = `<div class="cv-top"><b>Сообщения</b><button type="button" class="iconbtn" data-new-dm aria-label="Новое сообщение" title="Новое сообщение">${ic.edit}</button></div>`;
+    const head = `<div class="cv-top"><b>Сообщения</b><button type="button" class="btn sm primary" data-new-dm title="Написать любому пользователю">${ic.edit}Написать</button></div>`;
     const tabs = head + `<div class="dm-tabs" role="tablist" aria-label="Папки сообщений">
       <button type="button" role="tab" data-folder="chats" aria-selected="${folder === 'chats'}">Чаты</button>
       <button type="button" role="tab" data-folder="requests" aria-selected="${folder === 'requests'}">Запросы${reqs.length ? ` <span class="${nReq ? 'rq-n new' : 'rq-n'}">${reqs.length}</span>` : ''}</button></div>`;
@@ -2025,11 +2025,11 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
       <p class="muted small">Если примете, @${esc(other.username)} сможет писать дальше и увидит, что вы прочитали сообщение. Если удалите — переписка пропадёт у вас, он об этом не узнает.</p>
       <div class="rq-acts"><button type="button" class="btn ghost" data-rq-act="block">Заблокировать</button><button type="button" class="btn" data-rq-act="clear">Удалить</button><button type="button" class="btn primary" data-rq-act="accept">Принять</button></div></div>` : '';
   const outNote = info.outgoingRequest && !rel.blocked ? `<p class="rq-out small muted">Вы не подписаны друг на друга: сообщение придёт как запрос. До его принятия можно отправить одно текстовое сообщение.</p>` : '';
-  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages${info.request ? '?f=requests' : ''}" aria-label="Все диалоги">${ic.back}</a><div style="min-width:0;flex:1">${who(other, other.specialty || other.city)}</div>${rel.muted ? `<span class="muted" title="Без звука" aria-label="Без звука">${ic.bell}</span>` : ''}${info.request ? '' : `<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button>`}<button type="button" class="iconbtn" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба, удалить переписку">${ic.more}</button></div>
+  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages${info.request ? '?f=requests' : ''}" aria-label="Все диалоги">${ic.back}</a><div style="min-width:0;flex:1">${who(other, other.specialty || other.city)}</div>${rel.muted ? `<span class="muted" title="Без звука" aria-label="Без звука">${ic.bell}</span>` : ''}<button type="button" class="iconbtn th-more" id="uMore" title="Настройки переписки" aria-label="Настройки переписки: тема, без звука, удалить, заблокировать, пожаловаться">${ic.more}</button></div>
     <div class="msgs" id="ml" aria-live="polite"></div>
     ${restrictionNotice()}${blockedNote}${whyNote}${reqPanel}${outNote}
-    <form class="composer" id="mf" ${blockedNote || whyNote || reqPanel ? 'hidden' : ''}><textarea class="input" id="mt" rows="1" maxlength="2000" enterkeyhint="send" placeholder="${info.outgoingRequest ? 'Сообщение-запрос' : 'Сообщение'}" aria-label="Сообщение"></textarea>
-      ${info.outgoingRequest ? '' : `<button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button>`}<button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form>`;
+    ${composerHtml({ placeholder: info.outgoingRequest ? 'Напишите первое сообщение' : 'Напишите сообщение…', max: 2000, hidden: !!(blockedNote || whyNote || reqPanel),
+      noVoice: info.outgoingRequest ? 'Голосовые можно отправлять, когда собеседник примет ваш запрос. Сейчас напишите текстом.' : '' })}`;
   const clearChat = async () => {
     try {
       await api(`/dm/${encodeURIComponent(other.username)}/clear`, { method: 'POST' });
@@ -2046,7 +2046,8 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
       <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn danger-solid" id="clOk">Удалить</button><button class="btn ghost" data-close>Отмена</button></div>`));
     $('#clOk', o).onclick = clearChat;
   };
-  $('#uMore').onclick = () => openUserActions(other, rel, () => route(), { clear: askClear, request: info.request });
+  $('#uMore').onclick = () => openUserActions(other, rel, () => route(), { clear: askClear, request: info.request, profile: true,
+    theme: info.request ? null : () => chatThemePicker($('#thr'), 'dm:' + other.username, true) });
   $('#unbHere')?.addEventListener('click', () => unblock(other, () => route()));
   $$('[data-rq-act]').forEach((b) => (b.onclick = async () => {
     const act = b.dataset.rqAct;
@@ -2073,7 +2074,6 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
     after: () => { refreshBadges(); loadConvs(); },
     thr: $('#thr'),
   });
-  $('#ctBtn')?.addEventListener('click', () => chatThemePicker($('#thr'), 'dm:' + other.username, true));
   if (!isMobile() && !$('#mf').hidden) $('#mt').focus({ preventScroll: true });
 }
 
@@ -2355,15 +2355,22 @@ function bindVoiceRecorder(form, onSend) {
   const ta = form.querySelector('textarea');
   const mic = form.querySelector('.mic-btn');
   if (!mic) return;
-  if (!canRecord()) { mic.remove(); return; }
   form.classList.add('can-voice');
+  // голосовое сейчас нельзя (запрос, старый браузер) — кнопка остаётся и объясняет, почему
+  const noVoice = mic.dataset.noVoice || (!canRecord() ? 'Этот браузер не умеет записывать голос. Откройте cosplaygram.kz в Safari или Chrome — не во встроенном браузере Instagram или Telegram.' : '');
+  if (noVoice) {
+    const sync0 = () => form.classList.toggle('has-text', !!ta.value.trim());
+    ta.addEventListener('input', sync0); sync0();
+    mic.addEventListener('click', () => toast(noVoice));
+    return;
+  }
   const sync = () => form.classList.toggle('has-text', !!ta.value.trim());
   ta.addEventListener('input', sync);
   sync();
   const bar = document.createElement('div');
   bar.className = 'rec-bar';
   bar.hidden = true;
-  bar.innerHTML = `<button type="button" class="iconbtn rec-cancel" aria-label="Отменить запись">${ic.trash}</button><span class="rec-dot" aria-hidden="true"></span><span class="rec-time" aria-live="off">0:00</span><span class="rec-live" aria-hidden="true"></span><span class="rec-hint">Нажмите «Отправить», когда закончите</span>`;
+  bar.innerHTML = `<button type="button" class="rec-cancel" title="Отменить запись (Esc)">${ic.trash}<span>Отмена</span></button><span class="rec-dot" aria-hidden="true"></span><span class="rec-time" aria-live="off">0:00</span><span class="rec-live" aria-hidden="true"></span><span class="rec-hint">Идёт запись</span>`;
   ta.after(bar);
   let st = null;
   const finish = async (send) => {
@@ -2445,6 +2452,12 @@ function bindVoiceRecorder(form, onSend) {
   form.addEventListener('submit', (e) => { if (st) { e.preventDefault(); e.stopImmediatePropagation(); finish(true); } }, true);
 }
 
+// Поле ввода внизу переписки. Справа — одна большая кнопка: пока поле пустое, это «Голосовое»,
+// когда что-то написано — «Отправить» (как в Telegram и Instagram). noVoice — почему голосовое сейчас нельзя
+function composerHtml({ placeholder, max, hidden = false, noVoice = '' }) {
+  return `<form class="composer" id="mf" ${hidden ? 'hidden' : ''}><textarea class="input" id="mt" rows="1" maxlength="${max}" enterkeyhint="send" placeholder="${esc(placeholder)}" aria-label="Сообщение"></textarea>
+    <button type="button" class="cmp-btn mic-btn" title="Нажмите, чтобы записать голосовое" ${noVoice ? `data-no-voice="${esc(noVoice)}"` : ''}>${ic.mic}<span>Голосовое</span></button><button class="cmp-btn send-btn" title="Отправить">${ic.send}<span>Отправить</span></button></form>`;
+}
 // «Просмотрено» под последним своим сообщением, которое собеседник уже открыл (как в Instagram)
 function markSeen(ml, seenAt) {
   const mine = [...ml.querySelectorAll('.msg.mine:not(.deleted)')];
@@ -2497,7 +2510,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
   };
   bindReacts(ml);
   await poll();
-  if (!last) ml.innerHTML = `<div class="empty" id="mEmpty" style="margin:auto"><p>${$('#mf')?.hidden || !state.me ? 'Сообщений пока нет.' : 'Здесь пока тихо. Напишите первым!'}</p></div>`;
+  if (!last) ml.innerHTML = `<div class="empty" id="mEmpty" style="margin:auto"><p>${$('#mf')?.hidden || !state.me ? 'Сообщений пока нет.' : 'Здесь пока тихо. Напишите сообщение или запишите голосовое — кнопка справа внизу.'}</p></div>`;
   clearInterval(state.timers.thread);
   state.timers.thread = setInterval(poll, 3000);
   const ta = $('#mt');
@@ -2544,11 +2557,10 @@ async function openRoom(room) {
   try { localStorage.setItem('cg-room', room); } catch {}
   $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages" aria-label="Все переписки">${ic.back}</a>
       <span class="ava room-ava" style="--s:36px" aria-hidden="true">${roomIcon(room)}</span><div style="min-width:0;flex:1"><b>${esc(roomName(room))}</b><span class="muted small" style="display:block">Общий чат · ${esc(roomNote(room))}</span></div>
-      <button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button></div>
+      <button type="button" class="iconbtn th-more" id="rMore" title="Настройки чата" aria-label="Настройки чата: тема, правила">${ic.more}</button></div>
     <div class="msgs" id="ml" aria-live="polite"></div>
     ${restrictionNotice()}<p class="chat-rules small muted">Этот чат видят все участники. Не публикуйте адрес, телефон и другие личные данные. <a class="link" href="/rules" target="_blank" rel="noopener">Правила</a></p>
-    <form class="composer" id="mf"><textarea class="input" id="mt" rows="1" maxlength="1000" enterkeyhint="send" placeholder="Сообщение в чат «${esc(roomName(room))}»" aria-label="Сообщение"></textarea>
-      <button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button><button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form>`;
+    ${composerHtml({ placeholder: `Напишите в чат «${roomName(room)}»…`, max: 1000 })}`;
   await threadLoop({
     kind: 'message',
     load: (after) => api(`/chat/${room}?after=${after}`),
@@ -2557,7 +2569,13 @@ async function openRoom(room) {
     authorOf: (m) => (state.me && m.authorId === state.me.id ? null : m.author),
     thr: $('#thr'),
   });
-  $('#ctBtn').onclick = () => chatThemePicker($('#thr'), 'room:' + room, false);
+  $('#rMore').onclick = () => {
+    const o = openOverlay(sheet(roomName(room), `<div class="act-list">
+      <button type="button" class="act" data-ra="theme">${ic.palette}<span><b>Тема чата</b><span class="opt-d">Цвет фона и сообщений. Видите только вы.</span></span></button>
+      <a class="act" href="/rules" target="_blank" rel="noopener">${ic.link}<span><b>Правила общения</b><span class="opt-d">Что нельзя писать и как пожаловаться</span></span></a>
+      <p class="muted small" style="padding:8px 4px 0">Чтобы пожаловаться на сообщение или ответить реакцией, нажмите на сообщение (на телефоне — подержите палец).</p></div>`));
+    $('[data-ra=theme]', o).onclick = () => { closeOverlay({ silent: true }); chatThemePicker($('#thr'), 'room:' + room, false); };
+  };
   if (!isMobile()) $('#mt').focus({ preventScroll: true });
 }
 // Старые ссылки #/chat?r=… ведут в тот же раздел «Сообщения»
