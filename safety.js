@@ -188,9 +188,9 @@ module.exports = function installSafety(ctx) {
     const pick = async (sql) => one(sql, [id]);
     let r;
     switch (type) {
-      case 'message': r = await pick("SELECT author_id AS uid, text, room AS place, created_at AS at FROM messages WHERE id = $1"); if (r) r.place = 'Чат: ' + r.place; break;
+      case 'message': r = await pick("SELECT author_id AS uid, text, voice_id, room AS place, created_at AS at FROM messages WHERE id = $1"); if (r) r.place = 'Чат: ' + r.place; break;
       case 'dm': {
-        r = await pick('SELECT from_id AS uid, to_id, text, created_at AS at FROM dms WHERE id = $1');
+        r = await pick('SELECT from_id AS uid, to_id, text, voice_id, created_at AS at FROM dms WHERE id = $1');
         if (r && r.to_id !== me && r.uid !== me) throw new HttpError(403, 'Это не ваш диалог');
         if (r) r.place = 'Личные сообщения';
         break;
@@ -204,7 +204,8 @@ module.exports = function installSafety(ctx) {
       default: r = null;
     }
     if (!r) throw new HttpError(404, 'Не нашли, на что жалоба. Возможно, это уже удалили.');
-    return { uid: r.uid, text: String(r.text || '').slice(0, 2000), place: r.place, ref: r.ref || '', at: r.at };
+    // голосовое: в жалобе — ссылка на запись, модератор может её прослушать
+    return { uid: r.uid, text: String(r.text || (r.voice_id ? 'Голосовое сообщение' : '')).slice(0, 2000), voice: r.voice_id || '', place: r.place, ref: r.ref || '', at: r.at };
   }
   app.post('/api/reports', auth, wrap(async (req, res) => {
     const type = TARGETS.includes(req.body.type) ? req.body.type : null;
@@ -354,7 +355,7 @@ module.exports = function installSafety(ctx) {
     if (accept && a.action === 'remove' && a.target_type === 'message') {
       let snap = {};
       try { snap = JSON.parse(a.snapshot || '{}'); } catch {}
-      await q("UPDATE messages SET text = $2, deleted_at = NULL, deleted_by = NULL WHERE id = $1 AND deleted_by = 'mod'", [a.target_id, snap.text || '']);
+      await q("UPDATE messages SET text = $2, deleted_at = NULL, deleted_by = NULL WHERE id = $1 AND deleted_by = 'mod'", [a.target_id, snap.voice ? '' : snap.text || '']);
     }
     await q('UPDATE appeals SET status = $2, decided_at = $3, decided_by = $4 WHERE id = $1', [a.id, accept ? 'accepted' : 'rejected', now(), req.user.id]);
     await logAction(req.user.id, accept ? 'appeal_accepted' : 'appeal_rejected', { userId: a.user_id, type: a.target_type, id: a.target_id });
@@ -389,6 +390,11 @@ module.exports = function installSafety(ctx) {
     await q('DELETE FROM appeals WHERE status <> $2 AND created_at < $1', [old, 'open']).catch(() => {});
     await q("DELETE FROM mod_log WHERE created_at < $1 AND NOT EXISTS (SELECT 1 FROM appeals a WHERE a.log_id = mod_log.id AND a.status = 'open')", [old]).catch(() => {});
     await q('DELETE FROM restrictions WHERE until < $1', [old]).catch(() => {});
+    // голосовые, которые уже ни к чему не привязаны (сообщение удалено, жалобы и журнал закрыты)
+    await q(`DELETE FROM voices v WHERE created_at < $1
+      AND NOT EXISTS (SELECT 1 FROM dms d WHERE d.voice_id = v.id) AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.voice_id = v.id)
+      AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.snapshot LIKE '%' || v.id || '%')
+      AND NOT EXISTS (SELECT 1 FROM mod_log l WHERE l.snapshot LIKE '%' || v.id || '%')`, [now() - 24 * 3600e3]).catch(() => {});
   };
   cleanup();
   setInterval(cleanup, 12 * 3600e3).unref();

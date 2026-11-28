@@ -118,6 +118,8 @@ function restrictionNotice() {
   if (!r || r.until <= Date.now()) return '';
   return `<div class="notice warn" role="status"><b>Вы временно не можете писать</b> — осталось ${waitText(r.until - Date.now())}. Причина: ${esc(r.label)}. <a class="link" href="#/safety">Подробнее и обжаловать</a></div>`;
 }
+// Голосовое в жалобе или обжаловании: модератор слушает запись (доступ к ней есть только у модераторов и участников)
+const snapVoice = (snap) => (snap?.voice && /^[a-z0-9]+$/i.test(snap.voice) ? `<audio class="snap-audio" controls preload="none" src="/voice/${snap.voice}"></audio>` : '');
 function markDeleted(msgEl, byMod) {
   if (!msgEl || msgEl.classList.contains('deleted')) return;
   msgEl.classList.add('deleted');
@@ -188,7 +190,7 @@ async function adminSafety(box) {
     <div class="list section" id="rqL">${reports.map((r) => `<div class="item plain rq ${r.priority > 1 ? 'urgent' : ''}" data-rid="${r.id}"><span style="min-width:0;flex:1">
       <span class="rq-h">${r.priority > 1 ? '<span class="pill danger">Срочно</span>' : ''}<b>${esc(r.label || 'Другое')}</b> <span class="meta">${TYPE_NAME[r.type] || esc(r.type)} · ${ago(r.createdAt)}</span></span>
       ${r.type === 'photo' ? `<p class="small">Фото персонажа «${esc(CG.get(r.targetId).name)}»: ${esc(r.comment)}${r.contact ? ` <span class="muted">(контакт: ${esc(r.contact)})</span>` : ''}</p>` : ''}
-      ${r.snapshot ? `<blockquote class="snap"><span class="meta">${esc(r.snapshot.place)} · ${when(r.snapshot.at)}${r.author ? ` · автор <a href="${userLink(r.author)}">@${esc(r.author.username)}</a>` : ''}</span><span class="notranslate" translate="no">${esc(r.snapshot.text) || '<i>без текста</i>'}</span></blockquote>` : ''}
+      ${r.snapshot ? `<blockquote class="snap"><span class="meta">${esc(r.snapshot.place)} · ${when(r.snapshot.at)}${r.author ? ` · автор <a href="${userLink(r.author)}">@${esc(r.author.username)}</a>` : ''}</span><span class="notranslate" translate="no">${esc(r.snapshot.text) || '<i>без текста</i>'}</span>${snapVoice(r.snapshot)}</blockquote>` : ''}
       ${r.comment && r.type !== 'photo' ? `<p class="small muted">Комментарий к жалобе: ${esc(r.comment)}</p>` : ''}
       <span class="adm-acts">${canRemove(r.type) ? `<button class="btn sm danger-solid" data-rq="remove">Удалить</button>` : ''}
         ${r.author && r.type !== 'photo' ? `<button class="btn sm" data-rq="restrict">Запретить писать</button>` : ''}
@@ -197,7 +199,7 @@ async function adminSafety(box) {
     <h2 style="margin-bottom:4px">Обжалования · ${appeals.length}</h2>
     <div class="list section" id="apL">${appeals.map((a) => `<div class="item plain" data-aid="${a.id}"><span style="min-width:0;flex:1">
       <b>${ACTION_NAME[a.action] || esc(a.action)}</b> <span class="meta">${TYPE_NAME[a.type] || ''} · ${esc(a.label)} · <a href="${userLink(a.user)}">@${esc(a.user.username)}</a> · ${ago(a.createdAt)}</span>
-      ${a.snapshot ? `<blockquote class="snap"><span class="notranslate" translate="no">${esc(a.snapshot.text)}</span></blockquote>` : ''}
+      ${a.snapshot ? `<blockquote class="snap"><span class="notranslate" translate="no">${esc(a.snapshot.text)}</span>${snapVoice(a.snapshot)}</blockquote>` : ''}
       <p class="small">Почему пересмотреть: ${esc(a.text)}</p>
       <span class="adm-acts"><button class="btn sm primary" data-ap="accept">Отменить решение</button><button class="btn sm ghost" data-ap="reject">Оставить в силе</button></span></span></div>`).join('') || '<div class="empty"><p>Обжалований нет.</p></div>'}</div>
     <details class="section"><summary><b>Журнал модераторов</b></summary><div class="list" id="logL" style="margin-top:8px"><div class="skel" style="height:60px"></div></div></details>`;

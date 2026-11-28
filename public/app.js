@@ -160,6 +160,9 @@ const ic = {
   eye: I('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeOff: I('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   send: I('<path d="M4 12h15M13 6l6 6-6 6"/>'),
+  mic: I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/>'),
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6.5" y="5" width="4" height="14" rx="1.2"/><rect fill="currentColor" x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>',
   pin: I('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'),
   layers: I('<rect x="7" y="7" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>'),
 };
@@ -251,7 +254,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=44" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=45" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1982,13 +1985,13 @@ async function pageMessages(username) {
     <div class="msgs" id="ml" aria-live="polite"></div>
     ${restrictionNotice()}${blockedNote}${whyNote}
     <form class="composer" id="mf" ${blockedNote || whyNote ? 'hidden' : ''}><textarea class="input" id="mt" rows="1" maxlength="2000" enterkeyhint="send" placeholder="Сообщение" aria-label="Сообщение"></textarea>
-      <button class="btn primary" aria-label="Отправить">${ic.send}</button></form>`;
+      <button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button><button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form>`;
   $('#uMore').onclick = () => openUserActions(other, rel);
   $('#unbHere')?.addEventListener('click', () => unblock(other, () => route()));
   await threadLoop({
     kind: 'dm',
     load: (after) => api(`/dm/${encodeURIComponent(username)}?after=${after}`),
-    send: (text) => api(`/dm/${encodeURIComponent(username)}`, { body: { text } }),
+    send: (body) => api(`/dm/${encodeURIComponent(username)}`, { body }),
     mineOf: (m) => m.mine,
     after: () => { refreshBadges(); drawConvs(); },
     thr: $('#thr'),
@@ -2189,6 +2192,182 @@ function bindReacts(ml) {
 }
 
 // Общая лента сообщений для личных и чата: опрос раз в 3 секунды, отправка по Enter
+/* ================= голосовые сообщения ================= */
+// Запись — через MediaRecorder (микрофон спрашивает браузер), форма волны считается при записи
+// и хранится вместе с сообщением. Играет одно голосовое за раз; следующее в ленте запускается само.
+const VOICE_MAX = 120;
+const VOICE_BARS = 48;
+const canRecord = () => !!(window.MediaRecorder && navigator.mediaDevices?.getUserMedia);
+const mmss = (sec) => { const s = Math.max(0, Math.round(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function voiceHtml(v) {
+  const peaks = (v.peaks || '').padEnd(VOICE_BARS, '2').slice(0, VOICE_BARS);
+  const bars = [...peaks].map((d) => `<i style="--h:${18 + Number(d) * 9}%"></i>`).join('');
+  return `<span class="vm" data-src="${esc(v.url)}" data-dur="${v.duration}"><button type="button" class="vm-play" aria-label="Слушать голосовое, ${mmss(v.duration)}">${ic.play}</button><span class="vm-wave" role="slider" tabindex="0" aria-label="Перемотка" aria-valuemin="0" aria-valuemax="${Math.round(v.duration)}" aria-valuenow="0">${bars}</span><span class="vm-t">${mmss(v.duration)}</span><button type="button" class="vm-rate" aria-label="Скорость воспроизведения">1×</button></span>`;
+}
+const player = { audio: null, el: null, rate: 1 };
+function vmPaint(el, t) {
+  const dur = Number(el.dataset.dur) || 1, p = Math.min(1, t / dur), bars = el.querySelectorAll('.vm-wave i');
+  const n = Math.round(p * bars.length);
+  bars.forEach((b, i) => b.classList.toggle('on', i < n));
+  el.querySelector('.vm-t').textContent = player.el === el && t > 0 ? mmss(t) : mmss(dur);
+  el.querySelector('.vm-wave').setAttribute('aria-valuenow', Math.round(t));
+}
+function vmStop() {
+  const { audio, el } = player;
+  if (audio) { audio.pause(); audio.src = ''; }
+  if (el) { el.classList.remove('playing'); el.querySelector('.vm-play').innerHTML = ic.play; vmPaint(el, 0); }
+  player.audio = null; player.el = null;
+}
+function vmPlay(el, at = 0) {
+  if (player.el === el && player.audio) {
+    if (player.audio.paused) player.audio.play().catch(() => {}); else player.audio.pause();
+    return;
+  }
+  vmStop();
+  const a = new Audio(el.dataset.src);
+  a.playbackRate = player.rate;
+  player.audio = a; player.el = el;
+  const btn = el.querySelector('.vm-play');
+  a.onplay = () => { el.classList.add('playing'); btn.innerHTML = ic.pause; btn.setAttribute('aria-label', 'Пауза'); };
+  a.onpause = () => { el.classList.remove('playing'); btn.innerHTML = ic.play; btn.setAttribute('aria-label', 'Слушать голосовое'); };
+  a.ontimeupdate = () => vmPaint(el, a.currentTime);
+  a.onended = () => {
+    vmStop();
+    // следующее голосовое в той же ленте играет само, как в мессенджерах
+    const all = [...document.querySelectorAll('.msgs .vm')];
+    const next = all[all.indexOf(el) + 1];
+    if (next && document.body.contains(next)) vmPlay(next);
+  };
+  a.onerror = () => { if (player.el === el) { vmStop(); toast('Не удалось воспроизвести запись'); } };
+  if (at) a.addEventListener('loadedmetadata', () => { a.currentTime = at; }, { once: true });
+  a.play().catch(() => {});
+}
+document.addEventListener('click', (e) => {
+  const play = e.target.closest('.vm-play');
+  if (play) { vmPlay(play.closest('.vm')); return; }
+  const rate = e.target.closest('.vm-rate');
+  if (rate) {
+    player.rate = player.rate === 1 ? 1.5 : player.rate === 1.5 ? 2 : 1;
+    document.querySelectorAll('.vm-rate').forEach((b) => (b.textContent = `${player.rate}×`));
+    if (player.audio) player.audio.playbackRate = player.rate;
+    return;
+  }
+  const wave = e.target.closest('.vm-wave');
+  if (wave) {
+    const el = wave.closest('.vm'), r = wave.getBoundingClientRect();
+    const t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * Number(el.dataset.dur);
+    if (player.el === el && player.audio) player.audio.currentTime = t; else vmPlay(el, t);
+  }
+});
+document.addEventListener('keydown', (e) => {
+  const wave = e.target.closest?.('.vm-wave');
+  if (!wave || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  const el = wave.closest('.vm');
+  if (player.el !== el || !player.audio) return vmPlay(el);
+  player.audio.currentTime = Math.max(0, player.audio.currentTime + (e.key === 'ArrowRight' ? 5 : -5));
+});
+window.addEventListener('hashchange', () => { vmStop(); recorder.cancel?.(); });
+
+// Запись. Кнопка микрофона видна, пока поле ввода пустое; во время записи вместо поля — полоса записи
+const recorder = {};
+function pickVoiceType() {
+  return ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+}
+function bindVoiceRecorder(form, onSend) {
+  const ta = form.querySelector('textarea');
+  const mic = form.querySelector('.mic-btn');
+  if (!mic) return;
+  if (!canRecord()) { mic.remove(); return; }
+  form.classList.add('can-voice');
+  const sync = () => form.classList.toggle('has-text', !!ta.value.trim());
+  ta.addEventListener('input', sync);
+  sync();
+  const bar = document.createElement('div');
+  bar.className = 'rec-bar';
+  bar.hidden = true;
+  bar.innerHTML = `<button type="button" class="iconbtn rec-cancel" aria-label="Отменить запись">${ic.trash}</button><span class="rec-dot" aria-hidden="true"></span><span class="rec-time" aria-live="off">0:00</span><span class="rec-live" aria-hidden="true"></span><span class="rec-hint">Нажмите «Отправить», когда закончите</span>`;
+  ta.after(bar);
+  let st = null;
+  const finish = async (send) => {
+    if (!st) return;
+    const s = st; st = null;
+    clearInterval(s.tick); cancelAnimationFrame(s.raf);
+    const blob = await new Promise((res) => {
+      if (s.rec.state === 'inactive') return res(null);
+      s.rec.onstop = () => res(new Blob(s.chunks, { type: (s.rec.mimeType || s.type || 'audio/webm').split(';')[0] }));
+      s.rec.stop();
+    });
+    s.stream.getTracks().forEach((t) => t.stop());
+    s.ctx?.close().catch(() => {});
+    form.classList.remove('recording'); bar.hidden = true; ta.hidden = false;
+    recorder.cancel = null;
+    const duration = (performance.now() - s.t0) / 1000;
+    if (!send || !blob) return;
+    if (duration < 1) return toast('Слишком короткая запись. Нажмите микрофон и говорите');
+    // форма волны: 48 значений громкости, приведённых к 0–9
+    const src = s.levels.length ? s.levels : [0];
+    const peaks = Array.from({ length: VOICE_BARS }, (_, i) => {
+      const a = Math.floor((i * src.length) / VOICE_BARS), b = Math.max(a + 1, Math.floor(((i + 1) * src.length) / VOICE_BARS));
+      return Math.max(...src.slice(a, b));
+    });
+    const top = Math.max(...peaks) || 1;
+    const data = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+    mic.disabled = true;
+    try { await onSend({ voice: { data, duration: Math.min(duration, VOICE_MAX), peaks: peaks.map((p) => Math.round((p / top) * 9)).join('') } }); }
+    catch (err) { toast(err.message); }
+    finally { mic.disabled = false; }
+  };
+  const start = async () => {
+    if (st) return;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (err) {
+      return toast(err?.name === 'NotAllowedError' ? 'Нет доступа к микрофону. Разрешите его для cosplaygram.kz в настройках браузера' : 'Микрофон не найден или занят другой программой');
+    }
+    vmStop();
+    const type = pickVoiceType();
+    const rec = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
+    st = { stream, rec, type, chunks: [], levels: [], t0: performance.now() };
+    rec.ondataavailable = (e) => e.data.size && st?.chunks.push(e.data);
+    rec.start(250);
+    // уровень громкости для живой полоски и для формы волны
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Uint8Array(an.fftSize), live = bar.querySelector('.rec-live');
+      live.innerHTML = '<i></i>'.repeat(24);
+      const bars = [...live.children];
+      let lastSample = 0;
+      st.ctx = ctx;
+      const draw = (t) => {
+        if (!st) return;
+        an.getByteTimeDomainData(buf);
+        let sum = 0; for (const x of buf) sum += ((x - 128) / 128) ** 2;
+        const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+        if (t - lastSample > 100) { st.levels.push(lvl); lastSample = t; bars.push(bars.shift()); live.append(bars[bars.length - 1]); bars[bars.length - 1].style.setProperty('--h', `${12 + lvl * 88}%`); }
+        st.raf = requestAnimationFrame(draw);
+      };
+      st.raf = requestAnimationFrame(draw);
+    } catch {}
+    const timeEl = bar.querySelector('.rec-time');
+    timeEl.textContent = '0:00';
+    st.tick = setInterval(() => {
+      const sec = (performance.now() - st.t0) / 1000;
+      timeEl.textContent = mmss(sec);
+      if (sec >= VOICE_MAX) { toast('Достигнут предел — 2 минуты. Отправляем'); finish(true); }
+    }, 250);
+    form.classList.add('recording'); ta.hidden = true; bar.hidden = false;
+    form.querySelector('.send-btn')?.focus(); // Enter — отправить, Esc — отменить
+    recorder.cancel = () => finish(false);
+  };
+  mic.addEventListener('click', start);
+  bar.querySelector('.rec-cancel').addEventListener('click', () => { finish(false); ta.focus(); });
+  form.addEventListener('keydown', (e) => { if (st && e.key === 'Escape') { e.preventDefault(); finish(false); ta.focus(); } });
+  form.addEventListener('submit', (e) => { if (st) { e.preventDefault(); e.stopImmediatePropagation(); finish(true); } }, true);
+}
+
 async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
   const ml = $('#ml');
   ml.dataset.kind = kind;
@@ -2206,8 +2385,8 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
       const mine = mineOf(m);
       // data-* нужны меню сообщения (safety.js): чьё сообщение и где оно
       const meta = `data-mid="${esc(m.id)}" data-kind="${kind}" data-mine="${mine ? 1 : 0}" data-uid="${esc(m.authorId || '')}" data-uname="${esc(a?.username || '')}"`;
-      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : esc(m.text);
-      html += `<div class="msg ${mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''}" ${meta}>${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${body}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me && !m.deleted ? `<button type="button" class="react-btn" data-react aria-label="Реакция и действия">${REACT_ICON}</button>` : ''}</div>`;
+      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : m.voice ? voiceHtml(m.voice) : esc(m.text);
+      html += `<div class="msg ${mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''} ${m.voice && !m.deleted ? 'voice' : ''}" ${meta}>${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${body}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me && !m.deleted ? `<button type="button" class="react-btn" data-react aria-label="Реакция и действия">${REACT_ICON}</button>` : ''}</div>`;
     }
     ml.insertAdjacentHTML('beforeend', html);
     last = Math.max(last, ...fresh.map((m) => m.createdAt));
@@ -2237,18 +2416,24 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
   ta.addEventListener('input', grow);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#mf').requestSubmit(); } });
+  const sync = () => $('#mf').classList.toggle('has-text', !!ta.value.trim());
   $('#mf').onsubmit = async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
     ta.value = '';
-    grow();
+    grow(); sync();
     try {
-      const r = await send(text);
+      const r = await send({ text });
       add([r.message]);
       ml.scrollTop = ml.scrollHeight;
-    } catch (err) { ta.value = text; toast(err.message); }
+    } catch (err) { ta.value = text; sync(); toast(err.message); }
   };
+  if (state.me) bindVoiceRecorder($('#mf'), async (body) => {
+    const r = await send(body);
+    add([r.message]);
+    ml.scrollTop = ml.scrollHeight;
+  });
 }
 
 /* ================= чат ================= */
@@ -2267,13 +2452,13 @@ async function pageChat(params) {
     <section class="thread" id="thr"><div class="msgs" id="ml" aria-live="polite"></div>
       ${restrictionNotice()}<p class="chat-rules small muted">Общий чат видят все участники. Не публикуйте адрес, телефон и другие личные данные. <a class="link" href="/rules" target="_blank" rel="noopener">Правила</a></p>
       <form class="composer" id="mf">${state.me ? `<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button>` : ''}<textarea class="input" id="mt" rows="1" maxlength="1000" enterkeyhint="send" placeholder="Сообщение: ${esc(ROOMS[room].replace(/^\S+ /, ''))}" aria-label="Сообщение"></textarea>
-        <button class="btn primary" aria-label="Отправить">${ic.send}</button></form></section></div>`;
+        ${state.me ? `<button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button>` : ''}<button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form></section></div>`;
   $('.room.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   $('#roomPick').onchange = (e) => { if (e.target.value) location.hash = '#/chat?r=' + e.target.value; };
   await threadLoop({
     kind: 'message',
     load: (after) => api(`/chat/${room}?after=${after}`),
-    send: (text) => api(`/chat/${room}`, { body: { text } }),
+    send: (body) => api(`/chat/${room}`, { body }),
     mineOf: (m) => state.me && m.authorId === state.me.id,
     authorOf: (m) => (state.me && m.authorId === state.me.id ? null : m.author),
     thr: $('#thr'),

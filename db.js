@@ -321,6 +321,19 @@ ALTER TABLE dms ADD COLUMN IF NOT EXISTS deleted_at DOUBLE PRECISION;
 ALTER TABLE dms ADD COLUMN IF NOT EXISTS deleted_by TEXT;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at DOUBLE PRECISION;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_by TEXT;
+-- Голосовые сообщения: запись хранится отдельно, сообщение ссылается на неё.
+-- peaks — 48 цифр 0–9, форма волны для плеера (считается в браузере при записи)
+CREATE TABLE IF NOT EXISTS voices (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  duration REAL NOT NULL,
+  peaks TEXT NOT NULL DEFAULT '',
+  created_at DOUBLE PRECISION NOT NULL
+);
+ALTER TABLE dms ADD COLUMN IF NOT EXISTS voice_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS voice_id TEXT NOT NULL DEFAULT '';
 -- Жалобы: категория, приоритет, снимок содержимого на момент жалобы (виден только модераторам), итог
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'other';
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
@@ -410,7 +423,7 @@ async function connect() {
 }
 
 // Перенос всех данных из старой базы в новую (по порядку, чтобы не сломать связи между таблицами)
-const TABLES = ['users', 'sessions', 'images', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
+const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
   'threads', 'replies', 'events', 'event_going', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
   'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals'];
@@ -419,7 +432,7 @@ async function copyAll(src, dst, log = console.log) {
     const [ex] = await src.query('SELECT to_regclass($1) AS r', ['public.' + t]);
     if (!ex.r) continue;
     const cols = (await dst.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1", [t])).map((r) => r.column_name);
-    const size = t === 'images' ? 10 : 400;
+    const size = t === 'images' || t === 'voices' ? 10 : 400;
     let off = 0;
     for (;;) {
       const rows = await src.query(`SELECT * FROM ${t} ORDER BY 1 LIMIT ${size} OFFSET ${off}`);

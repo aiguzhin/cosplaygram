@@ -191,6 +191,37 @@ async function main() {
   }
   const imgUrl = (id) => (!id ? null : id.startsWith('/') ? id : `/img/${id}`);
 
+  // ---------- голосовые сообщения ----------
+  // Запись приходит из браузера как data:audio/…;base64. До 2 минут: при сжатии Opus это около 0,5–1 МБ
+  const VOICE_MAX_SEC = 120;
+  const VOICE_RE = /^data:(audio\/(?:webm|ogg|mp4|aac|mpeg|x-m4a))(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)$/;
+  async function saveVoice(v, ownerId) {
+    const m = VOICE_RE.exec(v?.data || '');
+    if (!m) throw new HttpError(400, 'Не удалось прочитать запись. Попробуйте записать ещё раз');
+    if (m[2].length > 4_000_000) throw new HttpError(400, 'Запись слишком длинная: максимум 2 минуты');
+    const duration = Math.round(Number(v.duration) * 10) / 10;
+    if (!(duration >= 0.5)) throw new HttpError(400, 'Запись слишком короткая');
+    if (duration > VOICE_MAX_SEC + 2) throw new HttpError(400, 'Запись слишком длинная: максимум 2 минуты');
+    const peaks = String(v.peaks || '').replace(/[^0-9]/g, '').slice(0, 48);
+    const id = newId();
+    await q('INSERT INTO voices (id, owner_id, mime, data, duration, peaks, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, ownerId, m[1], m[2], duration, peaks, now()]);
+    return { id, duration, peaks };
+  }
+  const voiceCache = new Map();
+  async function voiceMeta(ids) {
+    const need = [...new Set(ids.filter((id) => id && !voiceCache.has(id)))];
+    if (need.length) for (const r of await q('SELECT id, duration, peaks FROM voices WHERE id = ANY($1)', [need])) voiceCache.set(r.id, { duration: r.duration, peaks: r.peaks });
+    if (voiceCache.size > 5000) voiceCache.clear();
+  }
+  async function dropVoice(id) {
+    if (!id) return;
+    // запись, на которую пожаловались, остаётся у модераторов до закрытия жалобы
+    if (await one("SELECT 1 FROM reports WHERE snapshot LIKE $1 AND resolved = FALSE", ['%' + id + '%'])) return;
+    await q('DELETE FROM voices WHERE id = $1', [id]);
+    voiceCache.delete(id);
+  }
+  const voiceView = (id) => (id && voiceCache.has(id) ? { url: `/voice/${id}`, ...voiceCache.get(id) } : null);
+
   // ---------- представления ----------
   const userCols = 'u.id, u.username, u.name, u.city, u.specialty, u.bio, u.avatar_id, u.color, u.role, u.demo, u.created_at, u.theme, u.country, u.verified, u.socials, u.orders_open, u.plan, u.kind, u.cover_id, u.city_visible';
   const userView = (r, prefix = '') => {
@@ -329,6 +360,40 @@ async function main() {
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     if (r.mime === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.end(Buffer.from(r.data, 'base64'));
+  }));
+
+  // Голосовое слышат только участники разговора: в личке — двое, в общем чате — вошедшие участники.
+  // Запись, удалённую модератором, слушают только модераторы (для жалоб и обжалований).
+  app.get('/voice/:id', wrap(async (req, res) => {
+    const sid = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
+    const s = sid && (await one('SELECT u.id, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = $1', [sid[1]]));
+    if (!s) return res.status(401).end();
+    const v = await one('SELECT owner_id, mime, data FROM voices WHERE id = $1', [req.params.id]);
+    if (!v) return res.status(404).end();
+    const mod = ['admin', 'dev'].includes(s.role);
+    let ok = mod || v.owner_id === s.id;
+    if (!ok) {
+      const dm = await one('SELECT to_id, hidden, deleted_at FROM dms WHERE voice_id = $1', [req.params.id]);
+      if (dm) ok = dm.to_id === s.id && !dm.hidden && !dm.deleted_at;
+      else ok = !!(await one('SELECT 1 FROM messages WHERE voice_id = $1 AND deleted_at IS NULL', [req.params.id]));
+    }
+    if (!ok) return res.status(403).end();
+    // Safari проигрывает аудио только с поддержкой Range-запросов
+    const buf = Buffer.from(v.data, 'base64');
+    res.setHeader('Content-Type', v.mime);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, no-store');
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (r && (r[1] || r[2])) {
+      let start = r[1] ? Number(r[1]) : Math.max(0, buf.length - Number(r[2]));
+      let end = r[1] && r[2] ? Math.min(Number(r[2]), buf.length - 1) : buf.length - 1;
+      if (start >= buf.length || start > end) { res.setHeader('Content-Range', `bytes */${buf.length}`); return res.status(416).end(); }
+      res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
+      res.setHeader('Content-Length', end - start + 1);
+      return res.end(buf.subarray(start, end + 1));
+    }
+    res.setHeader('Content-Length', buf.length);
+    res.end(buf);
   }));
 
   // сессия
@@ -487,8 +552,9 @@ async function main() {
       sign_in: await pick('SELECT provider, created_at FROM identities WHERE user_id = $1'),
       posts: await pick('SELECT id, character, fandom, caption, materials, hours, kind, created_at FROM posts WHERE author_id = $1 ORDER BY created_at'),
       comments: await pick('SELECT id, post_id, text, created_at FROM comments WHERE author_id = $1 ORDER BY created_at'),
-      chat_messages: await pick('SELECT id, room, text, created_at FROM messages WHERE author_id = $1 ORDER BY created_at'),
-      private_messages: await pick('SELECT id, from_id, to_id, text, created_at FROM dms WHERE from_id = $1 OR to_id = $1 ORDER BY created_at'),
+      chat_messages: await pick('SELECT id, room, text, voice_id, created_at FROM messages WHERE author_id = $1 ORDER BY created_at'),
+      private_messages: await pick('SELECT id, from_id, to_id, text, voice_id, created_at FROM dms WHERE from_id = $1 OR to_id = $1 ORDER BY created_at'),
+      voice_messages: await pick('SELECT id, mime, duration, created_at FROM voices WHERE owner_id = $1 ORDER BY created_at'),
       forum_threads: await pick('SELECT id, title, body, created_at FROM threads WHERE author_id = $1 ORDER BY created_at'),
       forum_replies: await pick('SELECT id, thread_id, text, created_at FROM replies WHERE author_id = $1 ORDER BY created_at'),
       services: await pick('SELECT id, title, price, currency, days, note, created_at FROM services WHERE user_id = $1'),
@@ -1321,24 +1387,31 @@ async function main() {
 
   // ----- личные сообщения -----
   // Сообщение для ленты: удалённое показываем отметкой «Сообщение удалено», без текста
-  const msgView = (m, extra) => ({ id: m.id, text: m.deleted_at ? '' : m.text, createdAt: m.created_at, deleted: !!m.deleted_at, ...extra });
+  const msgView = (m, extra) => ({ id: m.id, text: m.deleted_at ? '' : m.text, voice: m.deleted_at ? null : voiceView(m.voice_id), createdAt: m.created_at, deleted: !!m.deleted_at, ...extra });
+  // Текст или голосовое из запроса; голосовое сохраняется только после всех проверок доступа
+  const msgInput = (req, max) => {
+    const text = clean(req.body.text, max);
+    const hasVoice = !!req.body.voice;
+    if (!text && !hasVoice) throw new HttpError(400, 'Сообщение пустое');
+    return { text: hasVoice ? '' : text, hasVoice };
+  };
   // Личные сообщения. hidden — сообщение от того, кого получатель заблокировал: видно только отправителю
   app.get('/api/dm', auth, wrap(async (req, res) => {
     const me = req.user.id;
     const rows = await q(
-      `SELECT x.other_id, x.text, x.created_at, x.from_id, x.deleted_at, ${authorCols()},
+      `SELECT x.other_id, x.text, x.voice_id, x.created_at, x.from_id, x.deleted_at, ${authorCols()},
          (SELECT count(*)::int FROM dms d WHERE d.from_id = x.other_id AND d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL) AS unread,
          EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = x.other_id) AS muted
        FROM (
-         SELECT DISTINCT ON (other_id) other_id, text, created_at, from_id, deleted_at FROM (
-           SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END AS other_id, text, created_at, from_id, deleted_at
+         SELECT DISTINCT ON (other_id) other_id, text, voice_id, created_at, from_id, deleted_at FROM (
+           SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END AS other_id, text, voice_id, created_at, from_id, deleted_at
            FROM dms WHERE from_id = $1 OR (to_id = $1 AND hidden = FALSE)
          ) t ORDER BY other_id, created_at DESC
        ) x JOIN users u ON u.id = x.other_id
        WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $1 AND b.blocked_id = x.other_id)
        ORDER BY x.created_at DESC LIMIT 100`, [me]);
     res.json({
-      conversations: rows.map((r) => ({ user: userView(r, 'a_'), last: r.deleted_at ? 'Сообщение удалено' : r.text, mine: r.from_id === me, createdAt: r.created_at, unread: r.muted ? 0 : r.unread, muted: r.muted })),
+      conversations: rows.map((r) => ({ user: userView(r, 'a_'), last: r.deleted_at ? 'Сообщение удалено' : r.voice_id ? 'Голосовое сообщение' : r.text, mine: r.from_id === me, createdAt: r.created_at, unread: r.muted ? 0 : r.unread, muted: r.muted })),
     });
   }));
   app.get('/api/dm/:username', auth, wrap(async (req, res) => {
@@ -1350,6 +1423,7 @@ async function main() {
       `SELECT * FROM (SELECT * FROM dms WHERE ${pair} AND created_at > $3 ORDER BY created_at DESC LIMIT 200) x ORDER BY created_at`,
       [me, other.id, Number(req.query.after) || 0]);
     await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, me]);
+    await voiceMeta(rows.map((m) => m.voice_id));
     const recent = await q(`SELECT id, deleted_at FROM dms WHERE ${pair} ORDER BY created_at DESC LIMIT 200`, [me, other.id]);
     // можно ли сейчас написать этому человеку (и почему нет) — чтобы показать объяснение вместо поля ввода
     let canWrite = true, why = '';
@@ -1364,21 +1438,23 @@ async function main() {
     const other = await one('SELECT id, demo, dm_policy, orders_open FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
     if (!other) throw new HttpError(404, 'Косплеер не найден');
     if (other.id === req.user.id) throw new HttpError(400, 'Нельзя написать самому себе');
-    const text = clean(req.body.text, 2000);
-    if (!text) throw new HttpError(400, 'Сообщение пустое');
+    const { text, hasVoice } = msgInput(req, 2000);
     await safety.assertCanWrite(req);
     // если получатель заблокировал отправителя, сообщение сохраняется скрытым: отправитель видит его как обычно, получатель — нет
     const hidden = (await safety.dmAccess(req.user, other)) === 'hide';
-    const m = { id: newId(), text, createdAt: now(), mine: true, deleted: false };
-    await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden) VALUES ($1,$2,$3,$4,$5,$6)', [m.id, req.user.id, other.id, text, m.createdAt, hidden]);
+    const voice = hasVoice ? await saveVoice(req.body.voice, req.user.id) : null;
+    if (voice) voiceCache.set(voice.id, { duration: voice.duration, peaks: voice.peaks });
+    const m = { id: newId(), text, voice: voice ? voiceView(voice.id) : null, createdAt: now(), mine: true, deleted: false };
+    await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden, voice_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [m.id, req.user.id, other.id, text, m.createdAt, hidden, voice?.id || '']);
     res.json({ message: m });
   }));
   // Удалить своё личное сообщение у всех. Если на него уже пожаловались, текст остаётся в жалобе у модераторов
   app.delete('/api/dm-messages/:id', auth, wrap(async (req, res) => {
-    const m = await one('SELECT from_id FROM dms WHERE id = $1', [req.params.id]);
+    const m = await one('SELECT from_id, voice_id FROM dms WHERE id = $1', [req.params.id]);
     if (!m) throw new HttpError(404, 'Сообщение не найдено');
     if (m.from_id !== req.user.id) throw new HttpError(403, 'Удалить можно только своё сообщение');
-    await q("UPDATE dms SET text = '', deleted_at = $2, deleted_by = 'author' WHERE id = $1", [req.params.id, now()]);
+    await q("UPDATE dms SET text = '', voice_id = '', deleted_at = $2, deleted_by = 'author' WHERE id = $1", [req.params.id, now()]);
+    await dropVoice(m.voice_id);
     await q('DELETE FROM msg_reactions WHERE msg_id = $1', [req.params.id]);
     res.json({ ok: true });
   }));
@@ -1395,6 +1471,7 @@ async function main() {
       [req.params.room, Number(req.query.after) || 0, me]
     );
     const recent = await q(`SELECT m.id, m.deleted_at FROM messages m WHERE m.room = $1 AND ${hide(2)} ORDER BY m.created_at DESC LIMIT 100`, [req.params.room, me]);
+    await voiceMeta(rows.map((m) => m.voice_id));
     res.json({
       messages: rows.map((m) => msgView(m, { authorId: m.author_id, author: userView(m, 'a_'), deletedBy: m.deleted_by || '' })),
       gone: recent.filter((r) => r.deleted_at).map((r) => r.id),
@@ -1404,25 +1481,28 @@ async function main() {
   }));
   app.post('/api/chat/:room', auth, wrap(async (req, res) => {
     if (!ROOMS.includes(req.params.room)) throw new HttpError(404, 'Нет такой комнаты');
-    const text = clean(req.body.text, 1000);
-    if (!text) throw new HttpError(400, 'Сообщение пустое');
+    const { text, hasVoice } = msgInput(req, 1000);
     await safety.assertCanWrite(req);
-    const m = { id: newId(), text, createdAt: now(), authorId: req.user.id, author: req.user, deleted: false };
-    await q('INSERT INTO messages (id, room, author_id, text, created_at) VALUES ($1,$2,$3,$4,$5)', [m.id, req.params.room, req.user.id, text, m.createdAt]);
+    const voice = hasVoice ? await saveVoice(req.body.voice, req.user.id) : null;
+    if (voice) voiceCache.set(voice.id, { duration: voice.duration, peaks: voice.peaks });
+    const m = { id: newId(), text, voice: voice ? voiceView(voice.id) : null, createdAt: now(), authorId: req.user.id, author: req.user, deleted: false };
+    await q('INSERT INTO messages (id, room, author_id, text, created_at, voice_id) VALUES ($1,$2,$3,$4,$5,$6)', [m.id, req.params.room, req.user.id, text, m.createdAt, voice?.id || '']);
     res.json({ message: m });
   }));
   // Удалить сообщение в общем чате: автор — своё, модератор — любое (с записью в журнал и снимком для обжалования)
   app.delete('/api/messages/:id', auth, wrap(async (req, res) => {
-    const m = await one('SELECT author_id, text, room, created_at, deleted_at FROM messages WHERE id = $1', [req.params.id]);
+    const m = await one('SELECT author_id, text, voice_id, room, created_at, deleted_at FROM messages WHERE id = $1', [req.params.id]);
     if (!m) throw new HttpError(404, 'Сообщение не найдено');
     const own = m.author_id === req.user.id;
     if (!own && !isAdmin(req)) throw new HttpError(403, 'Удалить можно только своё сообщение');
     if (m.deleted_at) return res.json({ ok: true });
-    await q('UPDATE messages SET text = $2, deleted_at = $3, deleted_by = $4 WHERE id = $1', [req.params.id, '', now(), own ? 'author' : 'mod']);
+    // своё голосовое автор удаляет насовсем; удалённое модератором остаётся для обжалования (слышат только модераторы)
+    await q('UPDATE messages SET text = $2, deleted_at = $3, deleted_by = $4, voice_id = $5 WHERE id = $1', [req.params.id, '', now(), own ? 'author' : 'mod', own ? '' : m.voice_id]);
     await q('DELETE FROM msg_reactions WHERE msg_id = $1', [req.params.id]);
+    if (own) await dropVoice(m.voice_id);
     if (!own) {
       await safety.logAction(req.user.id, 'remove', { userId: m.author_id, type: 'message', id: req.params.id, category: req.body?.category,
-        snapshot: { uid: m.author_id, text: m.text, place: 'Чат: ' + m.room, at: m.created_at } });
+        snapshot: { uid: m.author_id, text: m.text || (m.voice_id ? 'Голосовое сообщение' : ''), voice: m.voice_id || '', place: 'Чат: ' + m.room, at: m.created_at } });
       await safety.systemNote(m.author_id, 'mod_removed');
     }
     res.json({ ok: true });
