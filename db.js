@@ -332,6 +332,24 @@ CREATE TABLE IF NOT EXISTS voices (
   peaks TEXT NOT NULL DEFAULT '',
   created_at DOUBLE PRECISION NOT NULL
 );
+-- Запросы на переписку, как в Instagram. dm_accepted: user_id принимает сообщения от other_id
+-- (сам написал ему, принял запрос, общий заказ или тот подходит под настройку «кто может писать напрямую»).
+-- Сообщение от того, кого получатель не принял, — запрос: лежит в папке «Запросы», без отметки «Просмотрено».
+CREATE TABLE IF NOT EXISTS dm_accepted (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (user_id, other_id)
+);
+-- «Удалить переписку у себя»: сообщения до этого момента человеку больше не показываются
+CREATE TABLE IF NOT EXISTS dm_cleared (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  before DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (user_id, other_id)
+);
+-- Принимать ли запросы от тех, кто не может писать напрямую
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dm_requests BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE dms ADD COLUMN IF NOT EXISTS voice_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS voice_id TEXT NOT NULL DEFAULT '';
 -- Жалобы: категория, приоритет, снимок содержимого на момент жалобы (виден только модераторам), итог
@@ -426,7 +444,7 @@ async function connect() {
 const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
   'threads', 'replies', 'events', 'event_going', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
-  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals'];
+  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared'];
 async function copyAll(src, dst, log = console.log) {
   for (const t of TABLES) {
     const [ex] = await src.query('SELECT to_regclass($1) AS r', ['public.' + t]);

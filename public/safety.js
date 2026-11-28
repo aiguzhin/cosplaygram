@@ -67,11 +67,12 @@ function openReport(type, id) {
 
 /* ---------- блокировка и «без звука» ---------- */
 // Действия с человеком: из профиля и из личной переписки
-function openUserActions(u, rel = {}, onChange = () => route()) {
+function openUserActions(u, rel = {}, onChange = () => route(), extra = {}) {
   if (!state.me) return openAuth('register');
   const o = openOverlay(sheet(`@${u.username}`, `<div class="act-list">
     <button type="button" class="act" data-ua="mute">${ic.bell}<span><b>${rel.muted ? 'Вернуть уведомления' : 'Без звука'}</b><span class="opt-d">${rel.muted ? 'Уведомления и счётчик сообщений от этого человека снова будут приходить.' : 'Сообщения доходят, но уведомлений и счётчика непрочитанных от этого человека не будет. Он об этом не узнает.'}</span></span></button>
     <button type="button" class="act ${rel.blocked ? '' : 'danger'}" data-ua="block">${ic.shield}<span><b>${rel.blocked ? 'Разблокировать' : 'Заблокировать'}</b><span class="opt-d">${rel.blocked ? 'Человек снова сможет писать вам и комментировать по вашим настройкам.' : 'Не сможет писать вам, комментировать и подписываться. Он об этом не узнает.'}</span></span></button>
+    ${extra.clear ? `<button type="button" class="act" data-ua="clear">${ic.trash}<span><b>${extra.request ? 'Удалить запрос' : 'Удалить переписку у себя'}</b><span class="opt-d">Сообщения пропадут только у вас. Собеседник об этом не узнает.</span></span></button>` : ''}
     <button type="button" class="act" data-ua="report">${ic.flag}<span><b>Пожаловаться на профиль</b><span class="opt-d">Модераторы проверят профиль. Кто пожаловался, человек не узнает.</span></span></button>
     <a class="act" href="/rules" target="_blank" rel="noopener">${ic.link}<span><b>Правила и помощь</b><span class="opt-d">Что запрещено и как работают жалобы</span></span></a></div>`));
   $('[data-ua=mute]', o).onclick = async () => {
@@ -84,6 +85,8 @@ function openUserActions(u, rel = {}, onChange = () => route()) {
   };
   $('[data-ua=block]', o).onclick = () => (rel.blocked ? unblock(u, onChange) : confirmBlock(u, onChange));
   $('[data-ua=report]', o).onclick = () => { closeOverlay({ silent: true }); openReport('user', u.id); };
+  const cl = $('[data-ua=clear]', o);
+  if (cl) cl.onclick = () => { closeOverlay({ silent: true }); extra.clear(); };
 }
 function confirmBlock(u, done) {
   const o = openOverlay(sheet(`Заблокировать @${u.username}?`, `<ul class="what-list">
@@ -92,7 +95,7 @@ function confirmBlock(u, done) {
       <li>Вы перестанете видеть его сообщения в общих чатах, на форуме и в комментариях.</li>
       <li>Он не получит уведомления о блокировке.</li>
       <li>Ваша переписка с ним сохранится. Разблокировать можно в настройках, в разделе «Безопасность».</li></ul>
-    <p class="hint">Блокировка действует на этот профиль. Если человек создаст новый, заблокируйте и его или пожалуйтесь модераторам. Новые профили и так не могут писать вам, пока вы не подпишетесь друг на друга.</p>
+    <p class="hint">Блокировка действует на этот профиль. Если человек создаст новый, заблокируйте и его или пожалуйтесь модераторам. От тех, с кем вы не подписаны друг на друга, сообщения и так приходят в «Запросы» — по одному, пока вы их не примете.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn danger-solid" id="cbOk">Заблокировать</button><button class="btn ghost" data-close>Отмена</button></div>`));
   $('#cbOk', o).onclick = async () => {
     try {
@@ -243,10 +246,13 @@ const PRIVACY_OPTS = {
   visibility: ['Кто видит профиль и работы', [
     ['members', 'Все участники Cosplaygram', 'Гостям без аккаунта сайт закрыт — им профиль не виден.'],
     ['friends', 'Только взаимные подписчики', 'Остальные видят имя, фото и роль, но не работы, описание и услуги.']]],
-  dmPolicy: ['Кто может писать в личку', [
-    ['mutual', 'Взаимные подписчики', 'Те, на кого вы подписаны и кто подписан на вас.'],
+  dmPolicy: ['Кто может писать вам напрямую', [
+    ['mutual', 'Взаимные подписчики', 'Те, на кого вы подписаны и кто подписан на вас. Их сообщения сразу в «Чатах».'],
     ['followers', 'Подписчики', 'Любой, кто подписался на вас. Подписаться может кто угодно.'],
-    ['none', 'Никто', 'Новых диалогов не будет.']]],
+    ['none', 'Никто новый', 'Писать смогут только те, с кем у вас уже есть переписка.']]],
+  dmRequests: ['Запросы от остальных', [
+    ['on', 'Принимать запросы', 'Остальные могут отправить одно текстовое сообщение. Оно ляжет в папку «Запросы» без уведомления. Пока вы не примете запрос, человек не узнает, прочитали ли вы его, и не сможет написать ещё.'],
+    ['off', 'Не принимать', 'Писать вам смогут только те, кто указан выше.']]],
   commentPolicy: ['Кто может комментировать работы', [
     ['all', 'Все участники', ''],
     ['friends', 'Только взаимные подписчики', ''],
@@ -259,7 +265,7 @@ async function pageSafety() {
     ${restrictionNotice()}
     <form id="prF">${Object.entries(PRIVACY_OPTS).map(([k, [title, opts]]) => `<section class="section"><fieldset class="opts"><legend><h2>${title}</h2></legend>
       ${opts.map(([v, t, d]) => `<label class="opt"><input type="radio" name="${k}" value="${v}" ${u[k] === v || (k === 'visibility' && v === 'members' && u[k] === 'all') ? 'checked' : ''}><span><b>${t}</b>${d ? `<span class="opt-d">${d}</span>` : ''}</span></label>`).join('')}
-      ${k === 'dmPolicy' ? '<p class="hint">Ответить вам всегда могут те, кому вы написали сами, и участники ваших заказов. Заблокированные не могут писать вообще.</p>' : ''}
+      ${k === 'dmRequests' ? '<p class="hint">Ответить вам всегда могут те, кому вы написали сами, чей запрос вы приняли, и участники ваших заказов. Заблокированные не могут писать вообще.</p>' : ''}
 </fieldset></section>`).join('')}
       <section class="section"><h2>Город</h2><label class="check"><input type="checkbox" name="cityVisible" ${u.cityVisible ? 'checked' : ''}> Показывать город в профиле и каталоге</label>
         <p class="hint">${u.city ? `Сейчас указан: ${esc(u.city)}. ` : ''}Страна видна всегда. Точный адрес мы не спрашиваем и не показываем.</p></section></form>

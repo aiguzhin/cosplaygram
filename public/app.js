@@ -254,7 +254,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=45" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=46" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1168,15 +1168,17 @@ async function refreshMe() {
     state.me = r.user;
     state.unread = r.unread || 0;
     state.unreadDm = r.unreadDm || 0;
+    state.requests = r.requests || 0;
   } catch {}
   renderChrome();
 }
 async function refreshBadges() {
   try {
     const r = await api('/me');
-    const changed = r.unread !== state.unread || r.unreadDm !== state.unreadDm;
+    const changed = r.unread !== state.unread || r.unreadDm !== state.unreadDm || (r.requests || 0) !== state.requests;
     state.unread = r.unread || 0;
     state.unreadDm = r.unreadDm || 0;
+    state.requests = r.requests || 0;
     if (changed) renderChrome();
   } catch {}
 }
@@ -1947,7 +1949,10 @@ async function pageSaved() {
 }
 
 /* ================= личные сообщения ================= */
-async function pageMessages(username) {
+// Личные сообщения, как в Instagram: две папки — «Чаты» и «Запросы». В запросы попадают сообщения
+// от тех, кого вы ещё не приняли: их можно принять, удалить или заблокировать отправителя.
+async function pageMessages(username, params = new URLSearchParams()) {
+  let folder = params.get('f') === 'requests' ? 'requests' : 'chats';
   view().innerHTML = `<h1 class="sr-only">Сообщения</h1><div class="msgr ${username ? 'in-thread' : ''}"><div class="convs" id="convs"><div class="skel" style="height:60px;margin:12px"></div></div>
     <section class="thread" id="thr">${username ? '' : '<div class="empty" style="margin:auto"><h2>Выберите диалог</h2><p>Напишите другу из списка или откройте профиль мастера и нажмите «Написать».</p></div>'}</section></div>`;
   let friendsHtml = '';
@@ -1960,43 +1965,111 @@ async function pageMessages(username) {
     } catch {}
   };
   await loadFriends();
-  const drawConvs = async () => {
-    try {
-      const { conversations } = await api('/dm');
-      const box = $('#convs');
-      if (!box) return;
-      box.innerHTML = friendsHtml + (conversations.map((c) => `<a class="conv ${c.user.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(c.user.username)}">${ava(c.user, 44)}
-        <span class="t"><b>${esc(c.user.name)}${c.muted ? ` <span class="muted" aria-label="без звука">${ic.bell}</span>` : ''}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${c.unread && c.user.username !== username ? `<span class="dotn">${c.unread}</span>` : ''}</a>`).join('')
+  let convs = [];
+  const convHtml = (c) => `<a class="conv ${c.user.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(c.user.username)}${c.request ? '?f=requests' : ''}">${ava(c.user, 44)}
+    <span class="t"><b>${esc(c.user.name)}${c.muted ? ` <span class="muted" aria-label="без звука">${ic.bell}</span>` : ''}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${(c.unread || c.unreadRequest) && c.user.username !== username ? `<span class="dotn">${c.unread || c.unreadRequest}</span>` : ''}</a>`;
+  const drawConvs = () => {
+    const box = $('#convs');
+    if (!box) return;
+    const chats = convs.filter((c) => !c.request), reqs = convs.filter((c) => c.request);
+    const nReq = reqs.filter((c) => c.unreadRequest).length;
+    const tabs = `<div class="dm-tabs" role="tablist" aria-label="Папки сообщений">
+      <button type="button" role="tab" data-folder="chats" aria-selected="${folder === 'chats'}">Чаты</button>
+      <button type="button" role="tab" data-folder="requests" aria-selected="${folder === 'requests'}">Запросы${reqs.length ? ` <span class="${nReq ? 'rq-n new' : 'rq-n'}">${reqs.length}</span>` : ''}</button></div>`;
+    const body = folder === 'requests'
+      ? `<p class="rq-note">Сообщения от тех, кого вы ещё не приняли. Пока вы не примете запрос, человек не узнает, что вы прочитали сообщение, и не сможет написать ещё.</p>
+        ${reqs.map(convHtml).join('') || '<div class="empty"><h2>Запросов нет</h2><p>Если вам напишет человек, с которым вы не подписаны друг на друга, сообщение появится здесь.</p></div>'}
+        <a class="rq-set" href="#/safety">Кто может вам писать</a>`
+      : friendsHtml + (chats.map(convHtml).join('')
         || '<div class="empty"><h2>Пока нет сообщений</h2><p>Напишите другу выше или мастеру из его профиля.</p><a class="btn" href="#/people?kind=master">Найти мастеров</a></div>');
-    } catch {}
+    const keep = box.querySelector('.conv-scroll')?.scrollTop || 0;
+    box.innerHTML = tabs + `<div class="conv-scroll">${body}</div>`;
+    box.querySelector('.conv-scroll').scrollTop = keep;
   };
-  drawConvs();
-  state.timers.convs = setInterval(drawConvs, 12000);
+  const loadConvs = async () => {
+    try { ({ conversations: convs } = await api('/dm')); drawConvs(); } catch {}
+  };
+  $('#convs').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-folder]');
+    if (!t || t.dataset.folder === folder) return;
+    folder = t.dataset.folder;
+    history.replaceState(null, '', '#/messages' + (folder === 'requests' ? '?f=requests' : ''));
+    if (username) location.hash = '#/messages' + (folder === 'requests' ? '?f=requests' : '');
+    else drawConvs();
+  });
+  $('#convs').addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-folder]');
+    if (!t || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const other = $('#convs').querySelector(`[data-folder="${t.dataset.folder === 'chats' ? 'requests' : 'chats'}"]`);
+    other.focus(); other.click();
+  });
+  await loadConvs();
+  state.timers.convs = setInterval(loadConvs, 12000);
   if (!username) return;
   let other, info;
   try { info = await api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`); other = info.user; }
   catch { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого косплеера нет</h2></div>'; return; }
   if (other.id === state.me.id) { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Это вы</h2><p>Себе написать нельзя.</p></div>'; return; }
+  if (info.request && folder !== 'requests') { folder = 'requests'; drawConvs(); }
   const rel = info.relation || {};
   // Почему нельзя написать — показываем вместо поля ввода, а не после неудачной отправки
   const blockedNote = rel.blocked ? `<div class="notice">Вы заблокировали этого человека. <button type="button" class="link-btn" id="unbHere">Разблокировать</button></div>` : '';
-  const whyNote = !rel.blocked && !info.canWrite ? `<div class="notice">${esc(info.why)}</div>` : '';
-  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages" aria-label="Все диалоги">${ic.back}</a><div style="min-width:0;flex:1">${who(other, other.specialty || other.city)}</div>${rel.muted ? `<span class="muted" title="Без звука" aria-label="Без звука">${ic.bell}</span>` : ''}<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button><button type="button" class="iconbtn" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button></div>
+  const whyNote = !rel.blocked && !info.canWrite && !info.request ? `<div class="notice">${esc(info.why)}</div>` : '';
+  // Входящий запрос: вместо поля ввода — решение, как в Instagram
+  const reqPanel = info.request && !rel.blocked ? `<div class="rq-panel" role="region" aria-label="Запрос на переписку">
+      <p><b>${esc(other.name)}</b> хочет написать вам. Вы не подписаны друг на друга.</p>
+      <p class="muted small">Если примете, @${esc(other.username)} сможет писать дальше и увидит, что вы прочитали сообщение. Если удалите — переписка пропадёт у вас, он об этом не узнает.</p>
+      <div class="rq-acts"><button type="button" class="btn ghost" data-rq-act="block">Заблокировать</button><button type="button" class="btn" data-rq-act="clear">Удалить</button><button type="button" class="btn primary" data-rq-act="accept">Принять</button></div></div>` : '';
+  const outNote = info.outgoingRequest && !rel.blocked ? `<p class="rq-out small muted">Вы не подписаны друг на друга: сообщение придёт как запрос. До его принятия можно отправить одно текстовое сообщение.</p>` : '';
+  $('#thr').innerHTML = `<div class="th-head"><a class="iconbtn mob-only" href="#/messages${info.request ? '?f=requests' : ''}" aria-label="Все диалоги">${ic.back}</a><div style="min-width:0;flex:1">${who(other, other.specialty || other.city)}</div>${rel.muted ? `<span class="muted" title="Без звука" aria-label="Без звука">${ic.bell}</span>` : ''}${info.request ? '' : `<button type="button" class="iconbtn" id="ctBtn" aria-label="Тема чата">${ic.palette}</button>`}<button type="button" class="iconbtn" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба, удалить переписку">${ic.more}</button></div>
     <div class="msgs" id="ml" aria-live="polite"></div>
-    ${restrictionNotice()}${blockedNote}${whyNote}
-    <form class="composer" id="mf" ${blockedNote || whyNote ? 'hidden' : ''}><textarea class="input" id="mt" rows="1" maxlength="2000" enterkeyhint="send" placeholder="Сообщение" aria-label="Сообщение"></textarea>
-      <button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button><button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form>`;
-  $('#uMore').onclick = () => openUserActions(other, rel);
+    ${restrictionNotice()}${blockedNote}${whyNote}${reqPanel}${outNote}
+    <form class="composer" id="mf" ${blockedNote || whyNote || reqPanel ? 'hidden' : ''}><textarea class="input" id="mt" rows="1" maxlength="2000" enterkeyhint="send" placeholder="${info.outgoingRequest ? 'Сообщение-запрос' : 'Сообщение'}" aria-label="Сообщение"></textarea>
+      ${info.outgoingRequest ? '' : `<button type="button" class="iconbtn mic-btn" aria-label="Записать голосовое">${ic.mic}</button>`}<button class="btn primary send-btn" aria-label="Отправить">${ic.send}</button></form>`;
+  const clearChat = async () => {
+    try {
+      await api(`/dm/${encodeURIComponent(other.username)}/clear`, { method: 'POST' });
+      closeOverlay({ silent: true });
+      toast(info.request ? 'Запрос удалён' : 'Переписка удалена у вас');
+      refreshBadges();
+      location.hash = '#/messages' + (info.request ? '?f=requests' : '');
+    } catch (err) { toast(err.message); }
+  };
+  const askClear = () => {
+    const o = openOverlay(sheet(info.request ? 'Удалить запрос?' : 'Удалить переписку у себя?', `<ul class="what-list">
+        <li>Сообщения пропадут только у вас. У @${esc(other.username)} всё останется, он об этом не узнает.</li>
+        ${info.request ? '<li>Новых сообщений от него не будет, пока вы сами ему не напишете.</li>' : '<li>Если он напишет снова, переписка вернётся, но старые сообщения не появятся.</li>'}</ul>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn danger-solid" id="clOk">Удалить</button><button class="btn ghost" data-close>Отмена</button></div>`));
+    $('#clOk', o).onclick = clearChat;
+  };
+  $('#uMore').onclick = () => openUserActions(other, rel, () => route(), { clear: askClear, request: info.request });
   $('#unbHere')?.addEventListener('click', () => unblock(other, () => route()));
+  $$('[data-rq-act]').forEach((b) => (b.onclick = async () => {
+    const act = b.dataset.rqAct;
+    if (act === 'block') return confirmBlock(other, () => { location.hash = '#/messages?f=requests'; });
+    if (act === 'clear') return askClear();
+    try {
+      await api(`/dm/${encodeURIComponent(other.username)}/accept`, { method: 'POST' });
+      toast('Запрос принят — переписка в «Чатах»');
+      refreshBadges();
+      history.replaceState(null, '', `#/messages/${encodeURIComponent(other.username)}`);
+      route();
+    } catch (err) { toast(err.message); }
+  }));
   await threadLoop({
     kind: 'dm',
     load: (after) => api(`/dm/${encodeURIComponent(username)}?after=${after}`),
-    send: (body) => api(`/dm/${encodeURIComponent(username)}`, { body }),
+    send: async (body) => {
+      const r = await api(`/dm/${encodeURIComponent(username)}`, { body });
+      // запрос отправлен: до принятия больше писать нельзя — показываем это сразу
+      if (r.request) setTimeout(() => route(), 400);
+      return r;
+    },
     mineOf: (m) => m.mine,
-    after: () => { refreshBadges(); drawConvs(); },
+    after: () => { refreshBadges(); loadConvs(); },
     thr: $('#thr'),
   });
-  $('#ctBtn').onclick = () => chatThemePicker($('#thr'), 'dm:' + other.username, true);
+  $('#ctBtn')?.addEventListener('click', () => chatThemePicker($('#thr'), 'dm:' + other.username, true));
   if (!isMobile() && !$('#mf').hidden) $('#mt').focus({ preventScroll: true });
 }
 
@@ -2368,6 +2441,16 @@ function bindVoiceRecorder(form, onSend) {
   form.addEventListener('submit', (e) => { if (st) { e.preventDefault(); e.stopImmediatePropagation(); finish(true); } }, true);
 }
 
+// «Просмотрено» под последним своим сообщением, которое собеседник уже открыл (как в Instagram)
+function markSeen(ml, seenAt) {
+  const mine = [...ml.querySelectorAll('.msg.mine:not(.deleted)')];
+  const last = mine[mine.length - 1];
+  const want = last && seenAt && Number(last.dataset.at) <= seenAt ? last : null;
+  const cur = ml.querySelector('.seen');
+  if (cur && cur.previousElementSibling === want) return;
+  cur?.remove();
+  if (want) want.insertAdjacentHTML('afterend', '<div class="seen">Просмотрено</div>');
+}
 async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
   const ml = $('#ml');
   ml.dataset.kind = kind;
@@ -2384,7 +2467,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
       const a = authorOf?.(m);
       const mine = mineOf(m);
       // data-* нужны меню сообщения (safety.js): чьё сообщение и где оно
-      const meta = `data-mid="${esc(m.id)}" data-kind="${kind}" data-mine="${mine ? 1 : 0}" data-uid="${esc(m.authorId || '')}" data-uname="${esc(a?.username || '')}"`;
+      const meta = `data-at="${m.createdAt}" data-mid="${esc(m.id)}" data-kind="${kind}" data-mine="${mine ? 1 : 0}" data-uid="${esc(m.authorId || '')}" data-uname="${esc(a?.username || '')}"`;
       const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : m.voice ? voiceHtml(m.voice) : esc(m.text);
       html += `<div class="msg ${mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''} ${m.voice && !m.deleted ? 'voice' : ''}" ${meta}>${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${body}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me && !m.deleted ? `<button type="button" class="react-btn" data-react aria-label="Реакция и действия">${REACT_ICON}</button>` : ''}</div>`;
     }
@@ -2403,6 +2486,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
       for (const id of r.gone || []) markDeleted(ml.querySelector(`.msg[data-mid="${CSS.escape(id)}"]`));
       if (r.reactions) drawReacts(ml, r.reactions);
       if (r.theme && thr && JSON.stringify(r.theme) !== thr.dataset.themeState) applyChatTheme(thr, r.theme);
+      if ('seenAt' in r) markSeen(ml, r.seenAt);
       if ((got || firstAfter) && after) after();
       firstAfter = false;
     } catch {}
@@ -3242,7 +3326,7 @@ async function route() {
   const pages = {
     '': () => pageFeed(params), process: pageProcess, search: () => pageSearch(params), people: () => pagePeople(params),
     u: () => pageProfile(decodeURIComponent(parts[1] || '')), p: () => pagePost(parts[1]), saved: pageSaved, settings: pageSettings,
-    notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : ''),
+    notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : '', params),
     forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => pageEvents(params), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
   };
   const fn = pages[parts[0] || ''];

@@ -58,24 +58,38 @@ module.exports = function installSafety(ctx) {
     if (r) throw new HttpError(403, `Модератор временно ограничил вам возможность писать (${REPORT_CATS[r.category] || REPORT_CATS.other}). Писать снова можно будет через ${waitText(r.until - now())}. Обжаловать решение можно в настройках, раздел «Безопасность».`);
   }
 
-  // Кто может писать в личку. Возвращает 'ok' или 'hide' (заблокировал получатель: сообщение
-  // сохраняется у отправителя, но не доходит — о блокировке не сообщаем). Иначе — понятная ошибка.
+  // Кто может писать в личку — как в Instagram. Возвращает:
+  //   'ok'      — сообщение придёт в «Чаты» (получатель принимает сообщения от отправителя);
+  //   'request' — придёт в «Запросы»: до принятия можно отправить одно текстовое сообщение;
+  //   'hide'    — получатель заблокировал отправителя: сообщение остаётся у отправителя и не доходит (о блокировке не сообщаем).
+  // Иначе — понятная ошибка. recipient: { id, username, dm_policy, dm_requests, orders_open }
+  const accepted = async (user, other) => !!(await one('SELECT 1 FROM dm_accepted WHERE user_id = $1 AND other_id = $2', [user, other]));
+  const accept = (user, other) => q('INSERT INTO dm_accepted (user_id, other_id, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [user, other, now()]);
   async function dmAccess(sender, recipient) {
     if (await blockedBy(sender.id, recipient.id)) throw new HttpError(403, 'Вы заблокировали этого человека. Разблокируйте его в настройках, чтобы написать.');
     if (await blockedBy(recipient.id, sender.id)) return 'hide';
-    // Человек написал вам первым или у вас общий заказ — ответить можно всегда
-    if (await one('SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE LIMIT 1', [recipient.id, sender.id])) return 'ok';
+    if (await accepted(recipient.id, sender.id)) return 'ok';
     if (await one('SELECT 1 FROM orders WHERE (master_id = $1 AND client_id = $2) OR (master_id = $2 AND client_id = $1) LIMIT 1', [sender.id, recipient.id])) return 'ok';
     const policy = DM_POLICIES.includes(recipient.dm_policy) ? recipient.dm_policy : 'mutual';
     if (policy === 'mutual' && await friends(sender.id, recipient.id)) return 'ok';
     if (policy === 'followers' && await followsUser(sender.id, recipient.id)) return 'ok';
-    // мастеру, который принимает заказы, можно написать после заявки — подсказываем этот путь
-    const viaOrder = recipient.orders_open ? ' Мастеру можно оставить заявку кнопкой «Заказать» в профиле — после неё переписка откроется.' : '';
-    throw new HttpError(403, (policy === 'none'
-      ? 'Этот участник не принимает новые личные сообщения.'
-      : policy === 'followers' ? 'Этот участник принимает сообщения только от подписчиков. Подпишитесь, чтобы написать.'
-        : 'Этот участник принимает сообщения только от взаимных подписчиков. Когда вы подпишетесь друг на друга, можно будет написать.') + viaOrder);
+    if (policy === 'none' || recipient.dm_requests === false) {
+      // мастеру, который принимает заказы, можно написать после заявки — подсказываем этот путь
+      const viaOrder = recipient.orders_open ? ' Мастеру можно оставить заявку кнопкой «Заказать» в профиле — после неё переписка откроется.' : '';
+      throw new HttpError(403, 'Этот участник сейчас не принимает новые личные сообщения.' + viaOrder);
+    }
+    if (await one('SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE AND deleted_at IS NULL LIMIT 1', [sender.id, recipient.id])) {
+      throw new HttpError(403, `Запрос отправлен. Писать дальше можно будет, когда @${recipient.username || 'участник'} его примет.`);
+    }
+    return 'request';
   }
+  // Переписки, начатые до запросов, остаются в «Чатах» у обоих (один раз, пока таблица пустая)
+  (async () => {
+    if (await one('SELECT 1 FROM dm_accepted LIMIT 1')) return;
+    await q(`INSERT INTO dm_accepted (user_id, other_id, created_at)
+      SELECT DISTINCT to_id, from_id, $1::double precision FROM dms WHERE hidden = FALSE
+      UNION SELECT DISTINCT from_id, to_id, $1::double precision FROM dms ON CONFLICT DO NOTHING`, [now()]);
+  })().catch((e) => console.error('Запросы на переписку:', e.message));
   // Комментарии к работам: блокировка и настройка автора. Текст один и тот же — по нему не понять, что вас заблокировали
   async function assertCanComment(userId, author) {
     if (userId === author.id) return;
@@ -110,10 +124,10 @@ module.exports = function installSafety(ctx) {
 
   // Приватные поля своего профиля (видит только сам человек)
   async function privateView(id) {
-    const r = await one('SELECT city, dm_policy, comment_policy, visibility, city_visible FROM users WHERE id = $1', [id]);
+    const r = await one('SELECT city, dm_policy, dm_requests, comment_policy, visibility, city_visible FROM users WHERE id = $1', [id]);
     const rs = await activeRestriction(id);
     return {
-      city: r.city, cityVisible: r.city_visible !== false, dmPolicy: r.dm_policy, commentPolicy: r.comment_policy, visibility: r.visibility,
+      city: r.city, cityVisible: r.city_visible !== false, dmPolicy: r.dm_policy, dmRequests: r.dm_requests === false ? 'off' : 'on', commentPolicy: r.comment_policy, visibility: r.visibility,
       restriction: rs ? { until: rs.until, category: rs.category, label: REPORT_CATS[rs.category] || REPORT_CATS.other } : null,
     };
   }
@@ -172,11 +186,12 @@ module.exports = function installSafety(ctx) {
   // ---------- приватность ----------
   app.post('/api/me/privacy', auth, wrap(async (req, res) => {
     const b = req.body || {};
-    const cur = await one('SELECT dm_policy, comment_policy, visibility, city_visible FROM users WHERE id = $1', [req.user.id]);
+    const cur = await one('SELECT dm_policy, dm_requests, comment_policy, visibility, city_visible FROM users WHERE id = $1', [req.user.id]);
     const pick = (v, list, def) => (v === undefined ? def : list.includes(v) ? v : (() => { throw new HttpError(400, 'Неизвестное значение настройки'); })());
-    await q('UPDATE users SET dm_policy = $2, comment_policy = $3, visibility = $4, city_visible = $5 WHERE id = $1', [
+    await q('UPDATE users SET dm_policy = $2, comment_policy = $3, visibility = $4, city_visible = $5, dm_requests = $6 WHERE id = $1', [
       req.user.id, pick(b.dmPolicy, DM_POLICIES, cur.dm_policy), pick(b.commentPolicy, COMMENT_POLICIES, cur.comment_policy),
       pick(b.visibility, VISIBILITY, cur.visibility), 'cityVisible' in b ? !!b.cityVisible : cur.city_visible,
+      pick(b.dmRequests, ['on', 'off'], cur.dm_requests === false ? 'off' : 'on') === 'on',
     ]);
     res.json({ privacy: await privateView(req.user.id) });
   }));
@@ -399,7 +414,7 @@ module.exports = function installSafety(ctx) {
   cleanup();
   setInterval(cleanup, 12 * 3600e3).unref();
 
-  return { REPORT_CATS, initPrivacy, blockedBy, blockedEither, blockedIds, muted, assertCanWrite, dmAccess, assertCanComment, canView, visibleSql, systemNote, privateView, logAction, agentLabel, sidOf, VISIBILITY, DM_POLICIES };
+  return { REPORT_CATS, initPrivacy, blockedBy, blockedEither, blockedIds, muted, assertCanWrite, dmAccess, accepted, accept, assertCanComment, canView, visibleSql, systemNote, privateView, logAction, agentLabel, sidOf, VISIBILITY, DM_POLICIES };
 };
 module.exports.REPORT_CATS = REPORT_CATS;
 module.exports.agentLabel = agentLabel;

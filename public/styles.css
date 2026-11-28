@@ -1144,3 +1144,25 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 .msg.voice .mcol { min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } .rec-live i { transition: none; } }
 .snap-audio { display: block; margin-top: 6px; width: 100%; max-width: 320px; height: 36px; }
+
+/* ---------- папки сообщений и запросы ---------- */
+.msgr .convs { display: flex; flex-direction: column; overflow: hidden; }
+.conv-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.dm-tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); }
+.dm-tabs button { flex: 1; min-height: 46px; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.dm-tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.dm-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.rq-n { font-size: .74rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rq-n.new { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--badge, #C8264A); color: #fff; display: inline-grid; place-items: center; }
+.rq-note { padding: 12px 16px; font-size: .8rem; line-height: 1.45; color: var(--muted); border-bottom: 1px solid var(--line); }
+.rq-set { display: block; padding: 14px 16px; font-size: .82rem; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.rq-panel { flex: none; padding: 14px 16px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+.rq-panel p { margin: 0 0 4px; }
+.rq-panel .small { margin-bottom: 12px; line-height: 1.45; }
+.rq-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.rq-acts .btn { flex: 1 1 0; min-width: 0; }
+.rq-acts .btn.ghost { color: #C8264A; }
+@media (max-width: 380px) { .rq-acts .btn.ghost { flex-basis: 100%; order: 3; } }
+.rq-out { padding: 6px 14px 0; line-height: 1.4; }
+.seen { align-self: flex-end; font-size: .72rem; color: var(--muted); margin: -2px 6px 4px 0; }

@@ -498,8 +498,13 @@ async function main() {
     const r = await one(
       `SELECT (SELECT count(*)::int FROM notifications WHERE user_id = $1 AND read = FALSE) AS n,
               (SELECT count(*)::int FROM dms d WHERE d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = d.from_id)) AS d`, [req.user.id]);
-    res.json({ user: await meView(req.user.id), unread: r.n, unreadDm: r.d });
+                 AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = d.from_id)
+                 AND EXISTS (SELECT 1 FROM dm_accepted a WHERE a.user_id = $1 AND a.other_id = d.from_id)) AS d,
+              (SELECT count(DISTINCT d.from_id)::int FROM dms d WHERE d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM dm_accepted a WHERE a.user_id = $1 AND a.other_id = d.from_id)
+                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $1 AND b.blocked_id = d.from_id)) AS rq`, [req.user.id]);
+    // запросы не попадают в общий счётчик: их количество видно на вкладке «Запросы»
+    res.json({ user: await meView(req.user.id), unread: r.n, unreadDm: r.d, requests: r.rq });
   }));
 
   app.patch('/api/me', auth, wrap(async (req, res) => {
@@ -562,7 +567,7 @@ async function main() {
       following: await pick('SELECT u.username FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = $1'),
       blocked: await pick('SELECT u.username, b.created_at FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = $1'),
       muted: await pick('SELECT u.username, m.created_at FROM mutes m JOIN users u ON u.id = m.target_id WHERE m.user_id = $1'),
-      privacy: await one('SELECT visibility, dm_policy, comment_policy, city_visible FROM users WHERE id = $1', [id]),
+      privacy: await one('SELECT visibility, dm_policy, dm_requests, comment_policy, city_visible FROM users WHERE id = $1', [id]),
       my_reports: await pick("SELECT target_type, category, resolved, outcome, created_at FROM reports WHERE reporter_id = $1 AND target_type <> 'photo'"),
       sessions: await pick('SELECT agent, created_at, seen_at FROM sessions WHERE user_id = $1'),
     };
@@ -1395,13 +1400,17 @@ async function main() {
     if (!text && !hasVoice) throw new HttpError(400, 'Сообщение пустое');
     return { text: hasVoice ? '' : text, hasVoice };
   };
-  // Личные сообщения. hidden — сообщение от того, кого получатель заблокировал: видно только отправителю
+  // Личные сообщения. hidden — сообщение от того, кого получатель заблокировал: видно только отправителю.
+  // Как в Instagram: переписка с тем, чьи сообщения человек ещё не принял, лежит в «Запросах» (request: true).
+  // «Удалить у себя» (dm_cleared) прячет историю до этого момента; новое сообщение вернёт диалог в список.
+  const DM_SEL = 'id, username, dm_policy, dm_requests, orders_open';
   app.get('/api/dm', auth, wrap(async (req, res) => {
     const me = req.user.id;
     const rows = await q(
       `SELECT x.other_id, x.text, x.voice_id, x.created_at, x.from_id, x.deleted_at, ${authorCols()},
          (SELECT count(*)::int FROM dms d WHERE d.from_id = x.other_id AND d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL) AS unread,
-         EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = x.other_id) AS muted
+         EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = x.other_id) AS muted,
+         NOT EXISTS (SELECT 1 FROM dm_accepted a WHERE a.user_id = $1 AND a.other_id = x.other_id) AS request
        FROM (
          SELECT DISTINCT ON (other_id) other_id, text, voice_id, created_at, from_id, deleted_at FROM (
            SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END AS other_id, text, voice_id, created_at, from_id, deleted_at
@@ -1409,44 +1418,76 @@ async function main() {
          ) t ORDER BY other_id, created_at DESC
        ) x JOIN users u ON u.id = x.other_id
        WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $1 AND b.blocked_id = x.other_id)
-       ORDER BY x.created_at DESC LIMIT 100`, [me]);
+         AND NOT EXISTS (SELECT 1 FROM dm_cleared c WHERE c.user_id = $1 AND c.other_id = x.other_id AND c.before >= x.created_at)
+       ORDER BY x.created_at DESC LIMIT 150`, [me]);
     res.json({
-      conversations: rows.map((r) => ({ user: userView(r, 'a_'), last: r.deleted_at ? 'Сообщение удалено' : r.voice_id ? 'Голосовое сообщение' : r.text, mine: r.from_id === me, createdAt: r.created_at, unread: r.muted ? 0 : r.unread, muted: r.muted })),
+      conversations: rows.map((r) => ({ user: userView(r, 'a_'), last: r.deleted_at ? 'Сообщение удалено' : r.voice_id ? 'Голосовое сообщение' : r.text, mine: r.from_id === me,
+        createdAt: r.created_at, unread: r.muted || r.request ? 0 : r.unread, unreadRequest: r.request ? r.unread : 0, muted: r.muted,
+        // запрос — только если написал собеседник; свой неотвеченный диалог остаётся в «Чатах»
+        request: r.request && r.from_id !== me })),
     });
   }));
   app.get('/api/dm/:username', auth, wrap(async (req, res) => {
     const other = await one(`SELECT ${userCols} FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase()]);
     if (!other) throw new HttpError(404, 'Косплеер не найден');
     const me = req.user.id;
+    const cleared = (await one('SELECT before FROM dm_cleared WHERE user_id = $1 AND other_id = $2', [me, other.id]))?.before || 0;
     const pair = `((from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1 AND hidden = FALSE))`;
     const rows = await q(
       `SELECT * FROM (SELECT * FROM dms WHERE ${pair} AND created_at > $3 ORDER BY created_at DESC LIMIT 200) x ORDER BY created_at`,
-      [me, other.id, Number(req.query.after) || 0]);
-    await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, me]);
+      [me, other.id, Math.max(Number(req.query.after) || 0, cleared)]);
+    // входящий запрос: пока человек не принял его, отправитель не видит «Просмотрено»
+    const incoming = !(await safety.accepted(me, other.id))
+      && !!(await one('SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE AND created_at > $3 LIMIT 1', [other.id, me, cleared]));
+    if (!incoming) await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, me]);
     await voiceMeta(rows.map((m) => m.voice_id));
     const recent = await q(`SELECT id, deleted_at FROM dms WHERE ${pair} ORDER BY created_at DESC LIMIT 200`, [me, other.id]);
     // можно ли сейчас написать этому человеку (и почему нет) — чтобы показать объяснение вместо поля ввода
-    let canWrite = true, why = '';
-    try { await safety.dmAccess({ id: me }, await one('SELECT id, dm_policy, orders_open FROM users WHERE id = $1', [other.id])); }
+    let canWrite = true, why = '', mode = 'ok';
+    try { mode = await safety.dmAccess({ id: me }, await one(`SELECT ${DM_SEL} FROM users WHERE id = $1`, [other.id])); }
     catch (e) { canWrite = false; why = e.message; }
+    const seen = incoming ? null : await one('SELECT max(created_at) AS t FROM dms WHERE from_id = $1 AND to_id = $2 AND read = TRUE AND deleted_at IS NULL', [me, other.id]);
     res.json({ user: userView(other), messages: rows.map((m) => msgView(m, { mine: m.from_id === me })),
-      gone: recent.filter((r) => r.deleted_at).map((r) => r.id), canWrite, why,
+      gone: recent.filter((r) => r.deleted_at).map((r) => r.id), canWrite, why, request: incoming, outgoingRequest: mode === 'request',
+      seenAt: seen?.t || 0,
       relation: { blocked: await safety.blockedBy(me, other.id), muted: await safety.muted(me, other.id) },
       reactions: await reactsFor(recent.map((r) => r.id), me), theme: await themesFor('dm:' + [me, other.id].sort().join(':'), me) });
   }));
   app.post('/api/dm/:username', auth, wrap(async (req, res) => {
-    const other = await one('SELECT id, demo, dm_policy, orders_open FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
+    const other = await one(`SELECT ${DM_SEL}, demo FROM users WHERE username = $1`, [req.params.username.toLowerCase()]);
     if (!other) throw new HttpError(404, 'Косплеер не найден');
     if (other.id === req.user.id) throw new HttpError(400, 'Нельзя написать самому себе');
     const { text, hasVoice } = msgInput(req, 2000);
     await safety.assertCanWrite(req);
     // если получатель заблокировал отправителя, сообщение сохраняется скрытым: отправитель видит его как обычно, получатель — нет
-    const hidden = (await safety.dmAccess(req.user, other)) === 'hide';
+    const mode = await safety.dmAccess(req.user, other);
+    if (mode === 'request' && hasVoice) throw new HttpError(400, 'В запросе можно отправить только текст. Голосовые — после того, как собеседник примет запрос.');
+    const hidden = mode === 'hide';
+    // кто пишет, тот принимает ответы; если отправитель может писать напрямую — переписка у получателя сразу в «Чатах»
+    await safety.accept(req.user.id, other.id);
+    if (mode === 'ok') await safety.accept(other.id, req.user.id);
     const voice = hasVoice ? await saveVoice(req.body.voice, req.user.id) : null;
     if (voice) voiceCache.set(voice.id, { duration: voice.duration, peaks: voice.peaks });
     const m = { id: newId(), text, voice: voice ? voiceView(voice.id) : null, createdAt: now(), mine: true, deleted: false };
     await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden, voice_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [m.id, req.user.id, other.id, text, m.createdAt, hidden, voice?.id || '']);
-    res.json({ message: m });
+    res.json({ message: m, request: mode === 'request' });
+  }));
+  // Принять запрос: переписка переходит в «Чаты», собеседник может писать дальше и видит «Просмотрено»
+  app.post('/api/dm/:username/accept', auth, wrap(async (req, res) => {
+    const other = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
+    if (!other) throw new HttpError(404, 'Косплеер не найден');
+    await safety.accept(req.user.id, other.id);
+    await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, req.user.id]);
+    res.json({ ok: true });
+  }));
+  // Удалить переписку у себя (и отклонить запрос): у собеседника всё остаётся, он об этом не узнаёт
+  app.post('/api/dm/:username/clear', auth, wrap(async (req, res) => {
+    const other = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
+    if (!other) throw new HttpError(404, 'Косплеер не найден');
+    await q(`INSERT INTO dm_cleared (user_id, other_id, before) VALUES ($1,$2,$3)
+      ON CONFLICT (user_id, other_id) DO UPDATE SET before = EXCLUDED.before`, [req.user.id, other.id, now()]);
+    await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, req.user.id]);
+    res.json({ ok: true });
   }));
   // Удалить своё личное сообщение у всех. Если на него уже пожаловались, текст остаётся в жалобе у модераторов
   app.delete('/api/dm-messages/:id', auth, wrap(async (req, res) => {

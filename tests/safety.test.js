@@ -119,7 +119,13 @@ test('настройки приватности и личных сообщени
   assert.equal((await api('alice', `/posts/${post.id}/comments`, { text: 'красиво' })).status, 403, 'комментарии выключены');
   await api('carol', '/me/privacy', { commentPolicy: 'all', dmPolicy: 'followers' });
   assert.equal((await api('alice', `/posts/${post.id}/comments`, { text: 'красиво' })).status, 200);
-  assert.equal((await api('alice', '/dm/carol', { text: 'вопрос' })).status, 403, 'нужно подписаться');
+  // без подписки сообщение уходит запросом — одно, пока carol его не примет
+  const rq = await api('alice', '/dm/carol', { text: 'вопрос' });
+  assert.equal(rq.status, 200);
+  assert.equal(rq.json.request, true, 'не подписчик пишет через запрос');
+  const again = await api('alice', '/dm/carol', { text: 'ещё вопрос' });
+  assert.equal(again.status, 403, 'до принятия — только одно сообщение');
+  assert.match(again.json.error, /Запрос отправлен/);
   await follow('alice', 'carol');
   assert.equal((await api('alice', '/dm/carol', { text: 'вопрос' })).status, 200);
   const list = (await api('bob', '/users')).json.users;
