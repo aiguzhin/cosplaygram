@@ -257,7 +257,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=49" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=50" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -814,7 +814,8 @@ function openLang() {
 
 // Полоса над страницей, когда включён машинный перевод: что переведено и как вернуть оригинал
 function renderMtNotice() {
-  if (LANG === 'ru' || $('#mtBar')) return;
+  if ($('#mtBar')) return;
+  if (LANG === 'ru') return renderLangOffer();
   const bar = document.createElement('div');
   bar.id = 'mtBar';
   bar.className = 'mt-bar';
@@ -823,6 +824,20 @@ function renderMtNotice() {
     <span class="mt-acts"><button type="button" class="btn sm ghost" data-act="lang">Подробнее</button><button type="button" class="btn sm" data-mt-orig>Оригинал на русском</button></span>`;
   $('#view').before(bar);
   $('[data-mt-orig]', bar).onclick = () => CGLang.set('ru');
+}
+// Браузер на другом языке: предлагаем перевод, но не включаем сами — текст интерфейса уходит в Google
+function renderLangOffer() {
+  const code = CGLang.suggested?.();
+  if (!code) return;
+  const bar = document.createElement('div');
+  bar.id = 'mtBar';
+  bar.className = 'mt-bar';
+  bar.setAttribute('role', 'note');
+  bar.innerHTML = `<span>Перевести сайт на <b class="notranslate" translate="no" lang="${esc(code)}">${esc(CGLang.name(code))}</b>? Перевод делает Google Переводчик: текст интерфейса будет отправлен в Google. Публикации и личные сообщения не переводятся.</span>
+    <span class="mt-acts"><button type="button" class="btn sm ghost" data-lo-no>Остаться на русском</button><button type="button" class="btn sm" data-lo-yes>Перевести</button></span>`;
+  $('#view').before(bar);
+  $('[data-lo-yes]', bar).onclick = () => CGLang.set(code);
+  $('[data-lo-no]', bar).onclick = () => { CGLang.keepRussian(); bar.remove(); };
 }
 
 async function install() {
@@ -1649,7 +1664,7 @@ function pageWelcome(mode, { notice = '' } = {}) {
         <button type="button" role="tab" id="wlTabRegister" aria-controls="wlPanel" aria-selected="${reg}" tabindex="${reg ? 0 : -1}" data-mode="register">Регистрация</button>
       </div>
       <div id="wlPanel" role="tabpanel" aria-labelledby="${reg ? 'wlTabRegister' : 'wlTabLogin'}"></div>
-      <nav class="wl-links" aria-label="Документы и язык"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
+      <nav class="wl-links" aria-label="Документы и язык"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="/copyright" target="_blank" rel="noopener">Авторские права</a><a href="/account-deletion" target="_blank" rel="noopener">Удаление аккаунта</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
     </div>
   </section>`;
   renderAuthPanel($('#wlPanel'), reg ? 'register' : 'login');
@@ -3337,7 +3352,8 @@ async function pageSettings() {
     <section class="section" id="dataSec"><h2 style="margin-bottom:6px">Ваши данные</h2>
       <p class="muted" style="margin-bottom:10px">Что мы храним и кому передаём, описано в <a class="link" href="/privacy" target="_blank" rel="noopener">политике конфиденциальности</a>.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="/api/me/export" download>Скачать мои данные</a>
-        <button type="button" class="btn ghost danger" id="delMe">${ic.trash}Удалить профиль</button></div></section>
+        <button type="button" class="btn ghost danger" id="delMe">${ic.trash}Удалить профиль</button></div>
+      <p class="muted" style="margin-top:12px">Документы: <a class="link" href="/terms" target="_blank" rel="noopener">правила пользования</a>, <a class="link" href="/rules" target="_blank" rel="noopener">правила сообщества</a>, <a class="link" href="/copyright" target="_blank" rel="noopener">жалобы на нарушение авторских прав</a>, <a class="link" href="/account-deletion" target="_blank" rel="noopener">удаление аккаунта и запросы о данных</a>.</p></section>
     <section class="section"><button class="btn ghost danger" data-act="logout">${ic.logout}Выйти из аккаунта</button></section></div>`;
   bindEyes(view());
   $('#clrChar')?.addEventListener('click', async () => { await clearCharacter(); route(); });

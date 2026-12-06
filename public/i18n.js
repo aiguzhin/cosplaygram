@@ -1,6 +1,6 @@
 // Cosplaygram — язык интерфейса.
-// Сайт написан на русском; на остальные языки страница переводится автоматически
-// (Google Переводчик, ~110 языков). Выбор хранится в cookie googtrans и в localStorage.
+// Сайт написан на русском; на остальные языки страница переводится Google Переводчиком (~110 языков),
+// только после того как человек сам выбрал язык. Выбор хранится в cookie googtrans и в localStorage.
 (function () {
   'use strict';
   // [код Google, название на самом языке, название по-русски]
@@ -67,26 +67,26 @@
     location.reload();
   }
 
-  // Первый визит: язык браузера, если он не русский и мы его знаем
-  function autoDetect() {
+  // Язык браузера, если он не русский и мы его знаем. Перевод сами не включаем:
+  // текст страницы уходит в Google, поэтому сайт только предлагает, а включает человек.
+  function suggested() {
     let chosen = null;
     try { chosen = localStorage.getItem('cg-lang'); } catch {}
-    if (chosen || readCookie()) return;
+    if (chosen || readCookie()) return '';
     const prefs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'ru']);
     for (const raw of prefs) {
       const l = String(raw);
       const code = /^zh/i.test(l) ? (/TW|HK|Hant/i.test(l) ? 'zh-TW' : 'zh-CN') : l.split('-')[0].toLowerCase();
-      if (code === 'ru') return;
-      if (known(code)) {
-        try { localStorage.setItem('cg-lang', code); } catch {}
-        writeCookie(code);
-        return;
-      }
+      if (code === 'ru') return '';
+      if (known(code)) return code;
     }
+    return '';
+  }
+  function keepRussian() {
+    try { localStorage.setItem('cg-lang', 'ru'); } catch {}
   }
 
   function start() {
-    autoDetect();
     const lang = current();
     document.documentElement.dataset.lang = lang;
     if (lang === 'ru') return;
@@ -107,6 +107,6 @@
     document.head.appendChild(s);
   }
 
-  window.CGLang = { LANGS, RTL, current, set, name, known };
+  window.CGLang = { LANGS, RTL, current, set, name, known, suggested, keepRussian };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();

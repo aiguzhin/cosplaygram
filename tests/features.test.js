@@ -204,3 +204,25 @@ test('заказы: срок мастера, отметки времени ст�
   assert.deepEqual(u.priceFrom, { price: 15000, currency: 'KZT' });
   assert.equal(u.portfolio.length, 1);
 });
+
+test('правовые страницы открыты без входа, жалоба на нарушение авторских прав доходит до модератора', async () => {
+  for (const p of ['/copyright', '/account-deletion', '/terms', '/privacy', '/rules']) {
+    const r = await fetch(U + p);
+    assert.equal(r.status, 200, p);
+    const html = await r.text();
+    assert.match(html, /<h1>/, p);
+    if (p !== '/copyright') assert.match(html, /href="\/copyright"/, `${p}: ссылка на порядок жалоб`);
+    if (p !== '/account-deletion') assert.match(html, /href="\/account-deletion"/, `${p}: ссылка на удаление аккаунта`);
+  }
+  const map = await (await fetch(U + '/sitemap.xml')).text();
+  assert.match(map, /\/copyright</);
+  assert.match(map, /\/account-deletion</);
+
+  const post = (await api('dina', '/posts', { kind: 'costume', character: 'Мику', slides: [{ image: PNG }] })).json.post;
+  const r = await api('bota.photo', '/reports', { type: 'post', id: post.id, category: 'copyright', comment: 'Моё фото, оригинал в моём профиле' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const list = (await api('mod.aru', '/admin/reports')).json;
+  const rep = list.reports.find((x) => x.targetId === post.id);
+  assert.equal(rep.category, 'copyright');
+  assert.equal(rep.label, 'Нарушение авторских прав');
+});
