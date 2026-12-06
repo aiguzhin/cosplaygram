@@ -399,6 +399,66 @@ CREATE UNIQUE INDEX IF NOT EXISTS appeals_once ON appeals(log_id);
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS seen_at DOUBLE PRECISION;
 -- Настройки сайта, которые разработчик меняет в админ-панели (ключи входа и т. п.)
+-- ===== Видео о создании косплея и музыка =====
+-- Файлы видео и треков: во внешнем хранилище (url) или на диске сервера (path, папка MEDIA_DIR)
+CREATE TABLE IF NOT EXISTS media (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  url TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  created_at DOUBLE PRECISION NOT NULL
+);
+-- Видео-публикация — это обычный пост (kind = 'video'): обложка — его первое фото,
+-- лайки, комментарии и сохранения работают как у фото. look_id — образ (пост-костюм автора), к которому привязано видео
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_dur REAL NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_sound BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS look_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS track_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS posts_look ON posts(look_id);
+CREATE TABLE IF NOT EXISTS post_views (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+-- Каталог музыки: только треки с подтверждёнными правами (лицензия, источник, разрешение), добавляют модераторы
+CREATE TABLE IF NOT EXISTS tracks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL,
+  license TEXT NOT NULL,
+  license_url TEXT NOT NULL DEFAULT '',
+  source_url TEXT NOT NULL,
+  permission TEXT NOT NULL DEFAULT '',
+  media_id TEXT NOT NULL,
+  duration REAL NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  added_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at DOUBLE PRECISION NOT NULL
+);
+-- ===== Параметры мероприятий, съёмок и баттлов =====
+-- date — первая (или единственная) дата, по ней сортировка. Гибкие даты: date_mode = 'range' (date … date_end)
+-- или 'options' (одна из дат date_options, JSON-массив). Время — 'ЧЧ:ММ' по местному времени площадки
+ALTER TABLE events ADD COLUMN IF NOT EXISTS date_mode TEXT NOT NULL DEFAULT 'exact';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS date_end TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS date_options TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS start_time TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS end_time TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS duration_min INTEGER NOT NULL DEFAULT 0;
+-- Регламент: fixed — правила окончательные, may_change — возможны изменения, preliminary — предварительная программа
+ALTER TABLE events ADD COLUMN IF NOT EXISTS rules_mode TEXT NOT NULL DEFAULT 'fixed';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS rules_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS schedule TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS conditions TEXT NOT NULL DEFAULT '';
+-- Лимит участников (0 — без лимита) и статус: '' — по датам; open/closed — регистрация; postponed; cancelled
+ALTER TABLE events ADD COLUMN IF NOT EXISTS capacity INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
@@ -444,7 +504,7 @@ async function connect() {
 const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
   'threads', 'replies', 'events', 'event_going', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
-  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared'];
+  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks'];
 async function copyAll(src, dst, log = console.log) {
   for (const t of TABLES) {
     const [ex] = await src.query('SELECT to_regclass($1) AS r', ['public.' + t]);

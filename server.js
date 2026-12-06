@@ -8,6 +8,7 @@ const { connect, pgPool, copyAll } = require('./db');
 const storage = require('./storage');
 const COUNTRIES = require('./public/countries');
 const installSafety = require('./safety');
+const installMedia = require('./media');
 
 const PORT = process.env.PORT || 3000;
 // Разработчики платформы: полный доступ и роль, которую не может снять модератор
@@ -17,7 +18,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const COLORS = ['lapis', 'turquoise', 'garnet', 'saffron', 'violet', 'jade'];
 const CATEGORIES = ['materials', 'sewing', 'props', 'wigs', 'photo', 'other'];
 const SOURCES = ['anime', 'manga', 'book', 'film', 'game', 'original'];
-const EVENT_TYPES = ['festival', 'contest', 'event', 'party', 'meetup', 'workshop'];
+const EVENT_TYPES = ['festival', 'contest', 'battle', 'shoot', 'event', 'party', 'meetup', 'workshop'];
+const EVENT_RULES = ['fixed', 'may_change', 'preliminary'];
+const EVENT_STATUSES = ['', 'open', 'closed', 'postponed', 'cancelled'];
 const SOCIALS = ['instagram', 'tiktok', 'telegram', 'vk', 'youtube'];
 const ACH_KINDS = ['place', 'jury', 'guest', 'organizer', 'other'];
 const CURRENCIES = ['KZT', 'RUB', 'UZS', 'KGS', 'USD', 'EUR'];
@@ -250,7 +253,8 @@ async function main() {
         (SELECT count(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
         (SELECT count(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
         EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $${n + 1}) AS liked,
-        EXISTS (SELECT 1 FROM saves s WHERE s.post_id = p.id AND s.user_id = $${n + 1}) AS saved
+        EXISTS (SELECT 1 FROM saves s WHERE s.post_id = p.id AND s.user_id = $${n + 1}) AS saved,
+        (SELECT count(*)::int FROM post_views v WHERE v.post_id = p.id) AS view_count
        FROM posts p JOIN users u ON u.id = p.author_id
        ${where}
        ORDER BY p.created_at DESC LIMIT ${Number(limit)}`,
@@ -259,6 +263,7 @@ async function main() {
     if (!rows.length) return [];
     const ids = rows.map((r) => r.id);
     const slides = await q('SELECT * FROM post_images WHERE post_id = ANY($1) ORDER BY idx', [ids]);
+    const tracks = await media.tracksFor(rows.map((r) => r.track_id));
     const cms = await q(
       `SELECT c.*, ${authorCols()} FROM comments c JOIN users u ON u.id = c.author_id
        WHERE c.post_id = ANY($1) AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $2 AND b.blocked_id = c.author_id) ORDER BY c.created_at`,
@@ -271,6 +276,10 @@ async function main() {
         caption: r.caption, materials: JSON.parse(r.materials || '[]'), hours: r.hours, demo: r.demo, source: r.source || '', charId: r.char_id || '',
         createdAt: r.created_at, author: userView(r, 'a_'),
         likeCount: r.like_count, commentCount: r.comment_count, liked: r.liked, saved: r.saved,
+        tags: (() => { try { return JSON.parse(r.tags || '[]'); } catch { return []; } })(), lookId: r.look_id || '',
+        // видео: файл, длина, звук ролика; трек — только пока он есть в каталоге (права могут отозвать)
+        video: r.video_id ? { url: `/video/${r.video_id}`, duration: r.video_dur, sound: r.video_sound,
+          track: tracks[r.track_id]?.active ? tracks[r.track_id] : null } : null, viewCount: r.view_count,
         slides: slides.filter((s) => s.post_id === r.id).map((s) => ({ image: imgUrl(s.image_id), caption: s.caption })),
         comments: (comments ? all.slice(-comments) : all).map((c) => ({
           id: c.id, text: c.text, createdAt: c.created_at, authorId: c.author_id, author: userView(c, 'a_'),
@@ -293,6 +302,7 @@ async function main() {
 
   // ---------- приложение ----------
   let safety; // блокировки, приватность и модерация (safety.js) — подключаются ниже, после проверки входа
+  let media; // видео о создании косплея, музыка, просмотры и хэштеги (media.js)
   const app = express();
   app.set('trust proxy', 1);
   // Сайт переехал на cosplaygram.kz: старый адрес на Render пересылает все ссылки туда же
@@ -428,6 +438,7 @@ async function main() {
   const admin = (req, _res, next) => (['admin', 'dev'].includes(req.user?.role) ? next() : next(new HttpError(403, 'Только для модераторов')));
   const isAdmin = (req) => ['admin', 'dev'].includes(req.user?.role);
   safety = installSafety({ app, q, one, auth, admin, isAdmin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember });
+  media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl });
 
   async function startSession(req, res, userId) {
     const sid = crypto.randomBytes(24).toString('hex');
@@ -795,7 +806,10 @@ async function main() {
   app.get('/api/feed', wrap(async (req, res) => {
     const conds = [];
     const params = [];
-    if (req.query.kind === 'process' || req.query.kind === 'costume') { params.push(req.query.kind); conds.push(`p.kind = $${params.length}`); }
+    if (['process', 'costume', 'video'].includes(req.query.kind)) { params.push(req.query.kind); conds.push(`p.kind = $${params.length}`); }
+    // «Мастерская»: процесс создания — фото по шагам и видео
+    if (req.query.kind === 'making') conds.push(`p.kind IN ('process', 'video')`);
+    if (req.query.tag) { params.push(JSON.stringify([String(req.query.tag).replace(/^#/, '').toLowerCase().slice(0, 30)])); conds.push(`p.tags::jsonb @> $${params.length}::jsonb`); }
     if (themeId(req.query.char)) { params.push(themeId(req.query.char)); conds.push(`p.char_id = $${params.length}`); }
     if (SOURCES.includes(req.query.source)) { params.push(req.query.source); conds.push(`p.source = $${params.length}`); }
     if (req.query.mode === 'following' && req.user) {
@@ -811,23 +825,36 @@ async function main() {
   app.get('/api/posts/:id', wrap(async (req, res) => {
     const [post] = await loadPosts('WHERE p.id = $1', [req.params.id], req.user?.id, { limit: 1, comments: 0, admin: isAdmin(req) });
     if (!post) throw new HttpError(404, 'Публикация не найдена или автор открыл свои работы не всем');
-    res.json({ post });
+    // карточка образа показывает видео о его создании; видео — ссылку на свой образ
+    const videos = post.kind === 'costume' ? await loadPosts('WHERE p.look_id = $1', [post.id], req.user?.id, { limit: 12, comments: 0 }) : [];
+    const [look] = post.lookId ? await loadPosts('WHERE p.id = $1', [post.lookId], req.user?.id, { limit: 1, comments: 0 }) : [];
+    res.json({ post, videos, look: look ? { id: look.id, character: look.character, image: look.slides[0]?.image || null } : null });
   }));
 
   app.post('/api/posts', auth, wrap(async (req, res) => {
     await safety.assertCanWrite(req);
-    const slides = (Array.isArray(req.body.slides) ? req.body.slides : []).slice(0, 10);
-    if (!slides.length) throw new HttpError(400, 'Добавьте хотя бы одно фото');
+    const isVideo = req.body.kind === 'video';
+    // у видео одна «фотография» — обложка, кадр из ролика
+    const slides = (Array.isArray(req.body.slides) ? req.body.slides : []).slice(0, isVideo ? 1 : 10);
+    if (!slides.length) throw new HttpError(400, isVideo ? 'Не удалось сделать обложку видео. Выберите другой кадр' : 'Добавьте хотя бы одно фото');
+    const v = isVideo ? await media.videoInput(req) : null;
     const id = newId();
     const materials = clean(req.body.materials, 300).split(',').map((s) => s.trim()).filter(Boolean).slice(0, 12);
+    const caption = clean(req.body.caption, 2200);
+    const tags = media.parseTags(media.captionTags(caption), clean(req.body.tags, 400));
     const imageIds = [];
     for (const s of slides) imageIds.push(await saveImage(s.image, req.user.id));
+    // видео, привязанное к образу, берёт персонажа образа, если автор не указал другого
+    const look = v?.look;
     await q(
-      `INSERT INTO posts (id, author_id, kind, character, fandom, caption, materials, hours, created_at, source, char_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [id, req.user.id, req.body.kind === 'process' ? 'process' : 'costume', clean(req.body.character, 80),
-        clean(req.body.fandom, 80), clean(req.body.caption, 2200), JSON.stringify(materials),
-        Math.max(0, Math.min(5000, parseInt(req.body.hours, 10) || 0)), now(), SOURCES.includes(req.body.source) ? req.body.source : '', themeId(req.body.charId)]
+      `INSERT INTO posts (id, author_id, kind, character, fandom, caption, materials, hours, created_at, source, char_id,
+         video_id, video_dur, video_sound, look_id, tags, track_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [id, req.user.id, isVideo ? 'video' : req.body.kind === 'process' ? 'process' : 'costume', clean(req.body.character, 80) || look?.character || '',
+        clean(req.body.fandom, 80) || look?.fandom || '', caption, JSON.stringify(materials),
+        Math.max(0, Math.min(5000, parseInt(req.body.hours, 10) || 0)), now(), (SOURCES.includes(req.body.source) ? req.body.source : '') || look?.source || '',
+        themeId(req.body.charId) || look?.char_id || '',
+        v?.videoId || '', v?.duration || 0, v ? v.sound : true, look?.id || '', JSON.stringify(tags), v?.trackId || '']
     );
     for (const [i, imgId] of imageIds.entries())
       await q('INSERT INTO post_images (post_id, idx, image_id, caption) VALUES ($1,$2,$3,$4)', [id, i, imgId, clean(slides[i].caption, 300)]);
@@ -844,11 +871,12 @@ async function main() {
       ? JSON.stringify(clean(b.materials, 300).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12))
       : p.materials;
     await q(
-      `UPDATE posts SET character = $2, fandom = $3, caption = $4, materials = $5, hours = $6, source = $7, char_id = $8 WHERE id = $1`,
+      `UPDATE posts SET character = $2, fandom = $3, caption = $4, materials = $5, hours = $6, source = $7, char_id = $8, tags = $9 WHERE id = $1`,
       [p.id, clean(b.character ?? p.character, 80), clean(b.fandom ?? p.fandom, 80), clean(b.caption ?? p.caption, 2200), materials,
         'hours' in b ? Math.max(0, Math.min(5000, parseInt(b.hours, 10) || 0)) : p.hours,
         'source' in b ? (SOURCES.includes(b.source) ? b.source : '') : p.source,
-        'charId' in b ? themeId(b.charId) : p.char_id]
+        'charId' in b ? themeId(b.charId) : p.char_id,
+        'caption' in b || 'tags' in b ? JSON.stringify(media.parseTags(media.captionTags(clean(b.caption ?? p.caption, 2200)), clean(b.tags ?? '', 400))) : p.tags]
     );
     if (Array.isArray(b.captions))
       for (const [i, c] of b.captions.slice(0, 10).entries())
@@ -858,7 +886,7 @@ async function main() {
   }));
 
   app.delete('/api/posts/:id', auth, wrap(async (req, res) => {
-    const p = await one('SELECT author_id FROM posts WHERE id = $1', [req.params.id]);
+    const p = await one('SELECT author_id, video_id FROM posts WHERE id = $1', [req.params.id]);
     if (!p) throw new HttpError(404, 'Публикация не найдена');
     if (p.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Удалить можно только свою публикацию');
     if (p.author_id !== req.user.id) await safety.logAction(req.user.id, 'remove', { userId: p.author_id, type: 'post', id: req.params.id, category: req.body?.category });
@@ -866,6 +894,9 @@ async function main() {
     await q('DELETE FROM posts WHERE id = $1', [req.params.id]);
     const own = imgs.map((r) => r.image_id).filter((x) => !x.startsWith('/'));
     if (own.length) await q('DELETE FROM images WHERE id = ANY($1)', [own]);
+    await media.dropMedia(p.video_id);
+    // видео, привязанные к удалённому образу, остаются, но без ссылки на него
+    await q("UPDATE posts SET look_id = '' WHERE look_id = $1", [req.params.id]);
     await q('DELETE FROM notifications WHERE post_id = $1', [req.params.id]);
     res.json({ ok: true });
   }));
@@ -1187,37 +1218,116 @@ async function main() {
   }));
 
   // ----- мероприятия -----
+  // ----- мероприятия, съёмки и баттлы -----
+  const EVENT_SQL = `SELECT e.*, (SELECT count(*)::int FROM event_going g WHERE g.event_id = e.id) AS going_count,
+       (SELECT count(*)::int FROM event_results x WHERE x.event_id = e.id) AS results_count,
+       EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going,
+       u.username AS author_username
+     FROM events e LEFT JOIN users u ON u.id = e.author_id`;
+  const jsonArr = (t) => { try { const a = JSON.parse(t || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+  // ссылки отдаются без меток отслеживания (utm_*, fbclid…); адрес и переход не меняются
+  const eventView = (e) => ({
+    id: e.id, title: e.title, date: e.date, city: e.city, place: e.place, type: e.type, link: stripTracking(e.link), note: e.note,
+    country: e.country, major: e.major, demo: e.demo, authorId: e.author_id, author: e.author_username || null,
+    goingCount: e.going_count, resultsCount: e.results_count, going: e.going,
+    dateMode: e.date_mode || 'exact', dateEnd: e.date_end || '', dateOptions: jsonArr(e.date_options),
+    // последняя дата — по ней мероприятие уходит в архив
+    lastDate: e.date_mode === 'range' && e.date_end ? e.date_end : e.date_mode === 'options' ? [e.date, ...jsonArr(e.date_options)].sort().at(-1) : e.date,
+    startTime: e.start_time, endTime: e.end_time, durationMin: e.duration_min, rulesMode: e.rules_mode || 'fixed',
+    rulesUrl: stripTracking(e.rules_url), schedule: jsonArr(e.schedule), conditions: e.conditions, capacity: e.capacity, status: e.status || '',
+  });
   app.get('/api/events', wrap(async (req, res) => {
-    const rows = await q(
-      `SELECT e.*, (SELECT count(*)::int FROM event_going g WHERE g.event_id = e.id) AS going_count,
-         (SELECT count(*)::int FROM event_results x WHERE x.event_id = e.id) AS results_count,
-         EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going,
-         u.username AS author_username
-       FROM events e LEFT JOIN users u ON u.id = e.author_id ORDER BY e.date`, [req.user?.id || '']);
-    // ссылка отдаётся без меток отслеживания (utm_*, fbclid…); адрес и переход не меняются
-    res.json({ events: rows.map(({ author_username, ...e }) => ({ ...e, link: stripTracking(e.link), authorId: e.author_id, author: author_username || null, goingCount: e.going_count, resultsCount: e.results_count })) });
+    const rows = await q(`${EVENT_SQL} ORDER BY e.date`, [req.user?.id || '']);
+    res.json({ events: rows.map(eventView) });
   }));
+  app.get('/api/events/:id', wrap(async (req, res) => {
+    const e = await one(`${EVENT_SQL} WHERE e.id = $2`, [req.user?.id || '', req.params.id]);
+    if (!e) throw new HttpError(404, 'Мероприятие не найдено. Возможно, организатор его удалил');
+    res.json({ event: eventView(e) });
+  }));
+  // «Пойду» — это и есть регистрация: учитываем лимит мест и статус регистрации
   app.post('/api/events/:id/going', auth, wrap(async (req, res) => {
-    if (!(await one('SELECT 1 FROM events WHERE id = $1', [req.params.id]))) throw new HttpError(404, 'Мероприятие не найдено');
+    const e = await one('SELECT capacity, status FROM events WHERE id = $1', [req.params.id]);
+    if (!e) throw new HttpError(404, 'Мероприятие не найдено');
     const del = await q('DELETE FROM event_going WHERE event_id = $1 AND user_id = $2 RETURNING 1', [req.params.id, req.user.id]);
-    if (!del.length) await q('INSERT INTO event_going (event_id, user_id, created_at) VALUES ($1,$2,$3)', [req.params.id, req.user.id, now()]);
+    if (!del.length) {
+      if (e.status === 'cancelled') throw new HttpError(409, 'Мероприятие отменено');
+      if (e.status === 'closed') throw new HttpError(409, 'Регистрация закрыта организатором');
+      if (e.capacity > 0) {
+        const { n } = await one('SELECT count(*)::int AS n FROM event_going WHERE event_id = $1', [req.params.id]);
+        if (n >= e.capacity) throw new HttpError(409, `Мест больше нет: записались все ${e.capacity}`);
+      }
+      await q('INSERT INTO event_going (event_id, user_id, created_at) VALUES ($1,$2,$3)', [req.params.id, req.user.id, now()]);
+    }
     const { n } = await one('SELECT count(*)::int AS n FROM event_going WHERE event_id = $1', [req.params.id]);
-    res.json({ going: !del.length, goingCount: n });
+    res.json({ going: !del.length, goingCount: n, capacity: e.capacity });
   }));
+  // Поля формы мероприятия — одна проверка для создания и редактирования
+  const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
+  const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  function eventInput(b, { isNew, today }) {
+    const title = clean(b.title, 120);
+    if (!title) throw new HttpError(400, 'Укажите название мероприятия');
+    const mode = ['exact', 'range', 'options'].includes(b.dateMode) ? b.dateMode : 'exact';
+    let date = clean(b.date, 10), dateEnd = '', options = [];
+    if (mode === 'options') {
+      options = [...new Set((Array.isArray(b.dateOptions) ? b.dateOptions : []).map((d) => clean(d, 10)).filter(isDate))].sort().slice(0, 6);
+      if (options.length < 2) throw new HttpError(400, 'Для гибкой даты укажите хотя бы две возможные даты');
+      date = options.shift();
+    } else if (!isDate(date)) throw new HttpError(400, 'Укажите дату мероприятия');
+    if (mode === 'range') {
+      dateEnd = clean(b.dateEnd, 10);
+      if (!isDate(dateEnd)) throw new HttpError(400, 'Укажите, до какого числа идёт мероприятие');
+      if (dateEnd <= date) throw new HttpError(400, 'Дата окончания должна быть позже даты начала');
+      if ((Date.parse(dateEnd) - Date.parse(date)) / 864e5 > 60) throw new HttpError(400, 'Диапазон дат — не больше 60 дней');
+    }
+    if (isNew && date < today) throw new HttpError(400, 'Дата уже прошла. Выберите сегодняшнюю или будущую');
+    const startTime = clean(b.startTime, 5), endTime = clean(b.endTime, 5);
+    if (startTime && !isTime(startTime)) throw new HttpError(400, 'Время начала — в формате ЧЧ:ММ');
+    if (endTime && !isTime(endTime)) throw new HttpError(400, 'Время окончания — в формате ЧЧ:ММ');
+    if (endTime && !startTime) throw new HttpError(400, 'Укажите и время начала');
+    // окончание раньше начала в однодневном мероприятии — ошибка; в многодневном это время окончания последнего дня
+    if (startTime && endTime && endTime <= startTime && mode !== 'range') throw new HttpError(400, 'Время окончания должно быть позже начала');
+    const durationMin = endTime ? 0 : Math.max(0, Math.min(14 * 24 * 60, Math.round(Number(b.durationMin) || 0)));
+    const schedule = (Array.isArray(b.schedule) ? b.schedule : []).slice(0, 30).map((x) => ({ time: clean(x?.time, 5), title: clean(x?.title, 140), day: clean(x?.day, 10) }))
+      .filter((x) => x.title);
+    for (const x of schedule) if (x.time && !isTime(x.time)) throw new HttpError(400, `Время в расписании «${x.title}» — в формате ЧЧ:ММ`);
+    const link = b.link ? stripTracking(clean(b.link, 600)) : '';
+    if (b.link && !link) throw new HttpError(400, 'Ссылка на сайт мероприятия должна начинаться с https://');
+    const rulesUrl = b.rulesUrl ? safeHttpUrl(clean(b.rulesUrl, 600)) : '';
+    if (b.rulesUrl && !rulesUrl) throw new HttpError(400, 'Ссылка на правила должна начинаться с https://');
+    const capacity = b.capacity === '' || b.capacity == null ? 0 : Math.round(Number(b.capacity));
+    if (!Number.isFinite(capacity) || capacity < 0 || capacity > 100000) throw new HttpError(400, 'Лимит участников — число от 1 до 100 000 или пусто');
+    return {
+      title, date, date_mode: mode, date_end: dateEnd, date_options: JSON.stringify(options), start_time: startTime, end_time: endTime, duration_min: durationMin,
+      type: EVENT_TYPES.includes(b.type) ? b.type : 'festival', city: clean(b.city, 40), place: clean(b.place, 120), link, note: clean(b.note, 300),
+      rules_mode: EVENT_RULES.includes(b.rulesMode) ? b.rulesMode : 'fixed', rules_url: rulesUrl, schedule: JSON.stringify(schedule),
+      conditions: clean(b.conditions, 1500), capacity, status: EVENT_STATUSES.includes(b.status) ? b.status : '',
+    };
+  }
+  // «сегодня» с запасом на часовые пояса: самая ранняя дата на планете (UTC−12)
+  const today = () => new Date(Date.now() - 12 * 3600e3).toISOString().slice(0, 10);
   app.post('/api/events', auth, wrap(async (req, res) => {
     await safety.assertCanWrite(req);
-    const title = clean(req.body.title, 120);
-    const date = clean(req.body.date, 10);
-    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw new HttpError(400, 'Укажите название и дату мероприятия');
-    const type = EVENT_TYPES.includes(req.body.type) ? req.body.type : 'festival';
-    const link = req.body.link ? stripTracking(clean(req.body.link, 600)) : '';
-    if (req.body.link && !link) throw new HttpError(400, 'Ссылка на сайт мероприятия должна начинаться с https://');
-    await q(
-      'INSERT INTO events (id, title, date, city, place, type, link, note, author_id, created_at, country, major) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-      [newId(), title, date, clean(req.body.city, 40), clean(req.body.place, 120), type, link, clean(req.body.note, 300), req.user.id, now(),
-        'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, isAdmin(req) && !!req.body.major]
-    );
-    res.json({ ok: true });
+    const v = eventInput(req.body, { isNew: true, today: today() });
+    const id = newId();
+    const cols = { ...v, id, author_id: req.user.id, created_at: now(), updated_at: now(),
+      country: 'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, major: isAdmin(req) && !!req.body.major };
+    const keys = Object.keys(cols);
+    await q(`INSERT INTO events (${keys.join(', ')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(', ')})`, keys.map((k) => cols[k]));
+    res.json({ ok: true, id });
+  }));
+  // Изменить может автор мероприятия или модератор. Записавшиеся остаются; если новый лимит меньше — новых не берём
+  app.put('/api/events/:id', auth, wrap(async (req, res) => {
+    const e = await one('SELECT author_id FROM events WHERE id = $1', [req.params.id]);
+    if (!e) throw new HttpError(404, 'Мероприятие не найдено');
+    if (e.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Изменить можно только своё мероприятие');
+    const v = eventInput(req.body, { isNew: false, today: today() });
+    const cols = { ...v, updated_at: now(), ...('country' in req.body ? { country: COUNTRIES.valid(req.body.country) } : {}), ...(isAdmin(req) && 'major' in req.body ? { major: !!req.body.major } : {}) };
+    const keys = Object.keys(cols);
+    await q(`UPDATE events SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => cols[k])]);
+    const row = await one(`${EVENT_SQL} WHERE e.id = $2`, [req.user.id, req.params.id]);
+    res.json({ event: eventView(row) });
   }));
   app.post('/api/admin/events/:id/major', auth, admin, wrap(async (req, res) => {
     const r = await q('UPDATE events SET major = NOT major WHERE id = $1 RETURNING major', [req.params.id]);

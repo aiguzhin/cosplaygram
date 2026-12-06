@@ -19,6 +19,9 @@ services:
     build: .
     restart: always
     env_file: .env
+    # видео о создании косплея и треки каталога музыки (если не подключено внешнее хранилище)
+    volumes:
+      - media:/app/data/media
     depends_on:
       db:
         condition: service_healthy
@@ -40,5 +43,6 @@ services:
 
 volumes:
   pgdata:
+  media:
   caddy_data:
   caddy_config:

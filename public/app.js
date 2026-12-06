@@ -160,6 +160,8 @@ const ic = {
   eye: I('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeOff: I('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   send: I('<path d="M4 12h15M13 6l6 6-6 6"/>'),
+  clock: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+  video: I('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/>'),
   mic: I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/>'),
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6.5" y="5" width="4" height="14" rx="1.2"/><rect fill="currentColor" x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>',
@@ -781,6 +783,7 @@ document.addEventListener('click', (e) => {
   if (a === 'create') requireAuth(() => openCreate());
   if (a === 'create-story') requireAuth(() => openCreate('story'));
   if (a === 'create-process') requireAuth(() => openCreate('process'));
+  if (a === 'create-video') requireAuth(() => openVideoCreate());
   if (a === 'login') openAuth('login');
   if (a === 'register') openAuth('register');
   if (a === 'logout') logout();
@@ -1187,16 +1190,16 @@ const saveBtn = (p) => `<button class="iconbtn save ${p.saved ? 'on' : ''}" data
 function card(p) {
   const a = p.author || {};
   return `<article class="card" data-post="${p.id}">
-    <button class="card-img" data-open="${p.id}" aria-label="Открыть: ${esc(p.character || 'публикация')}">
+    <button class="card-img" data-open="${p.id}" aria-label="${p.video ? `Видео ${mmss(p.video.duration)}` : 'Открыть'}: ${esc(p.character || 'публикация')}">
       <img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">
       <span class="tl">${p.kind === 'process' ? '<span class="pill dark">Процесс</span>' : ''}${p.source ? `<span class="pill dark">${SOURCES[p.source]}</span>` : ''}</span>
-      ${p.slides.length > 1 ? `<span class="tr"><span class="pill dark num">${p.slides.length}</span></span>` : ''}
+      ${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="tr"><span class="pill dark num">${p.slides.length}</span></span>` : ''}
     </button>
     <div class="card-t notranslate" translate="no">${esc(p.character || 'Без названия')}</div>
     <div class="card-m"><a class="au" href="${userLink(a)}">${ava(a, 20)}<span>${esc(a.username)}</span></a>${likeBtn(p)}</div>
   </article>`;
 }
-const tile = (p) => `<button class="tile" data-open="${p.id}" aria-label="${esc(p.character || 'Публикация')}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.slides.length > 1 ? `<span class="tr" style="color:#fff;width:20px">${ic.layers}</span>` : ''}</button>`;
+const tile = (p) => `<button class="tile" data-open="${p.id}" aria-label="${p.video ? 'Видео: ' : ''}${esc(p.character || 'Публикация')}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="tr" style="color:#fff;width:20px">${ic.layers}</span>` : ''}</button>`;
 
 async function toggleLike(id) {
   const r = await api(`/posts/${id}/like`, { method: 'POST' });
@@ -1274,12 +1277,12 @@ const commentHtml = (c, p) => {
     ${state.me && state.me.id !== c.authorId ? `<button class="iconbtn sm" data-report="comment:${c.id}" aria-label="Пожаловаться на комментарий">${ic.flag}</button>` : ''}</div>`;
 };
 
-function detailHtml(p, page) {
+function detailHtml(p, page, extra = {}) {
   const own = state.me && (state.me.id === p.authorId || isMod(state.me));
   const src = p.source ? SOURCES[p.source] : '';
   const sub = [p.fandom, src && src.toLowerCase() !== String(p.fandom).toLowerCase() ? src : ''].filter(Boolean).join(' · ');
   return `<div class="detail" ${page ? '' : 'role="dialog" aria-modal="true"'} aria-label="${esc(p.character || 'Публикация')}">
-    ${carousel(p)}
+    ${p.video ? videoHtml(p) : carousel(p)}
     <div class="side">
       <div class="top">${page ? `<a class="iconbtn" href="#/" aria-label="В ленту">${ic.back}</a>` : ''}
         <div style="flex:1;min-width:0">${who(p.author, ago(p.createdAt))}</div>
@@ -1291,7 +1294,11 @@ function detailHtml(p, page) {
       <div class="scroll">
         <div><div class="title notranslate" translate="no">${esc(p.character || 'Без названия')}</div>${sub ? `<div class="muted small" style="margin-top:4px">${esc(sub)}</div>` : ''}
           ${p.charId && CG.get(p.charId).id === p.charId ? `<a class="chip tag" style="margin-top:8px" href="#/?char=${p.charId}">Все косплеи: ${nt(charName(CG.get(p.charId)))}</a>` : ''}</div>
+        ${p.video ? `<div class="small muted"><span data-views="${p.id}">${viewsText(p.viewCount || 0)}</span> · видео ${mmss(p.video.duration)}</div>` : ''}
+        ${p.video?.track ? trackCredit(p.video.track) : ''}
+        ${lookBlock(extra)}
         ${p.caption ? `<div><p ${ugcAttr} style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(p.caption)}</p>${mtLink(p.caption)}</div>` : ''}
+        ${tagChips(p.tags)}
         ${p.materials.length ? `<div class="chips wrap">${p.materials.map((m) => `<a class="chip tag" href="#/search?q=${encodeURIComponent(m)}">${esc(m)}</a>`).join('')}</div>` : ''}
         ${p.hours ? `<div class="small muted"><b style="color:var(--ink)">${p.hours}</b> ${plural(p.hours, 'час', 'часа', 'часов')} работы</div>` : ''}
         <div class="hr"></div>
@@ -1305,14 +1312,16 @@ function detailHtml(p, page) {
 
 function bindDetail(root, p) {
   const c = $('.carousel', root);
-  const go = bindCarousel(c, () => {
+  // у видео вместо листалки — плеер; стрелки клавиатуры перематывает сам плеер
+  const stopVideo = p.video ? bindVideo(root, p) : null;
+  const go = !c ? () => {} : bindCarousel(c, () => {
     const h = $('.heart', c);
     h.classList.remove('go'); void h.offsetWidth; h.classList.add('go');
     const b = $(`[data-like="${p.id}"]`, root);
     if (b && !b.classList.contains('on')) toggleLike(p.id).catch((e) => toast(e.message));
   });
   const keys = (e) => {
-    if (e.target.closest('input, textarea')) return;
+    if (!c || e.target.closest('input, textarea, video')) return;
     if (e.key === 'ArrowRight') go(+c.dataset.i + 1);
     if (e.key === 'ArrowLeft') go(+c.dataset.i - 1);
   };
@@ -1346,7 +1355,7 @@ function bindDetail(root, p) {
     });
   };
   bindDelComments(root);
-  return () => document.removeEventListener('keydown', keys);
+  return () => { document.removeEventListener('keydown', keys); stopVideo?.(); };
 }
 function bindDelComments(root) {
   $$('[data-delc]', root).forEach((b) => (b.onclick = confirmTwice(async () => {
@@ -1357,17 +1366,17 @@ function bindDelComments(root) {
 }
 
 async function openPost(id) {
-  let p;
-  try { ({ post: p } = await api('/posts/' + id)); } catch (e) { return toast(e.message); }
+  let p, extra;
+  try { ({ post: p, ...extra } = await api('/posts/' + id)); } catch (e) { return toast(e.message); }
   let off = null;
-  const o = openOverlay(detailHtml(p, false), { full: true, onClose: () => off?.() });
+  const o = openOverlay(detailHtml(p, false, extra), { full: true, onClose: () => off?.() });
   off = bindDetail(o, p);
 }
 async function pagePost(id) {
-  let p;
-  try { ({ post: p } = await api('/posts/' + id)); }
+  let p, extra;
+  try { ({ post: p, ...extra } = await api('/posts/' + id)); }
   catch { view().innerHTML = '<div class="empty"><h2>Публикация не найдена</h2><p>Возможно, автор её удалил.</p><a class="btn" href="#/">В ленту</a></div>'; return; }
-  view().innerHTML = `<div class="page-detail">${detailHtml(p, true)}</div>`;
+  view().innerHTML = `<div class="page-detail">${detailHtml(p, true, extra)}</div>`;
   state.cleanup = bindDetail(view(), p);
 }
 
@@ -1418,6 +1427,7 @@ function openCreate(kind = 'costume') {
       <div class="seg" role="tablist">
         <button type="button" data-kind="costume">Костюм</button>
         <button type="button" data-kind="process">Процесс</button>
+        <button type="button" data-kind="video">Видео</button>
         <button type="button" data-kind="story">История</button>
       </div>
       <p class="hint" id="crHint"></p>
@@ -1450,6 +1460,8 @@ function openCreate(kind = 'costume') {
     $('#crFiles', o).multiple = kind !== 'story';
   };
   const setKind = (k) => {
+    // видео — отдельная форма: файл ролика, обложка, образ, теги и музыка
+    if (k === 'video') { closeOverlay({ silent: true }); openVideoCreate(); return; }
     kind = k;
     $$('[data-kind]', o).forEach((b) => b.classList.toggle('on', b.dataset.kind === k));
     $('#postF', o).hidden = k === 'story';
@@ -1653,12 +1665,13 @@ function pageWelcome(mode, { notice = '' } = {}) {
 }
 
 /* ================= лента ================= */
-const FILTERS = [['', 'Все'], ['following', 'Подписки'], ['near', 'Моя страна'], ['process', 'Процесс'], ['anime', 'Аниме'], ['manga', 'Манга'], ['book', 'Книги'], ['film', 'Фильмы'], ['game', 'Игры'], ['original', 'Ориджинал']];
+const FILTERS = [['', 'Все'], ['following', 'Подписки'], ['near', 'Моя страна'], ['process', 'Процесс'], ['video', 'Видео'], ['anime', 'Аниме'], ['manga', 'Манга'], ['book', 'Книги'], ['film', 'Фильмы'], ['game', 'Игры'], ['original', 'Ориджинал']];
 function feedQuery(f, before) {
   const q = new URLSearchParams();
   if (f.startsWith('char:')) q.set('char', f.slice(5));
   else if (f === 'following') q.set('mode', 'following');
   else if (f === 'process') q.set('kind', 'process');
+  else if (f === 'video') q.set('kind', 'video');
   else if (f === 'near') q.set('country', state.me?.country || '');
   else if (f) q.set('source', f);
   if (before) q.set('before', before);
@@ -1684,6 +1697,7 @@ function spotlight(top, month) {
 async function pageFeed(params) {
   const charF = params.get('char') && CG.get(params.get('char')).id === params.get('char') ? params.get('char') : '';
   if (charF) return pageCharFeed(charF);
+  if (params.get('tag')) return pageTagFeed(params.get('tag'));
   const f = FILTERS.some(([k]) => k === params.get('f')) ? params.get('f') : '';
   view().innerHTML = '<div class="skel" style="height:90px;margin-bottom:20px"></div><div class="skel" style="height:260px"></div>';
   const [wip, { posts }, contest, { events }, sugg] = await Promise.all([
@@ -1697,6 +1711,7 @@ async function pageFeed(params) {
     following: ['Здесь будут работы тех, на кого вы подписаны', 'Найдите мастеров и подпишитесь.', '<a class="btn" href="#/people?kind=master">Найти мастеров</a>'],
     near: ['В вашей стране пока нет публикаций', 'Станьте первым — покажите свой костюм.', '<button class="btn primary" data-act="create">Опубликовать</button>'],
     process: ['Пока нет пошаговых публикаций', 'Покажите, как вы делали свой костюм.', '<button class="btn primary" data-act="create-process">Показать процесс</button>'],
+    video: ['Пока нет видео о создании костюмов', 'Снимите, как шьёте или красите, и покажите другим.', '<button class="btn primary" data-act="create-video">Опубликовать видео</button>'],
   }[f] || [f ? `Пока нет работ в разделе «${label}»` : 'Пока нет публикаций', 'Станьте первым — покажите свой костюм.', '<button class="btn primary" data-act="create">Опубликовать</button>'];
   view().innerHTML = `
     ${wip}
@@ -1751,11 +1766,17 @@ async function pageCharFeed(id) {
   bindCards(view());
 }
 
-async function pageProcess() {
-  const { posts } = await api('/feed?kind=process');
-  view().innerHTML = `<div class="page-head"><div><h1>Мастерская</h1><p class="muted">Как это сделано: пошаговые фото от выкройки до готового костюма.</p></div>
-    <button class="btn primary" data-act="create-process">${ic.plus}Показать процесс</button></div>
-    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>` : '<div class="empty"><h2>Пока нет пошаговых публикаций</h2><p>Расскажите, как вы делали свой костюм.</p></div>'}`;
+// Мастерская — как это сделано: фото по шагам и видео о создании костюмов
+async function pageProcess(params = new URLSearchParams()) {
+  const f = ['steps', 'video'].includes(params.get('f')) ? params.get('f') : '';
+  const { posts } = await api('/feed?kind=' + (f === 'steps' ? 'process' : f === 'video' ? 'video' : 'making'));
+  const chip = (k, t) => `<a class="chip ${k === f ? 'on' : ''}" href="#/process${k ? '?f=' + k : ''}"${k === f ? ' aria-current="true"' : ''}>${t}</a>`;
+  view().innerHTML = `<div class="page-head"><div><h1>Мастерская</h1><p class="muted">Как это сделано: пошаговые фото и видео от выкройки до готового костюма.</p></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="create-process">${ic.plus}Фото по шагам</button><button class="btn primary" data-act="create-video">${ic.video}Видео</button></div></div>
+    <div class="chips" role="group" aria-label="Что показать" style="margin-bottom:12px">${chip('', 'Всё')}${chip('steps', 'Фото по шагам')}${chip('video', 'Видео')}</div>
+    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>`
+      : `<div class="empty"><h2>${f === 'video' ? 'Пока нет видео о создании костюмов' : 'Пока нет публикаций о процессе'}</h2><p>${f === 'video' ? 'Снимите, как шьёте, клеите или красите, и покажите другим.' : 'Расскажите, как вы делали свой костюм.'}</p>
+        <button class="btn primary" data-act="${f === 'video' ? 'create-video' : 'create-process'}">${f === 'video' ? 'Опубликовать видео' : 'Показать процесс'}</button></div>`}`;
   bindCards(view());
 }
 
@@ -2724,16 +2745,25 @@ async function pageThread(id) {
 }
 
 /* ================= мероприятия ================= */
-const TYPES = { festival: 'Фестиваль', contest: 'Соревнование', event: 'Ивент', party: 'Вечеринка', meetup: 'Сходка', workshop: 'Мастер-класс' };
+const TYPES = { festival: 'Фестиваль', contest: 'Соревнование', battle: 'Баттл', shoot: 'Съёмка', event: 'Ивент', party: 'Вечеринка', meetup: 'Сходка', workshop: 'Мастер-класс' };
+const RULES = { fixed: ['Правила окончательные', 'Регламент утверждён и меняться не будет.'], may_change: ['Возможны изменения', 'Организатор может поменять детали — следите за обновлениями.'],
+  preliminary: ['Предварительная программа', 'Программа ещё уточняется.'] };
+const EV_STATUS = { '': 'По датам (автоматически)', open: 'Регистрация открыта', closed: 'Регистрация закрыта', postponed: 'Перенесено', cancelled: 'Отменено' };
 const PLACES = ['Гран-при', '1 место', '2 место', '3 место', 'Спецприз', 'Победитель'];
 function downloadIcs(e) {
   const d = e.date.replace(/-/g, '');
-  const nd = new Date(e.date + 'T00:00:00'); nd.setDate(nd.getDate() + 1);
+  const nd = new Date((e.dateMode === 'range' ? e.dateEnd : e.date) + 'T00:00:00'); nd.setDate(nd.getDate() + 1);
   const end = `${nd.getFullYear()}${String(nd.getMonth() + 1).padStart(2, '0')}${String(nd.getDate()).padStart(2, '0')}`;
+  // со временем — событие в часах (местное время площадки), без времени — на весь день
+  const tm = (t) => t.replace(':', '') + '00';
+  const endT = e.endTime || (e.startTime && e.durationMin ? (() => { const m = +e.startTime.slice(0, 2) * 60 + +e.startTime.slice(3) + e.durationMin; return m < 1440 ? `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` : ''; })() : '');
+  const span = e.startTime && e.dateMode !== 'range'
+    ? [`DTSTART:${d}T${tm(e.startTime)}`, endT ? `DTEND:${d}T${tm(endT)}` : `DURATION:PT2H`]
+    : [`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${end}`];
   const x = (s) => String(s || '').replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cosplaygram//RU', 'BEGIN:VEVENT', `UID:${e.id}@cosplaygram`, `DTSTAMP:${stamp}`,
-    `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${end}`, `SUMMARY:${x(e.title)}`, `LOCATION:${x([e.place, e.city, C.name(e.country)].filter(Boolean).join(', '))}`,
+    ...span, `SUMMARY:${x(e.title)}`, `LOCATION:${x([e.place, e.city, C.name(e.country)].filter(Boolean).join(', '))}`,
     `DESCRIPTION:${x([e.note, e.link].filter(Boolean).join(' '))}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
@@ -2746,12 +2776,51 @@ const MONTHS_FULL = ['января', 'февраля', 'марта', 'апрел
 const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 // «12 декабря 2026, сб»; даты мероприятий хранятся без времени — время уточняется у организатора
 const fullDate = (iso) => { const d = new Date(iso + 'T12:00:00'); return `${d.getDate()} ${MONTHS_FULL[d.getMonth()]} ${d.getFullYear()}, ${WEEKDAYS[d.getDay()]}`; };
-// Статус мероприятия словами — чтобы архив нельзя было спутать с предстоящим
-function eventStatus(iso, today) {
-  if (iso < today) return { past: true, text: 'Прошло' };
-  const days = Math.round((Date.parse(iso) - Date.parse(today)) / 864e5);
-  return { past: false, text: days === 0 ? 'Сегодня' : days === 1 ? 'Завтра' : `Через ${days} ${plural(days, 'день', 'дня', 'дней')}` };
+// Статус мероприятия словами — чтобы архив нельзя было спутать с предстоящим.
+// Учитывает гибкие даты (по последней возможной), многодневные события и статус от организатора
+function eventStatus(e, today) {
+  const last = e.lastDate || e.date;
+  if (e.status === 'cancelled') return { past: last < today, off: true, cls: 'off', text: 'Отменено' };
+  if (last < today) return { past: true, text: 'Прошло' };
+  if (e.status === 'postponed') return { past: false, off: true, cls: 'warn', text: 'Перенесено' };
+  if (e.date <= today && e.dateMode !== 'options') return { past: false, cls: 'live', text: e.dateMode === 'range' ? 'Идёт сейчас' : 'Сегодня' };
+  const days = Math.round((Date.parse(e.date) - Date.parse(today)) / 864e5);
+  const soon = days === 1 ? 'Завтра' : `Через ${days} ${plural(days, 'день', 'дня', 'дней')}`;
+  return { past: false, text: e.dateMode === 'options' ? 'Дата уточняется' : soon };
 }
+const shortDate = (iso) => `${+iso.slice(8)} ${MONTHS_FULL[+iso.slice(5, 7) - 1]}`;
+// Когда: точная дата, диапазон «12–14 декабря» или варианты «12, 13 или 19 декабря»
+function whenText(e) {
+  if (e.dateMode === 'range' && e.dateEnd) {
+    const same = e.date.slice(0, 7) === e.dateEnd.slice(0, 7);
+    return same ? `${+e.date.slice(8)}–${+e.dateEnd.slice(8)} ${MONTHS_FULL[+e.date.slice(5, 7) - 1]} ${e.date.slice(0, 4)}` : `${shortDate(e.date)} — ${shortDate(e.dateEnd)} ${e.dateEnd.slice(0, 4)}`;
+  }
+  if (e.dateMode === 'options' && e.dateOptions?.length) {
+    const all = [e.date, ...e.dateOptions];
+    return `Одна из дат: ${all.slice(0, -1).map(shortDate).join(', ')} или ${shortDate(all.at(-1))}`;
+  }
+  return fullDate(e.date);
+}
+const durText = (min) => { const h = Math.floor(min / 60), m = min % 60; return [h ? `${h} ч` : '', m ? `${m} мин` : ''].filter(Boolean).join(' '); };
+// Время и продолжительность: «12:00–18:00 · 6 ч» или «с 12:00, около 3 ч»
+function timeText(e) {
+  if (!e.startTime) return e.durationMin ? `Продолжительность ${durText(e.durationMin)}` : '';
+  if (e.endTime) {
+    let d = (+e.endTime.slice(0, 2) * 60 + +e.endTime.slice(3)) - (+e.startTime.slice(0, 2) * 60 + +e.startTime.slice(3));
+    if (d <= 0) d += 1440;
+    return `${e.startTime}–${e.endTime}${e.dateMode === 'range' ? ' каждый день' : ` · ${durText(d)}`}`;
+  }
+  return `с ${e.startTime}${e.durationMin ? `, около ${durText(e.durationMin)}` : ''}`;
+}
+const seatsLeft = (e) => (e.capacity ? Math.max(0, e.capacity - e.goingCount) : Infinity);
+// Можно ли записаться: статус организатора и лимит мест
+function canJoin(e, st) {
+  if (st.past || e.status === 'cancelled' || e.status === 'postponed') return { ok: false, why: '' };
+  if (e.status === 'closed') return { ok: false, why: 'Регистрация закрыта' };
+  if (seatsLeft(e) <= 0) return { ok: false, why: 'Мест нет' };
+  return { ok: true };
+}
+const seatsText = (e) => (e.capacity ? `${e.goingCount} из ${e.capacity} ${plural(e.capacity, 'места', 'мест', 'мест')} занято` : '');
 // Текст заметки: ссылки показываем коротко (имя сайта), без меток отслеживания; остальной текст — как есть
 function linkifyNote(text) {
   return String(text || '').split(/(https?:\/\/[^\s<>"']+)/g).map((part, i) => {
@@ -2761,11 +2830,43 @@ function linkifyNote(text) {
   }).join('');
 }
 
+// Кнопка «Пойду» — это и регистрация: лимит мест и закрытая регистрация проверяются на сервере
+const goBtn = (e, st) => {
+  const j = canJoin(e, st);
+  if (st.past || e.status === 'cancelled' || e.status === 'postponed') return '';
+  if (!j.ok && !e.going) return `<span class="btn sm" aria-disabled="true">${j.why}</span>`;
+  return `<button class="btn sm ${e.going ? 'on' : ''}" data-go="${e.id}" aria-pressed="${!!e.going}">${e.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${e.goingCount}${e.capacity ? ' / ' + e.capacity : ''}</span></button>`;
+};
+function bindEventActions(root, events, after = () => route()) {
+  $$('[data-ics]', root).forEach((b) => (b.onclick = () => downloadIcs(events.find((e) => e.id === b.dataset.ics))));
+  $$('[data-go]', root).forEach((b) => (b.onclick = () => requireAuth(async () => {
+    const e = events.find((x) => x.id === b.dataset.go);
+    try {
+      const r = await api(`/events/${b.dataset.go}/going`, { method: 'POST' });
+      Object.assign(e, { going: r.going, goingCount: r.goingCount });
+      b.classList.toggle('on', r.going);
+      b.setAttribute('aria-pressed', String(r.going));
+      b.innerHTML = `${r.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${r.goingCount}${r.capacity ? ' / ' + r.capacity : ''}</span>`;
+      $$(`[data-seats="${e.id}"]`, root).forEach((x) => (x.textContent = seatsText(e)));
+      if (r.going) toast(e.capacity ? 'Вы записаны. Добавьте мероприятие в календарь, чтобы не забыть' : 'Отлично! Добавьте мероприятие в календарь, чтобы не забыть');
+    } catch (x) { toast(x.message); }
+  })));
+  $$('[data-results]', root).forEach((b) => (b.onclick = () => { const e = events.find((x) => x.id === b.dataset.results); openResults(e, !!state.me && (state.me.id === e.authorId || isMod(state.me))); }));
+  $$('[data-major]', root).forEach((b) => (b.onclick = async () => { await api(`/admin/events/${b.dataset.major}/major`, { method: 'POST' }); after(); }));
+  $$('[data-edite]', root).forEach((b) => (b.onclick = () => openEventForm(events.find((x) => x.id === b.dataset.edite))));
+  $$('[data-dele]', root).forEach((b) => (b.onclick = confirmTwice(async () => {
+    await api('/events/' + b.dataset.dele, { method: 'DELETE' });
+    toast('Мероприятие удалено');
+    if (curKey() === 'events' && location.hash.includes('/events/')) location.hash = '#/events'; else after();
+  }, 'Нажмите ещё раз, чтобы удалить мероприятие')));
+}
+
 async function pageEvents(params) {
   const country = C.valid(params.get('country'));
   const city = params.get('city') || '';
   const past = params.get('past') === '1';
   const major = params.get('major') === '1';
+  const type = TYPES[params.get('type')] ? params.get('type') : '';
   let events;
   try {
     ({ events } = await api('/events'));
@@ -2775,78 +2876,107 @@ async function pageEvents(params) {
     return;
   }
   const today = todayLocal();
-  const when = events.filter((e) => (past ? e.date < today : e.date >= today));
+  // в архив мероприятие уходит после последней (возможной) даты
+  const when = events.filter((e) => (past ? e.lastDate < today : e.lastDate >= today));
   const cities = country ? [...new Set(when.filter((e) => e.country === country).map((e) => e.city).filter(Boolean))] : [];
-  let list = when.filter((e) => (!country || e.country === country) && (!city || e.city === city) && (!major || e.major));
+  let list = when.filter((e) => (!country || e.country === country) && (!city || e.city === city) && (!major || e.major) && (!type || e.type === type));
   if (past) list = list.reverse();
+  const types = [...new Set(when.map((e) => e.type))];
   // ссылка сохраняет все фильтры, кроме явно изменённых
   const qs = (o) => {
-    const v = { country, city, past, major, ...o };
+    const v = { country, city, past, major, type, ...o };
     const q = new URLSearchParams();
     if (v.country) q.set('country', v.country);
     if (v.country && v.city) q.set('city', v.city);
     if (v.past) q.set('past', '1');
     if (v.major) q.set('major', '1');
+    if (v.type) q.set('type', v.type);
     const str = q.toString();
     return '#/events' + (str ? '?' + str : '');
   };
-  const filtersText = [past ? 'прошедшие' : 'предстоящие', major ? 'только крупные фестивали' : '', country ? (city || C.name(country)) : 'весь мир'].filter(Boolean).join(', ');
+  const filtersText = [past ? 'прошедшие' : 'предстоящие', type ? TYPES[type].toLowerCase() : '', major ? 'только крупные фестивали' : '', country ? (city || C.name(country)) : 'весь мир'].filter(Boolean).join(', ');
   const emptyActions = [
+    type ? `<a class="btn sm" href="${qs({ type: '' })}">Все типы</a>` : '',
     major ? `<a class="btn sm" href="${qs({ major: false })}">Показать все мероприятия</a>` : '',
     country ? `<a class="btn sm" href="${qs({ country: '', city: '' })}">Показать по всему миру</a>` : '',
     past ? `<a class="btn sm" href="${qs({ past: false })}">Предстоящие</a>` : `<a class="btn sm" href="${qs({ past: true })}">Открыть архив</a>`,
     '<button class="btn sm primary" data-ne2>Предложить мероприятие</button>',
   ].filter(Boolean).join('');
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Мероприятия</h1><p class="muted">Фестивали, конкурсы, сходки и мастер-классы. Добавляют участники и организаторы.</p></div>
-    <button class="btn primary" id="ne">${ic.plus}Предложить мероприятие</button></div>
+  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Мероприятия</h1><p class="muted">Фестивали, баттлы, съёмки, сходки и мастер-классы. Добавляют участники и организаторы.</p></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="#/places">${ic.pin}Локации для съёмок</a><button class="btn primary" id="ne">${ic.plus}Предложить мероприятие</button></div></div>
     <div class="chips" role="group" aria-label="Когда" style="margin-bottom:6px"><a class="chip ${past ? '' : 'on'}" href="${qs({ past: false })}" aria-current="${!past}">Предстоящие</a><a class="chip ${past ? 'on' : ''}" href="${qs({ past: true })}" aria-current="${past}">Прошедшие</a>
       <a class="chip ${major ? 'on' : ''}" href="${qs({ major: !major })}"${major ? ' aria-current="true"' : ''}>★ Крупные фестивали</a></div>
+    ${types.length > 1 || type ? `<div class="chips" role="group" aria-label="Тип" style="margin-bottom:6px"><a class="chip ${!type ? 'on' : ''}" href="${qs({ type: '' })}">Все типы</a>${Object.entries(TYPES).filter(([k]) => types.includes(k) || k === type).map(([k, v]) => `<a class="chip ${k === type ? 'on' : ''}" href="${qs({ type: k })}">${v}</a>`).join('')}</div>` : ''}
     <div class="chips" style="margin-bottom:6px">${countryChips(events.map((e) => e.country), country, (c) => qs({ country: c, city: '' }))}</div>
     ${cities.length > 1 ? `<div class="chips" style="margin-bottom:6px"><a class="chip ${!city ? 'on' : ''}" href="${qs({ city: '' })}">Все города</a>${cities.map((c) => `<a class="chip ${c === city ? 'on' : ''}" href="${qs({ city: c })}">${esc(c)}</a>`).join('')}</div>` : ''}
     <p class="small muted ev-count" role="status">${list.length ? `Показано ${list.length} ${plural(list.length, 'мероприятие', 'мероприятия', 'мероприятий')}: ${filtersText}` : ''}</p>
     <div>${list.map((e) => {
       const own = state.me && (state.me.id === e.authorId || isMod(state.me));
-      const st = eventStatus(e.date, today);
+      const st = eventStatus(e, today);
       const where = [e.city, C.name(e.country)].filter(Boolean).join(', ');
-      return `<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''}" aria-label="${esc(e.title)}, ${esc(fullDate(e.date))}, ${st.text}">
-        <div class="date" aria-hidden="true"><b class="num">${+e.date.slice(8)}</b><span>${MONTHS[+e.date.slice(5, 7) - 1]}</span><span class="yr">${e.date.slice(0, 4)}</span></div>
+      const tm = timeText(e);
+      return `<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''} ${st.off ? 'is-off' : ''}" aria-label="${esc(e.title)}, ${esc(whenText(e))}, ${st.text}">
+        <div class="date" aria-hidden="true"><b class="num">${+e.date.slice(8)}${e.dateMode === 'range' ? '–' + +e.dateEnd.slice(8) : ''}</b><span>${MONTHS[+e.date.slice(5, 7) - 1]}</span><span class="yr">${e.dateMode === 'options' ? 'или позже' : e.date.slice(0, 4)}</span></div>
         <div style="min-width:0">
-          <div class="ev-meta"><span class="ev-status ${st.past ? 'past' : ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span>${e.major ? '<span class="pill major-pill">★ Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}</div>
-          <h2 class="h3">${esc(e.title)}</h2>
-          <p class="small ev-when">${esc(fullDate(e.date))}${where ? ` · ${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}` : ''}</p>
+          <div class="ev-meta"><span class="ev-status ${st.past ? 'past' : ''} ${st.cls || ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span>${e.status === 'open' && !st.past ? '<span class="pill ok-pill">Регистрация открыта</span>' : e.status === 'closed' && !st.past ? '<span class="pill">Регистрация закрыта</span>' : ''}${e.rulesMode !== 'fixed' ? `<span class="pill">${RULES[e.rulesMode][0]}</span>` : ''}${e.major ? '<span class="pill major-pill">★ Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}</div>
+          <h2 class="h3"><a class="ev-title" href="#/events/${e.id}">${esc(e.title)}</a></h2>
+          <p class="small ev-when">${esc(whenText(e))}${tm ? ` · ${esc(tm)}` : ''}${where ? ` · ${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}` : ''}</p>
           ${e.place ? `<div class="small muted ev-place"><span aria-hidden="true">${ic.pin}</span>${esc(e.place)}</div>` : ''}
           ${e.note ? `<p class="small ev-note">${linkifyNote(e.note)}</p>` : ''}
-          <p class="small muted ev-src">${e.link ? `Источник: сайт организатора, ${esc(CGUrls.displayHost(e.link))}` : 'Источник: участник Cosplaygram'}${e.author ? `, добавил(а) <a class="link" href="#/u/${encodeURIComponent(e.author)}">@${esc(e.author)}</a>` : ''}. Время и билеты уточняйте у организатора.</p>
-          <div class="acts">${st.past ? '' : `<button class="btn sm ${e.going ? 'on' : ''}" data-go="${e.id}" aria-pressed="${!!e.going}">${e.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${e.goingCount}</span></button>`}
-            ${st.past ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
-            ${e.link ? `<a class="btn sm ghost" href="${esc(e.link)}" target="_blank" rel="noopener noreferrer nofollow">${ic.link}Сайт мероприятия</a>` : ''}
+          ${e.capacity && !st.past ? `<p class="small ev-seats" data-seats="${e.id}">${seatsText(e)}</p>` : ''}
+          <div class="acts">${goBtn(e, st)}
+            <a class="btn sm ghost" href="#/events/${e.id}">Подробнее</a>
+            ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
             ${st.past || e.resultsCount ? `<button class="btn sm ${st.past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
             ${isMod(state.me) ? `<button class="btn sm ghost" data-major="${e.id}">${e.major ? 'Снять «крупный»' : '★ Крупный'}</button>` : ''}
-            ${own ? `<button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие «${esc(e.title)}»">${ic.trash}</button>` : ''}</div></div></article>`;
+            ${own ? `<button class="btn sm ghost" data-edite="${e.id}" aria-label="Изменить «${esc(e.title)}»">${ic.edit}</button><button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие «${esc(e.title)}»">${ic.trash}</button>` : ''}</div></div></article>`;
     }).join('') || `<div class="empty ev-empty"><h2>${past ? 'В архиве таких мероприятий нет' : 'Ближайших мероприятий пока нет'}</h2>
         <p>Фильтры: ${esc(filtersText)}. Измените фильтры или предложите мероприятие, о котором знаете.</p><div class="row">${emptyActions}</div></div>`}</div></div>`;
-  $('[data-ne2]')?.addEventListener('click', () => requireAuth(openNewEvent));
-  $('#ne').onclick = () => requireAuth(openNewEvent);
-  $$('[data-ics]').forEach((b) => (b.onclick = () => downloadIcs(events.find((e) => e.id === b.dataset.ics))));
-  $$('[data-go]').forEach((b) => (b.onclick = () => requireAuth(async () => {
-    try {
-      const r = await api(`/events/${b.dataset.go}/going`, { method: 'POST' });
-      b.classList.toggle('on', r.going);
-      b.setAttribute('aria-pressed', String(r.going));
-      b.innerHTML = `${r.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${r.goingCount}</span>`;
-      if (r.going) toast('Отлично! Добавьте мероприятие в календарь, чтобы не забыть');
-    } catch (e) { toast(e.message); }
-  })));
-  $$('[data-results]').forEach((b) => (b.onclick = () => { const e = events.find((x) => x.id === b.dataset.results); openResults(e, !!state.me && (state.me.id === e.authorId || isMod(state.me))); }));
+  $('[data-ne2]')?.addEventListener('click', () => requireAuth(() => openEventForm()));
+  $('#ne').onclick = () => requireAuth(() => openEventForm());
+  bindEventActions(view(), events);
   const op = events.find((x) => x.id === params.get('open'));
   if (op) openResults(op, !!state.me && (state.me.id === op.authorId || isMod(state.me)));
-  $$('[data-major]').forEach((b) => (b.onclick = async () => { await api(`/admin/events/${b.dataset.major}/major`, { method: 'POST' }); route(); }));
-  $$('[data-dele]').forEach((b) => (b.onclick = confirmTwice(async () => {
-    await api('/events/' + b.dataset.dele, { method: 'DELETE' });
-    toast('Мероприятие удалено');
-    route();
-  }, 'Нажмите ещё раз, чтобы удалить мероприятие')));
 }
+
+// Страница мероприятия: когда, где, расписание, регламент, условия участия, запись
+async function pageEvent(id) {
+  let e;
+  try { ({ event: e } = await api('/events/' + id)); }
+  catch (err) { view().innerHTML = `<div class="narrow"><div class="empty"><h2>Мероприятие не найдено</h2><p>${esc(err.message)}</p><a class="btn" href="#/events">Все мероприятия</a></div></div>`; return; }
+  const today = todayLocal(), st = eventStatus(e, today);
+  const own = state.me && (state.me.id === e.authorId || isMod(state.me));
+  const where = [e.place, e.city, C.name(e.country)].filter(Boolean).join(', ');
+  const tm = timeText(e);
+  const byDay = e.schedule.some((x) => x.day);
+  const sched = e.schedule.map((x) => `<li><span class="num">${esc(x.time || '—')}</span><span>${byDay && x.day ? `<small class="muted">${esc(shortDate(x.day))}</small>` : ''}${esc(x.title)}</span></li>`).join('');
+  view().innerHTML = `<div class="narrow ev-page"><a class="link small" href="#/events">${ic.back}Все мероприятия</a>
+    <div class="ev-meta" style="margin-top:10px"><span class="ev-status ${st.past ? 'past' : ''} ${st.cls || ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span>${e.major ? '<span class="pill major-pill">★ Крупный фестиваль</span>' : ''}</div>
+    <h1 style="margin:6px 0 14px">${esc(e.title)}</h1>
+    <dl class="ev-facts">
+      <div><dt>${ic.calendar}Когда</dt><dd>${esc(whenText(e))}${e.dateMode === 'options' ? '<small>Организатор выберет одну из дат и сообщит</small>' : ''}</dd></div>
+      ${tm ? `<div><dt>${ic.clock}Время</dt><dd>${esc(tm)}<small>Местное время площадки</small></dd></div>` : ''}
+      ${where ? `<div><dt>${ic.pin}Где</dt><dd>${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}</dd></div>` : ''}
+      <div><dt>${ic.users}Участники</dt><dd><span data-seats="${e.id}">${e.capacity ? seatsText(e) : `Записались ${e.goingCount}`}</span>${e.capacity ? '' : '<small>Без лимита мест</small>'}</dd></div>
+    </dl>
+    <div class="acts" style="margin:14px 0 20px">${goBtn(e, st)}
+      ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
+      ${e.link ? `<a class="btn sm ghost" href="${esc(e.link)}" target="_blank" rel="noopener noreferrer nofollow">${ic.link}Сайт мероприятия</a>` : ''}
+      ${st.past || e.resultsCount ? `<button class="btn sm" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
+      <button class="btn sm ghost" id="evShare">${ic.share}Поделиться</button>
+      ${own ? `<button class="btn sm ghost" data-edite="${e.id}">${ic.edit}Изменить</button><button class="btn sm ghost danger" data-dele="${e.id}">${ic.trash}Удалить</button>` : ''}</div>
+    ${e.status === 'cancelled' ? '<p class="notice">Организатор отменил мероприятие.</p>' : e.status === 'postponed' ? '<p class="notice">Организатор перенёс мероприятие. Новая дата появится здесь.</p>' : ''}
+    ${e.note ? `<section class="ev-sec"><h2 class="h4">О мероприятии</h2><p>${linkifyNote(e.note)}</p></section>` : ''}
+    ${e.schedule.length ? `<section class="ev-sec"><h2 class="h4">Расписание${e.rulesMode === 'preliminary' ? ' <span class="pill">предварительное</span>' : ''}</h2><ol class="ev-sched">${sched}</ol></section>` : ''}
+    ${e.conditions ? `<section class="ev-sec"><h2 class="h4">Условия участия</h2><p style="white-space:pre-wrap">${linkifyNote(e.conditions)}</p></section>` : ''}
+    <section class="ev-sec"><h2 class="h4">Регламент</h2><p><b>${RULES[e.rulesMode][0]}.</b> ${RULES[e.rulesMode][1]}</p>
+      ${e.rulesUrl ? `<p><a class="link" href="${esc(e.rulesUrl)}" target="_blank" rel="noopener noreferrer nofollow">${ic.link}Подробные правила — ${esc(CGUrls.displayHost(e.rulesUrl))}</a></p>` : ''}</section>
+    <p class="small muted ev-src">${e.link ? `Источник: сайт организатора, ${esc(CGUrls.displayHost(e.link))}` : 'Источник: участник Cosplaygram'}${e.author ? `, добавил(а) <a class="link" href="#/u/${encodeURIComponent(e.author)}">@${esc(e.author)}</a>` : ''}. Билеты и последние изменения уточняйте у организатора.</p></div>`;
+  bindEventActions(view(), [e], () => route());
+  $('#evShare').onclick = () => share(`#/events/${e.id}`, e.title);
+  document.title = `${e.title} — Cosplaygram`;
+}
+
 async function openResults(e, canEdit) {
   const o = openOverlay(sheet('Итоги', `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px"><p class="muted"><b style="color:var(--ink)">${esc(e.title)}</b> · ${+e.date.slice(8)} ${MONTHS[+e.date.slice(5, 7) - 1]} ${e.date.slice(0, 4)}</p>
       <button class="btn sm" id="rsSh">${ic.share}Поделиться</button></div>
@@ -2868,7 +2998,7 @@ async function openResults(e, canEdit) {
     const dl = $('#rsNoms', o); if (dl) dl.innerHTML = noms.map((n) => `<option value="${esc(n)}">`).join('');
     $$('[data-drs]', o).forEach((b) => (b.onclick = async () => draw((await api('/results/' + b.dataset.drs, { method: 'DELETE' })).results)));
   };
-  $('#rsSh', o).onclick = () => share(`#/e/${e.id}`, `${e.title} — итоги`);
+  $('#rsSh', o).onclick = () => share(`#/events/${e.id}`, `${e.title} — итоги`);
   draw((await api(`/events/${e.id}/results`)).results);
   $('#rsF', o)?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -2881,32 +3011,101 @@ async function openResults(e, canEdit) {
     } catch (x) { err.textContent = x.message; err.hidden = false; }
   });
 }
-function openNewEvent() {
-  const o = openOverlay(sheet('Новое мероприятие', `<form class="form" id="neF" novalidate>
-    <div class="field"><label for="ne-t">Название</label><input class="input" id="ne-t" name="title" required maxlength="120"></div>
-    <div class="row"><div class="field"><label for="ne-d">Дата</label><input class="input" id="ne-d" type="date" name="date" required min="${todayLocal()}"></div>
-      <div class="field"><label for="ne-ty">Тип</label><select class="input" id="ne-ty" name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div></div>
-    <div class="row"><div class="field"><label for="ne-co">Страна</label><select class="input" id="ne-co" name="country">${countryOptions(state.me?.country || '', 'Онлайн или не указана')}</select></div>
-      <div class="field"><label for="ne-c">Город</label><input class="input" id="ne-c" name="city" value="${esc(state.me?.city || '')}" maxlength="40"></div></div>
-    <div class="field"><label for="ne-p">Место</label><input class="input" id="ne-p" name="place" maxlength="120" placeholder="Площадка или адрес"></div>
-    <div class="field"><label for="ne-l">Сайт мероприятия или страница организатора <span class="muted">(необязательно)</span></label><input class="input" id="ne-l" name="link" type="url" inputmode="url" placeholder="https://"></div>
-    <div class="field"><label for="ne-n">Описание</label><textarea class="input" id="ne-n" name="note" maxlength="300" placeholder="Номинации, взнос, как участвовать"></textarea></div>
-    ${isMod(state.me) ? '<label class="check"><input type="checkbox" name="major" value="1"> ★ Крупный фестиваль</label>' : ''}
-    <p class="error" id="neE" role="alert" hidden></p><button class="btn primary lg block">Добавить мероприятие</button></form>`));
-  $('#neF', o).onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = Object.fromEntries(new FormData(e.target));
-    const err = $('#neE', o);
+// Форма мероприятия — одна для создания и редактирования (e — мероприятие для правки)
+function openEventForm(e = null) {
+  const edit = !!e;
+  const v = e || { dateMode: 'exact', rulesMode: 'fixed', status: '', schedule: [], dateOptions: [], type: 'festival' };
+  const min = edit ? '' : `min="${todayLocal()}"`;
+  const opts = edit && v.dateMode === 'options' ? [v.date, ...v.dateOptions] : ['', ''];
+  const durH = v.durationMin ? Math.floor(v.durationMin / 60) : '', durM = v.durationMin ? v.durationMin % 60 : '';
+  const schedRow = (x = {}, i = 0) => `<div class="sched-row"><input class="input num" type="time" data-st="time" value="${esc(x.time || '')}" aria-label="Время пункта ${i + 1}">
+    <input class="input" data-st="title" maxlength="140" value="${esc(x.title || '')}" placeholder="Что происходит" aria-label="Пункт расписания ${i + 1}">
+    <button type="button" class="iconbtn" data-rmsched aria-label="Убрать пункт">${ic.close}</button></div>`;
+  const o = openOverlay(sheet(edit ? 'Изменить мероприятие' : 'Новое мероприятие', `<form class="form" id="neF" novalidate>
+    <div class="field"><label for="ne-t">Название</label><input class="input" id="ne-t" name="title" required maxlength="120" value="${esc(v.title || '')}"></div>
+    <div class="field"><label for="ne-ty">Тип</label><select class="input" id="ne-ty" name="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+
+    <fieldset class="field ne-group"><legend class="label">Даты</legend>
+      <div class="seg" role="radiogroup" aria-label="Как указать даты">${[['exact', 'Точная дата'], ['range', 'Несколько дней подряд'], ['options', 'Варианты дат']].map(([k, t]) => `<label><input type="radio" name="dateMode" value="${k}" ${v.dateMode === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      <div class="row" data-dm="exact range"><div class="field"><label for="ne-d" data-dlabel>Дата</label><input class="input" id="ne-d" type="date" name="date" ${min} value="${v.dateMode !== 'options' ? esc(v.date || '') : ''}"></div>
+        <div class="field" data-dm="range"><label for="ne-de">По</label><input class="input" id="ne-de" type="date" name="dateEnd" ${min} value="${esc(v.dateEnd || '')}"></div></div>
+      <div data-dm="options"><p class="hint">Организатор ещё выбирает: укажите 2–6 возможных дат. Участники увидят «Одна из дат».</p>
+        <div id="neOpts" class="ne-opts">${opts.map((d, i) => `<input class="input" type="date" data-opt ${min} value="${esc(d || '')}" aria-label="Возможная дата ${i + 1}">`).join('')}</div>
+        <button type="button" class="btn sm ghost" id="neAddOpt">${ic.plus}Ещё дата</button></div>
+    </fieldset>
+
+    <fieldset class="field ne-group"><legend class="label">Время <span class="muted">(необязательно, местное время площадки)</span></legend>
+      <div class="row"><div class="field"><label for="ne-st">Начало</label><input class="input num" id="ne-st" type="time" name="startTime" value="${esc(v.startTime || '')}"></div>
+        <div class="field"><label for="ne-et">Окончание</label><input class="input num" id="ne-et" type="time" name="endTime" value="${esc(v.endTime || '')}"></div></div>
+      <div class="row" id="neDurRow"><div class="field"><label for="ne-dh">Или продолжительность, ч</label><input class="input num" id="ne-dh" type="number" min="0" max="336" inputmode="numeric" name="durH" value="${durH}"></div>
+        <div class="field"><label for="ne-dmn">мин</label><input class="input num" id="ne-dmn" type="number" min="0" max="59" step="5" inputmode="numeric" name="durM" value="${durM}"></div></div>
+    </fieldset>
+
+    <div class="row"><div class="field"><label for="ne-co">Страна</label><select class="input" id="ne-co" name="country">${countryOptions(edit ? v.country || '' : state.me?.country || '', 'Онлайн или не указана')}</select></div>
+      <div class="field"><label for="ne-c">Город</label><input class="input" id="ne-c" name="city" value="${esc(edit ? v.city || '' : state.me?.city || '')}" maxlength="40"></div></div>
+    <div class="field"><label for="ne-p">Место</label><input class="input" id="ne-p" name="place" maxlength="120" placeholder="Площадка или адрес" value="${esc(v.place || '')}"></div>
+    <div class="field"><label for="ne-n">Коротко о мероприятии</label><textarea class="input" id="ne-n" name="note" maxlength="300" placeholder="Что будет, для кого">${esc(v.note || '')}</textarea></div>
+
+    <fieldset class="field ne-group"><legend class="label">Расписание <span class="muted">(необязательно)</span></legend>
+      <div id="neSched">${v.schedule.map(schedRow).join('')}</div>
+      <button type="button" class="btn sm ghost" id="neAddSched">${ic.plus}Пункт расписания</button></fieldset>
+
+    <div class="field"><label for="ne-cond">Условия участия <span class="muted">(необязательно)</span></label><textarea class="input" id="ne-cond" name="conditions" maxlength="1500" placeholder="Взнос, возраст, требования к костюму, что взять с собой">${esc(v.conditions || '')}</textarea></div>
+    <div class="row"><div class="field"><label for="ne-ru">Регламент</label><select class="input" id="ne-ru" name="rulesMode">${Object.entries(RULES).map(([k, [t]]) => `<option value="${k}" ${k === v.rulesMode ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="field"><label for="ne-cap">Лимит участников</label><input class="input num" id="ne-cap" type="number" min="1" max="100000" inputmode="numeric" name="capacity" placeholder="Без лимита" value="${v.capacity || ''}"></div></div>
+    <div class="field"><label for="ne-rl">Ссылка на подробные правила <span class="muted">(необязательно)</span></label><input class="input" id="ne-rl" name="rulesUrl" type="url" inputmode="url" placeholder="https://" value="${esc(v.rulesUrl || '')}"></div>
+    <div class="field"><label for="ne-l">Сайт мероприятия или страница организатора <span class="muted">(необязательно)</span></label><input class="input" id="ne-l" name="link" type="url" inputmode="url" placeholder="https://" value="${esc(v.link || '')}"></div>
+    <div class="field"><label for="ne-sts">Статус</label><select class="input" id="ne-sts" name="status">${Object.entries(EV_STATUS).map(([k, t]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <span class="hint">«Регистрация закрыта» и «Отменено» не дают новым участникам нажать «Пойду». Уже записавшиеся остаются.</span></div>
+    ${isMod(state.me) ? `<label class="check"><input type="checkbox" name="major" value="1" ${v.major ? 'checked' : ''}> ★ Крупный фестиваль</label>` : ''}
+    <p class="error" id="neE" role="alert" hidden></p><button class="btn primary lg block" id="neB">${edit ? 'Сохранить изменения' : 'Добавить мероприятие'}</button></form>`));
+  const f = $('#neF', o), err = $('#neE', o);
+  const showMode = () => {
+    const m = f.dateMode.value;
+    $$('[data-dm]', o).forEach((x) => (x.hidden = !x.dataset.dm.split(' ').includes(m)));
+    $('[data-dlabel]', o).textContent = m === 'range' ? 'С' : 'Дата';
+  };
+  $$('[name=dateMode]', o).forEach((r) => (r.onchange = showMode));
+  showMode();
+  // продолжительность нужна, только если не указано окончание
+  const syncDur = () => { $('#neDurRow', o).hidden = !!f.endTime.value; };
+  f.endTime.oninput = syncDur; syncDur();
+  $('#neAddOpt', o).onclick = () => {
+    if ($$('[data-opt]', o).length >= 6) return toast('Не больше 6 вариантов');
+    $('#neOpts', o).insertAdjacentHTML('beforeend', `<input class="input" type="date" data-opt ${min} aria-label="Возможная дата">`);
+  };
+  $('#neAddSched', o).onclick = () => {
+    if ($$('.sched-row', o).length >= 30) return toast('Не больше 30 пунктов');
+    $('#neSched', o).insertAdjacentHTML('beforeend', schedRow({}, $$('.sched-row', o).length));
+    $('#neSched .sched-row:last-child [data-st=time]', o).focus();
+  };
+  $('#neSched', o).onclick = (ev) => { if (ev.target.closest('[data-rmsched]')) ev.target.closest('.sched-row').remove(); };
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
     err.hidden = true;
-    if (!fd.title.trim() || !fd.date) { err.textContent = 'Укажите название и дату'; err.hidden = false; return; }
-    if (fd.date < todayLocal()) { err.textContent = 'Дата уже прошла. Выберите сегодняшнюю или будущую.'; err.hidden = false; return; }
-    if (fd.link && !/^https?:\/\//.test(fd.link)) fd.link = 'https://' + fd.link;
+    const fail = (m) => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
+    const fd = Object.fromEntries(new FormData(f));
+    const body = { ...fd, dateOptions: $$('[data-opt]', o).map((x) => x.value).filter(Boolean),
+      schedule: $$('.sched-row', o).map((r) => ({ time: $('[data-st=time]', r).value, title: $('[data-st=title]', r).value.trim() })).filter((x) => x.title),
+      durationMin: fd.endTime ? 0 : (+fd.durH || 0) * 60 + (+fd.durM || 0), major: !!fd.major };
+    delete body.durH; delete body.durM;
+    // проверки до отправки — те же, что на сервере, чтобы ошибка была видна сразу
+    if (!body.title.trim()) return fail('Укажите название');
+    if (body.dateMode === 'options' && body.dateOptions.length < 2) return fail('Укажите хотя бы две возможные даты');
+    if (body.dateMode !== 'options' && !body.date) return fail('Укажите дату');
+    if (body.dateMode === 'range' && (!body.dateEnd || body.dateEnd <= body.date)) return fail('Дата окончания должна быть позже даты начала');
+    if (!edit && (body.dateMode === 'options' ? body.dateOptions.every((d) => d < todayLocal()) : body.date < todayLocal())) return fail('Дата уже прошла. Выберите сегодняшнюю или будущую');
+    if (body.endTime && !body.startTime) return fail('Укажите и время начала');
+    if (body.startTime && body.endTime && body.endTime <= body.startTime && body.dateMode !== 'range') return fail('Время окончания должно быть позже начала');
+    for (const k of ['link', 'rulesUrl']) if (body[k] && !/^https?:\/\//.test(body[k])) body[k] = 'https://' + body[k];
+    const btn = $('#neB', o);
+    btn.disabled = true;
     try {
-      await api('/events', { body: fd });
+      const r = edit ? await api('/events/' + e.id, { method: 'PUT', body }) : await api('/events', { body });
       closeOverlay({ silent: true });
-      toast('Мероприятие добавлено');
-      route();
-    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      toast(edit ? 'Изменения сохранены' : 'Мероприятие добавлено');
+      if (edit) route(); else location.hash = '#/events/' + r.id;
+    } catch (x) { btn.disabled = false; fail(x.message); }
   };
 }
 
@@ -3171,10 +3370,12 @@ async function pageAdmin() {
     <div id="modQ" class="section"><div class="skel" style="height:120px"></div></div>
     <section class="section"><h2 style="margin-bottom:6px">Персонажи от участников</h2><p class="muted small" style="margin-bottom:12px">Свои персонажи, которых участники предложили в общий каталог. После одобрения появятся у всех в выборе стиля.</p>
       <div class="list" id="adThemes"><div class="skel" style="height:80px"></div></div></section>
+    <section class="section"><h2 style="margin-bottom:6px">Каталог музыки для видео</h2><div id="adTracks"><div class="skel" style="height:80px"></div></div></section>
     <section class="section"><h2>Обложки персонажей</h2><p class="muted small" style="margin:6px 0 12px">Фото на карточке персонажа. Подходит только фото косплея, на которое есть права: своё, с письменного разрешения автора или под свободной лицензией. Официальные арты, кадры и скриншоты не принимаются. Без автора, лицензии и ссылки на источник обложка не показывается.</p>
       <div class="char-grid" id="adChars"></div><input type="file" id="adFile" accept="image/*" hidden></section>
   </div>`;
   bindCards(view());
+  adminTracks($('#adTracks'));
   const drawUsers = (users) => {
     $('#auL').innerHTML = users.map((u) => {
       const locked = u.role === 'dev' && !dev, self = u.id === state.me.id;
@@ -3391,10 +3592,10 @@ async function route() {
   if (parts[0] === 'login' || parts[0] === 'register') { location.replace(safeNext(params.get('next')) || '#/'); return; }
   if (parts[0] === 'plans') { pagePlans(); document.title = 'Подписки — Cosplaygram'; return; }
   const pages = {
-    '': () => pageFeed(params), process: pageProcess, search: () => pageSearch(params), people: () => pagePeople(params),
+    '': () => pageFeed(params), process: () => pageProcess(params), search: () => pageSearch(params), people: () => pagePeople(params),
     u: () => pageProfile(decodeURIComponent(parts[1] || '')), p: () => pagePost(parts[1]), saved: pageSaved, settings: pageSettings,
     notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : '', params),
-    forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => pageEvents(params), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
+    forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => (parts[1] ? pageEvent(parts[1]) : pageEvents(params)), e: () => pageEvent(parts[1]), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
   };
   const fn = pages[parts[0] || ''];
   try {

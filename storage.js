@@ -41,4 +41,28 @@ async function upload(id, mime, buf) {
   return `${SB}/storage/v1/object/public/images/${file}`;
 }
 
-module.exports = { enabled, kind, ensureBucket, upload };
+// Видео и аудио (видео о создании косплея, треки каталога музыки). В Cloudinary они живут в разделе video
+const MEDIA_EXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/wav': 'wav' };
+async function uploadMedia(id, mime, buf) {
+  if (kind === 'cloudinary') {
+    const [, key, secret, cloud] = CL;
+    const ts = Math.floor(Date.now() / 1000);
+    const params = { folder: 'cosplaygram-media', overwrite: 'true', public_id: id, timestamp: String(ts) };
+    const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ ...params, api_key: key, signature: crypto.createHash('sha1').update(toSign + secret).digest('hex') })) form.append(k, v);
+    form.append('file', new Blob([buf], { type: mime }), `${id}.${MEDIA_EXT[mime] || 'bin'}`);
+    const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/video/upload`, { method: 'POST', body: form });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.secure_url) throw new Error(`Cloudinary ${r.status}: ${j.error?.message || ''}`);
+    return j.secure_url;
+  }
+  const file = `media/${id}.${MEDIA_EXT[mime] || 'bin'}`;
+  const r = await fetch(`${SB}/storage/v1/object/images/${file}`, {
+    method: 'POST', headers: sbHeaders({ 'Content-Type': mime, 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }), body: buf,
+  });
+  if (!r.ok) throw new Error(`Supabase Storage ${r.status}: ${(await r.text()).slice(0, 160)}`);
+  return `${SB}/storage/v1/object/public/images/${file}`;
+}
+
+module.exports = { enabled, kind, ensureBucket, upload, uploadMedia, MEDIA_EXT };

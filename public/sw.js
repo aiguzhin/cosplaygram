@@ -1,7 +1,7 @@
 // Cosplaygram service worker: сайт можно установить на телефон.
 // Всегда сначала сеть; кэш — только запасной вариант без интернета. Запросы к API и голосовые не кэшируются.
 const CACHE = 'cg-v48';
-const SHELL = ['/', '/styles.css?v=48', '/countries.js?v=48', '/i18n.js?v=48', '/themes.js?v=48', '/app.js?v=48', '/safety.js?v=48', '/favicon.svg?v=48', '/icon-192.png'];
+const SHELL = ['/', '/styles.css?v=48', '/countries.js?v=48', '/i18n.js?v=48', '/themes.js?v=48', '/app.js?v=48', '/safety.js?v=48', '/video.js?v=48', '/catalog.js?v=48', '/favicon.svg?v=48', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -13,7 +13,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/voice/')) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || /^\/(voice|video|track)\//.test(url.pathname)) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {
