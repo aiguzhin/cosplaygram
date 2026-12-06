@@ -160,6 +160,7 @@ const ic = {
   eye: I('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeOff: I('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   send: I('<path d="M4 12h15M13 6l6 6-6 6"/>'),
+  tag: I('<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.3 6.3a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/>'),
   clock: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   video: I('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/>'),
   mic: I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/>'),
@@ -256,7 +257,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=48" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=49" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -708,6 +709,7 @@ const NAV = [
   { k: 'events', href: '#/events', label: 'Мероприятия', icon: 'calendar' },
   { k: 'forum', href: '#/forum', label: 'Форум', icon: 'forum' },
   { k: 'people', href: '#/people', label: 'Люди', icon: 'users' },
+  { k: 'market', href: '#/market', label: 'Барахолка и прокат', icon: 'tag', rail: true },
   { k: 'messages', href: '#/messages', label: 'Сообщения', icon: 'mail', rail: true, count: () => state.unreadDm },
   { k: 'notifications', href: '#/notifications', label: 'Уведомления', icon: 'bell', rail: true, count: () => state.unread },
 ];
@@ -760,6 +762,8 @@ function openMenu() {
     <div class="sep mob-only"></div>
     <a href="#/forum" class="mob-only">${ic.forum}Форум</a>
     <a href="#/people" class="mob-only">${ic.users}Люди</a>
+    <a href="#/market" class="mob-only">${ic.tag}Барахолка и прокат</a>
+    <a href="#/places" class="mob-only">${ic.pin}Локации для съёмок</a>
     <div class="sep"></div>
     <button class="mi" data-act="picker">${ic.palette}Выбор темы<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
     <a href="#/settings">${ic.gear}Настройки профиля</a>
@@ -1783,7 +1787,8 @@ async function pageProcess(params = new URLSearchParams()) {
 /* ================= поиск и мастера ================= */
 const personItem = (u) => `<a class="item" href="${userLink(u)}">${ava(u, 46)}<span style="min-width:0"><h2 class="h3">${esc(u.name)}${vmark(u)}</h2>
   <span class="meta">${kindOf(u).icon} ${kindOf(u).name} · @${esc(u.username)}${u.specialty ? ' · ' + esc(u.specialty) : ''}${place(u) ? ' · ' + place(u) : ''}</span>
-  ${u.ordersOpen || u.reviews ? `<span class="meta" style="display:block">${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span> ' : ''}${u.reviews ? rateText(u.rating, u.reviews) : ''}</span>` : ''}</span>
+  ${u.ordersOpen || u.reviews || u.priceFrom ? `<span class="meta" style="display:block">${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span> ' : ''}${u.priceFrom ? `<b class="num pf">${priceText(u.priceFrom)}</b> ` : ''}${u.reviews ? rateText(u.rating, u.reviews) : ''}</span>` : ''}
+  ${u.portfolio?.length ? `<span class="pf-strip" aria-label="Портфолио: ${u.portfolio.length} ${plural(u.portfolio.length, 'работа', 'работы', 'работ')}">${u.portfolio.map((im) => `<img src="${esc(im)}" alt="" loading="lazy">`).join('')}</span>` : ''}</span>
   ${u.followers != null ? `<span class="count-b"><b class="num">${u.followers}</b>${plural(u.followers, 'подписчик', 'подписчика', 'подписчиков')}</span>` : `<span class="muted" style="width:18px;display:inline-flex">${ic.right}</span>`}</a>`;
 
 async function pageSearch(params) {
@@ -1805,6 +1810,8 @@ async function pagePeople(params) {
   const city = params.get('city') || '';
   const onlyOrders = params.get('orders') === '1';
   const kind = KINDS[params.get('kind')] ? params.get('kind') : '';
+  // у мастеров и фотографов: только с ценами / с портфолио и сортировка по цене
+  const withPrice = params.get('price') === '1', withPf = params.get('pf') === '1', sort = params.get('sort') === 'price' ? 'price' : '';
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>${kind ? KINDS[kind].many : 'Люди'}</h1></div></div><p class="muted" role="status">Загружаем каталог…</p></div>`;
   let users;
   try {
@@ -1815,21 +1822,41 @@ async function pagePeople(params) {
     $('#ppRetry').onclick = () => route();
     return;
   }
-  const href = (o) => { const q = new URLSearchParams(); if (o.kind ?? kind) q.set('kind', o.kind ?? kind); if (o.country) q.set('country', o.country); if (o.city) q.set('city', o.city); const s = q.toString(); return '#/people' + (s ? '?' + s : ''); };
-  const inCountry = users.filter((u) => (!country || u.country === country) && (!onlyOrders || u.ordersOpen));
-  const kindChips = `<div class="chips" style="margin-bottom:8px" role="group" aria-label="Роль"><a class="chip ${!kind ? 'on' : ''}" href="${href({ kind: '', country })}">Все</a>${Object.entries(KINDS).map(([k, v]) => `<a class="chip ${k === kind ? 'on' : ''}" href="${href({ kind: k, country })}">${v.icon} ${v.many}</a>`).join('')}</div>`;
-  const cities = country ? [...new Set(inCountry.map((u) => u.city).filter(Boolean))] : [];
+  const href = (o) => {
+    const v = { kind, country, city, orders: onlyOrders, price: withPrice, pf: withPf, sort, ...o };
+    const q = new URLSearchParams();
+    if (v.kind) q.set('kind', v.kind);
+    if (v.country) q.set('country', v.country);
+    if (v.city) q.set('city', v.city);
+    if (v.orders) q.set('orders', '1');
+    if (v.price) q.set('price', '1');
+    if (v.pf) q.set('pf', '1');
+    if (v.sort) q.set('sort', v.sort);
+    const s = q.toString();
+    return '#/people' + (s ? '?' + s : '');
+  };
+  const inCountry = users.filter((u) => (!country || u.country === country) && (!onlyOrders || u.ordersOpen) && (!withPrice || u.priceFrom) && (!withPf || u.portfolio?.length));
+  const kindChips = `<div class="chips" style="margin-bottom:8px" role="group" aria-label="Роль"><a class="chip ${!kind ? 'on' : ''}" href="${href({ kind: '', price: false, pf: false, sort: '' })}">Все</a>${Object.entries(KINDS).map(([k, v]) => `<a class="chip ${k === kind ? 'on' : ''}" href="${href({ kind: k, ...(SELLERS.includes(k) ? {} : { price: false, pf: false, sort: '', orders: false }) })}">${v.icon} ${v.many}</a>`).join('')}</div>`;
+  // город — по всему каталогу (с выбранной страной — только её города), по числу участников
+  const cityCount = {};
+  for (const u of inCountry) if (u.city) cityCount[u.city] = (cityCount[u.city] || 0) + 1;
+  const cities = Object.entries(cityCount).sort((a, b) => b[1] - a[1]).map(([c]) => c).slice(0, 14);
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>${kind ? KINDS[kind].many : 'Люди'}</h1><p class="muted">${kind ? KINDS[kind].sub : 'Косплееры, мастера, фотографы, организаторы и зрители.'}</p></div>${state.me ? '<button class="btn sm" id="ppSugg">Рекомендации</button>' : ''}</div>
     <input class="input" id="pq" type="search" placeholder="Имя, ник или специальность" aria-label="Найти человека" style="margin-bottom:10px">
     ${kindChips}
-    ${!kind || SELLERS.includes(kind) ? `<div class="chips" style="margin-bottom:8px"><a class="chip ${onlyOrders ? 'on' : ''}" href="${onlyOrders ? href({ country }) : href({ country }) + (href({ country }).includes('?') ? '&' : '?') + 'orders=1'}">${ic.bag}Принимают заказы</a></div>` : ''}
-    <div class="chips" style="margin-bottom:8px">${countryChips(users.map((u) => u.country), country, (c) => { const h = href({ country: c }); return h + (onlyOrders ? (h.includes('?') ? '&' : '?') + 'orders=1' : ''); })}</div>
-    ${cities.length > 1 ? `<div class="chips" style="margin-bottom:8px"><a class="chip ${!city ? 'on' : ''}" href="${href({ country })}">Все города</a>${cities.map((c) => `<a class="chip ${c === city ? 'on' : ''}" href="${href({ country, city: c })}">${esc(c)}</a>`).join('')}</div>` : ''}
+    ${!kind || SELLERS.includes(kind) ? `<div class="chips" style="margin-bottom:8px" role="group" aria-label="Заказы и цены"><a class="chip ${onlyOrders ? 'on' : ''}" href="${href({ orders: !onlyOrders })}"${onlyOrders ? ' aria-current="true"' : ''}>${ic.bag}Принимают заказы</a>
+      ${SELLERS.includes(kind) ? `<a class="chip ${withPrice ? 'on' : ''}" href="${href({ price: !withPrice })}"${withPrice ? ' aria-current="true"' : ''}>С ценами</a><a class="chip ${withPf ? 'on' : ''}" href="${href({ pf: !withPf })}"${withPf ? ' aria-current="true"' : ''}>С портфолио</a>
+        <a class="chip ${sort ? 'on' : ''}" href="${href({ sort: sort ? '' : 'price', price: sort ? withPrice : true })}"${sort ? ' aria-current="true"' : ''}>Сначала дешевле</a>` : ''}
+      ${kind === 'photographer' ? `<a class="chip" href="#/places">${ic.pin}Локации для съёмок</a>` : ''}</div>` : ''}
+    <div class="chips" style="margin-bottom:8px">${countryChips(users.map((u) => u.country), country, (c) => href({ country: c, city: '' }))}</div>
+    ${cities.length > 1 ? `<div class="chips" style="margin-bottom:8px" role="group" aria-label="Город"><a class="chip ${!city ? 'on' : ''}" href="${href({ city: '' })}">Все города</a>${cities.map((c) => `<a class="chip ${c === city ? 'on' : ''}" href="${href({ city: c })}">${esc(c)}</a>`).join('')}</div>` : ''}
     <div class="list" id="pl"></div></div>`;
   const draw = () => {
     const t = $('#pq').value.trim().toLowerCase();
     const list = inCountry.filter((u) => (!city || u.city === city) && (!t || [u.name, u.username, u.specialty, u.city, C.name(u.country)].join(' ').toLowerCase().includes(t)));
-    const filtered = kind || country || city || onlyOrders;
+    // цены в разных валютах не сравниваем: сначала тенге, внутри — по возрастанию
+    if (sort) list.sort((a, b) => (a.priceFrom?.currency === b.priceFrom?.currency ? (a.priceFrom?.price || 1e12) - (b.priceFrom?.price || 1e12) : (a.priceFrom?.currency || 'ZZZ').localeCompare(b.priceFrom?.currency || 'ZZZ')));
+    const filtered = kind || country || city || onlyOrders || withPrice || withPf;
     $('#pl').innerHTML = list.map(personItem).join('') || `<div class="empty"><p>${t
       ? `По запросу «${esc(t)}» никого не нашли. Проверьте написание или поищите по городу.`
       : `${kind ? KINDS[kind].many + ' с такими фильтрами' : 'Участники с такими фильтрами'} пока не зарегистрированы.`}</p>
@@ -2639,7 +2666,7 @@ function openNewMessage() {
 }
 
 /* ================= уведомления ================= */
-const NTEXT = { theme_ok: 'одобрил(а) вашего персонажа — теперь он в общем каталоге', theme_no: 'не одобрил(а) вашего персонажа для общего каталога — он остался у вас', order: 'отправил(а) вам заявку на заказ', order_accepted: 'принял(а) ваш заказ в работу', order_declined: 'отклонил(а) ваш заказ', order_done: 'отметил(а) заказ выполненным — оставьте отзыв', order_cancelled: 'отменил(а) заказ', review: 'оставил(а) отзыв о вашей работе', like: 'отметил(а) вашу работу', comment: 'прокомментировал(а) вашу работу', follow: 'подписался(-ась) на вас', reply: 'ответил(а) в вашей теме' };
+const NTEXT = { theme_ok: 'одобрил(а) вашего персонажа — теперь он в общем каталоге', theme_no: 'не одобрил(а) вашего персонажа для общего каталога — он остался у вас', order: 'отправил(а) вам заявку на заказ', order_accepted: 'принял(а) ваш заказ в работу', order_declined: 'отклонил(а) ваш заказ', order_done: 'отметил(а) заказ выполненным — оставьте отзыв', order_cancelled: 'отменил(а) заказ', order_deadline: 'изменил(а) срок выполнения заказа', review: 'оставил(а) отзыв о вашей работе', like: 'отметил(а) вашу работу', comment: 'прокомментировал(а) вашу работу', follow: 'подписался(-ась) на вас', reply: 'ответил(а) в вашей теме' };
 async function pageNotifications() {
   const { items } = await api('/notifications');
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Уведомления</h1></div></div>
@@ -3130,28 +3157,74 @@ function openOrder(u, services, serviceId) {
   };
 }
 const OST = { new: 'Новая заявка', accepted: 'В работе', declined: 'Отклонён', done: 'Выполнен', cancelled: 'Отменён' };
+const ACTIVE_ORDER = ['new', 'accepted'];
+const dmy = (iso) => iso.split('-').reverse().join('.');
+// Срок словами: «через 5 дней», «сегодня», «просрочен на 2 дня» — только пока заказ не завершён
+function dueText(iso, active) {
+  if (!iso) return '';
+  if (!active) return dmy(iso);
+  const days = Math.round((Date.parse(iso) - Date.parse(todayLocal())) / 864e5);
+  if (days < 0) return `${dmy(iso)} — <b class="due-late">просрочен на ${-days} ${plural(-days, 'день', 'дня', 'дней')}</b>`;
+  if (days === 0) return `${dmy(iso)} — <b class="due-soon">сегодня</b>`;
+  return `${dmy(iso)} — ${days <= 3 ? `<b class="due-soon">через ${days} ${plural(days, 'день', 'дня', 'дней')}</b>` : `через ${days} ${plural(days, 'день', 'дня', 'дней')}`}`;
+}
+// Шкала статуса: заявка → в работе → выполнен (отказ и отмена — отдельной пометкой)
+function orderSteps(o) {
+  if (o.status === 'declined' || o.status === 'cancelled') return `<p class="ord-stop small">${o.status === 'declined' ? 'Мастер отклонил заявку' : 'Заказ отменён'} · ${ago(o.updatedAt)}</p>`;
+  const steps = [['new', 'Заявка', o.createdAt], ['accepted', 'В работе', o.acceptedAt], ['done', 'Выполнен', o.doneAt]];
+  const cur = steps.findIndex(([k]) => k === o.status);
+  return `<ol class="ord-steps" aria-label="Статус: ${OST[o.status]}">${steps.map(([k, t, at], i) => `<li class="${i < cur ? 'done' : i === cur ? 'cur' : ''}"${i === cur ? ' aria-current="step"' : ''}><span>${t}</span>${at && i <= cur ? `<small>${new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</small>` : ''}</li>`).join('')}</ol>`;
+}
 async function pageOrders(params) {
   const { incoming, outgoing } = await api('/orders');
   const tab = params.get('t') || (incoming.length || !outgoing.length ? 'in' : 'out');
-  const list = tab === 'in' ? incoming : outgoing;
+  const show = params.get('s') === 'closed' ? 'closed' : 'active';
+  const all = tab === 'in' ? incoming : outgoing;
+  const list = all.filter((o) => (show === 'active' ? ACTIVE_ORDER.includes(o.status) : !ACTIVE_ORDER.includes(o.status)));
+  const nActive = all.filter((o) => ACTIVE_ORDER.includes(o.status)).length;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Заказы</h1><p class="muted">Заявки мастерам и от заказчиков.</p></div>
       <a class="btn" href="#/people?kind=master&orders=1">${ic.users}Найти мастера</a></div>
     <div class="tabs-line" role="group" aria-label="Заказы"><a class="${tab === 'in' ? 'on' : ''}" href="#/orders?t=in"${tab === 'in' ? ' aria-current="page"' : ''}>Мне заказали · ${incoming.length}</a><a class="${tab === 'out' ? 'on' : ''}" href="#/orders?t=out"${tab === 'out' ? ' aria-current="page"' : ''}>Мои заказы · ${outgoing.length}</a></div>
+    <div class="chips" role="group" aria-label="Какие заказы" style="margin:10px 0"><a class="chip ${show === 'active' ? 'on' : ''}" href="#/orders?t=${tab}"${show === 'active' ? ' aria-current="true"' : ''}>Активные · ${nActive}</a><a class="chip ${show === 'closed' ? 'on' : ''}" href="#/orders?t=${tab}&s=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Завершённые · ${all.length - nActive}</a></div>
     <div>${list.map((o) => {
       const other = tab === 'in' ? o.client : o.master;
+      const active = ACTIVE_ORDER.includes(o.status);
       const acts = tab === 'in'
-        ? (o.status === 'new' ? `<button class="btn sm primary" data-st="accepted" data-id="${o.id}">Принять</button><button class="btn sm ghost" data-st="declined" data-id="${o.id}">Отклонить</button>` : o.status === 'accepted' ? `<button class="btn sm primary" data-st="done" data-id="${o.id}">${ic.check}Выполнен</button>` : '')
-        : (['new', 'accepted'].includes(o.status) ? `<button class="btn sm ghost" data-st="cancelled" data-id="${o.id}">Отменить</button>` : '');
+        ? (o.status === 'new' ? `<button class="btn sm primary" data-accept="${o.id}">Принять</button><button class="btn sm ghost" data-st="declined" data-id="${o.id}">Отклонить</button>` : o.status === 'accepted' ? `<button class="btn sm primary" data-st="done" data-id="${o.id}">${ic.check}Выполнен</button>` : '')
+          + (active ? `<button class="btn sm ghost" data-due="${o.id}">${ic.calendar}${o.masterDeadline ? 'Изменить срок' : 'Назвать свой срок'}</button>` : '')
+        : (active ? `<button class="btn sm ghost" data-st="cancelled" data-id="${o.id}">Отменить</button>` : '');
+      const review = o.review ? `<div class="review">${stars(o.review.rating)}${o.review.text ? `<p>${esc(o.review.text)}</p>` : ''}<span class="muted small">${tab === 'in' ? 'Отзыв заказчика' : 'Ваш отзыв'}</span></div>` : '';
       return `<div class="ord"><div class="ord-h">${who(other, tab === 'in' ? 'заказчик' : 'мастер')}<span class="pill st-${o.status}">${OST[o.status]}</span></div>
-        <h3>${esc(o.title)}</h3>${o.details ? `<p class="small" style="white-space:pre-wrap">${esc(o.details)}</p>` : ''}
-        <div class="meta small muted">${[o.budget ? 'Бюджет: ' + esc(o.budget) : '', o.deadline ? 'Срок: ' + o.deadline.split('-').reverse().join('.') : '', ago(o.createdAt)].filter(Boolean).join(' · ')}</div>
+        <h3>${esc(o.title)}</h3>${orderSteps(o)}${o.details ? `<p class="small" style="white-space:pre-wrap">${esc(o.details)}</p>` : ''}
+        <dl class="ord-facts small">${o.budget ? `<div><dt>Бюджет</dt><dd>${esc(o.budget)}</dd></div>` : ''}
+          ${o.deadline ? `<div><dt>Нужно к</dt><dd>${dueText(o.deadline, active && !o.masterDeadline)}</dd></div>` : ''}
+          ${o.masterDeadline ? `<div><dt>Срок мастера</dt><dd>${dueText(o.masterDeadline, active)}</dd></div>` : ''}
+          <div><dt>Создан</dt><dd>${ago(o.createdAt)}</dd></div></dl>
         <div class="acts">${acts}<a class="btn sm ghost" href="#/messages/${encodeURIComponent(other.username)}">${ic.mail}Написать</a></div>
-        ${tab === 'out' && o.status === 'done' ? (o.review ? `<div class="review">${stars(o.review.rating)}${o.review.text ? `<p>${esc(o.review.text)}</p>` : ''}<span class="muted small">Ваш отзыв</span></div>`
-          : `<form class="form rvF" data-id="${o.id}"><label class="label">Оцените работу мастера</label><div class="rate" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map((i) => `<label><input type="radio" name="rating" value="${i}" ${i === 5 ? 'checked' : ''}><span>${ic.star}</span></label>`).join('')}</div>
-            <textarea class="input" name="text" maxlength="1000" placeholder="Что понравилось, качество, сроки"></textarea><button class="btn primary sm" style="align-self:flex-start">Оставить отзыв</button></form>`) : ''}</div>`;
-    }).join('') || `<div class="empty"><h2>${tab === 'in' ? 'Заявок пока нет' : 'Вы ещё ничего не заказывали'}</h2><p>${tab === 'in' ? 'Включите «Принимаю заказы» в настройках и добавьте услуги с ценами.' : 'Найдите мастера с отметкой «Принимает заказы».'}</p>
-      <a class="btn" href="${tab === 'in' ? '#/settings' : '#/people?kind=master&orders=1'}">${tab === 'in' ? 'Настроить заказы' : 'Найти мастера'}</a></div>`}</div></div>`;
-  $$('[data-st]').forEach((b) => (b.onclick = async () => { try { await api(`/orders/${b.dataset.id}/status`, { body: { status: b.dataset.st } }); toast('Готово'); route(); } catch (e) { toast(e.message); } }));
+        ${o.status === 'done' ? (review || (tab === 'out' ? `<form class="form rvF" data-id="${o.id}"><label class="label">Оцените работу мастера</label><div class="rate" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map((i) => `<label><input type="radio" name="rating" value="${i}" ${i === 5 ? 'checked' : ''}><span>${ic.star}</span></label>`).join('')}</div>
+            <textarea class="input" name="text" maxlength="1000" placeholder="Что понравилось, качество, сроки"></textarea><button class="btn primary sm" style="align-self:flex-start">Оставить отзыв</button></form>`
+          : '<p class="small muted">Заказчик ещё не оставил отзыв.</p>')) : ''}</div>`;
+    }).join('') || `<div class="empty"><h2>${show === 'closed' ? 'Завершённых заказов пока нет' : tab === 'in' ? 'Активных заявок нет' : 'Активных заказов нет'}</h2><p>${show === 'closed' ? 'Здесь будут выполненные, отменённые и отклонённые заказы с отзывами.' : tab === 'in' ? 'Включите «Принимаю заказы» в настройках и добавьте услуги с ценами.' : 'Найдите мастера с отметкой «Принимает заказы».'}</p>
+      ${show === 'closed' ? '' : `<a class="btn" href="${tab === 'in' ? '#/settings' : '#/people?kind=master&orders=1'}">${tab === 'in' ? 'Настроить заказы' : 'Найти мастера'}</a>`}</div>`}</div></div>`;
+  $$('[data-st]').forEach((b) => (b.onclick = async () => { try { await api(`/orders/${b.dataset.id}/status`, { body: { status: b.dataset.st } }); toast(b.dataset.st === 'done' ? 'Заказ выполнен — заказчик сможет оставить отзыв' : 'Готово'); route(); } catch (e) { toast(e.message); } }));
+  // принять и (необязательно) назвать свой срок; изменить срок, пока заказ не завершён
+  const dueSheet = (o, accept) => {
+    const ov = openOverlay(sheet(accept ? 'Принять заказ' : 'Срок мастера', `<form class="form" id="dueF"><p class="muted">${esc(o.title)}${o.deadline ? ` · заказчику нужно к ${dmy(o.deadline)}` : ''}</p>
+      <div class="field"><label for="due-d">${accept ? 'Ваш срок' : 'Новый срок'} <span class="muted">(необязательно)</span></label><input class="input" id="due-d" type="date" name="deadline" min="${todayLocal()}" value="${esc(o.masterDeadline || o.deadline || '')}">
+        <span class="hint">Заказчик увидит срок в заказе${accept ? '' : ' и получит уведомление'}.</span></div>
+      <p class="error" id="dueE" role="alert" hidden></p><button class="btn primary lg block">${accept ? 'Принять в работу' : 'Сохранить срок'}</button></form>`));
+    $('#dueF', ov).onsubmit = async (e) => {
+      e.preventDefault();
+      const deadline = $('#due-d', ov).value;
+      try {
+        if (accept) await api(`/orders/${o.id}/status`, { body: { status: 'accepted', deadline } });
+        else await api(`/orders/${o.id}/deadline`, { body: { deadline } });
+        closeOverlay({ silent: true }); toast(accept ? 'Заказ в работе' : 'Срок сохранён'); route();
+      } catch (x) { const p = $('#dueE', ov); p.textContent = x.message; p.hidden = false; }
+    };
+  };
+  $$('[data-accept]').forEach((b) => (b.onclick = () => dueSheet(incoming.find((o) => o.id === b.dataset.accept), true)));
+  $$('[data-due]').forEach((b) => (b.onclick = () => dueSheet(incoming.find((o) => o.id === b.dataset.due), false)));
   $$('.rvF').forEach((f) => (f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/orders/${f.dataset.id}/review`, { body: Object.fromEntries(new FormData(f)) }); toast('Спасибо за отзыв!'); route(); } catch (x) { toast(x.message); } }));
 }
 function openAchievement() {
@@ -3595,7 +3668,8 @@ async function route() {
     '': () => pageFeed(params), process: () => pageProcess(params), search: () => pageSearch(params), people: () => pagePeople(params),
     u: () => pageProfile(decodeURIComponent(parts[1] || '')), p: () => pagePost(parts[1]), saved: pageSaved, settings: pageSettings,
     notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : '', params),
-    forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => (parts[1] ? pageEvent(parts[1]) : pageEvents(params)), e: () => pageEvent(parts[1]), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
+    forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => (parts[1] ? pageEvent(parts[1]) : pageEvents(params)), e: () => pageEvent(parts[1]),
+    places: () => pagePlaces(params), market: () => (parts[1] ? pageListing(parts[1]) : pageMarket(params)), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
   };
   const fn = pages[parts[0] || ''];
   try {
@@ -3605,7 +3679,7 @@ async function route() {
     view().innerHTML = `<div class="empty"><h2>Не удалось загрузить</h2><p>${esc(e.message)}</p><button class="btn" id="retry">Повторить</button></div>`;
     $('#retry').onclick = route;
   }
-  const titles = { orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Сообщения', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
+  const titles = { places: 'Локации для съёмок', market: params.get('k') === 'rent' ? 'Прокат' : 'Барахолка', orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Сообщения', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
   document.title = parts[0] ? `${titles[parts[0]] || ''} — Cosplaygram` : 'Cosplaygram';
 }
 

@@ -1,0 +1,206 @@
+// Новые разделы: видео о создании косплея и музыка, параметры мероприятий, локации, прокат и барахолка, сроки заказов.
+// Запускает сервер с временной базой и вымышленными участниками; рабочий сайт не трогает.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 5300 + Math.floor(Math.random() * 400);
+const U = `http://localhost:${PORT}`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-feat-'));
+let srv;
+const jars = {};
+
+async function api(who, p, body, method) {
+  const r = await fetch(U + '/api' + p, {
+    method: method || (body ? 'POST' : 'GET'),
+    headers: { 'Content-Type': 'application/json', cookie: jars[who] || '' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const sc = r.headers.get('set-cookie');
+  if (sc && /sid=[a-f0-9]/.test(sc)) jars[who] = sc.split(';')[0];
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+}
+const listen = (who, url, headers = {}) => fetch(U + url, { headers: { cookie: jars[who] || '', ...headers } });
+const reg = (u) => api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
+
+const raw = (who, p, buf, type) => fetch(U + '/api' + p, { method: 'POST', headers: { 'Content-Type': type, cookie: jars[who] || '' }, body: buf })
+  .then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
+// Маленькая картинка PNG 1×1 — обложка и фото в тестах
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-media-'));
+
+test.before(async () => {
+  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DATA, MEDIA_DIR: MEDIA, NODE_ENV: 'test', DEV_USERNAMES: '', CLOUDINARY_URL: '', SUPABASE_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  await new Promise((ok, fail) => {
+    const t = setTimeout(() => fail(new Error('сервер не запустился')), 40000);
+    srv.stdout.on('data', (d) => { if (/запущен/.test(String(d))) { clearTimeout(t); ok(); } });
+    srv.on('exit', (c) => fail(new Error('сервер завершился с кодом ' + c)));
+  });
+  // первый зарегистрированный — модератор (как на новом сайте)
+  for (const u of ['mod.aru', 'ali.cos', 'bota.photo', 'dina']) await reg(u);
+});
+test.after(() => { srv?.kill(); for (const d of [DATA, MEDIA]) fs.rmSync(d, { recursive: true, force: true }); });
+
+test('видео: загрузка, привязка к образу, теги, просмотры, показ в карточке образа, удаление файла', async () => {
+  const look = (await api('ali.cos', '/posts', { kind: 'costume', character: 'Фрирен', fandom: 'Провожающая в последний путь Фрирен', slides: [{ image: PNG }] })).json.post;
+  assert.equal((await raw('ali.cos', '/videos', Buffer.from('not a video'), 'text/plain')).status, 400, 'не видео — отказ');
+  const up = await raw('ali.cos', '/videos', Buffer.alloc(4096, 7), 'video/mp4');
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  // чужой образ и слишком длинное видео не проходят
+  const other = (await api('bota.photo', '/posts', { kind: 'costume', character: 'Мику', slides: [{ image: PNG }] })).json.post;
+  const base = { kind: 'video', videoId: up.json.id, duration: 42.5, slides: [{ image: PNG }], caption: 'Крою плащ #пошив #Фрирен', tags: '#wip крафт' };
+  assert.equal((await api('ali.cos', '/posts', { ...base, lookId: other.id })).status, 400, 'нельзя привязать к чужому образу');
+  assert.equal((await api('ali.cos', '/posts', { ...base, duration: 600 })).status, 400, 'больше 3 минут нельзя');
+  assert.equal((await api('dina', '/posts', { ...base })).status, 400, 'чужой файл опубликовать нельзя');
+  const v = await api('ali.cos', '/posts', { ...base, lookId: look.id });
+  assert.equal(v.status, 200, JSON.stringify(v.json));
+  const post = v.json.post;
+  assert.equal(post.kind, 'video');
+  assert.equal(post.character, 'Фрирен', 'персонаж взят из образа');
+  assert.deepEqual(post.tags, ['пошив', 'фрирен', 'wip', 'крафт']);
+  assert.equal(post.video.duration, 42.5);
+  assert.equal((await api('ali.cos', '/posts', { ...base, lookId: look.id })).status, 400, 'одно видео — одна публикация');
+
+  // файл: только вошедшим, с перемоткой
+  assert.equal((await fetch(U + post.video.url)).status, 401);
+  const part = await listen('dina', post.video.url, { range: 'bytes=0-99' });
+  assert.equal(part.status, 206);
+  assert.equal((await part.arrayBuffer()).byteLength, 100);
+
+  // просмотры: один на человека, автор не считается
+  await api('ali.cos', `/posts/${post.id}/view`, {});
+  await api('dina', `/posts/${post.id}/view`, {});
+  assert.equal((await api('dina', `/posts/${post.id}/view`, {})).json.views, 1);
+  // карточка образа показывает видео, видео — ссылку на образ
+  const card = (await api('dina', '/posts/' + look.id)).json;
+  assert.deepEqual(card.videos.map((x) => x.id), [post.id]);
+  assert.equal((await api('dina', '/posts/' + post.id)).json.look.id, look.id);
+  // лента: видео в «Мастерской» и по тегу
+  assert.ok((await api('dina', '/feed?kind=making')).json.posts.some((p) => p.id === post.id));
+  assert.ok((await api('dina', '/feed?tag=пошив')).json.posts.some((p) => p.id === post.id));
+  assert.ok((await api('dina', '/tags')).json.tags.some((t) => t.tag === 'пошив' && t.n === 1), 'тег среди популярных');
+  // лайк и комментарий — общие механизмы публикаций
+  assert.equal((await api('dina', `/posts/${post.id}/like`, {})).json.liked, true);
+  assert.equal((await api('dina', `/posts/${post.id}/comments`, { text: 'Какая ткань?' })).status, 200);
+  // удаление публикации удаляет файл
+  const file = fs.readdirSync(MEDIA).find((f) => f.startsWith(up.json.id));
+  assert.ok(file);
+  assert.equal((await api('ali.cos', '/posts/' + post.id, null, 'DELETE')).status, 200);
+  assert.ok(!fs.existsSync(path.join(MEDIA, file)), 'файл видео удалён с диска');
+});
+
+test('музыка: только модератор, только с лицензией и источником; скрытый трек не играет', async () => {
+  const audio = 'data:audio/mpeg;base64,' + Buffer.alloc(2048, 1).toString('base64');
+  const t = { title: 'Лёгкий ветер', artist: 'Тестовый автор', license: 'cc0', sourceUrl: 'https://example.org/track', audio, duration: 30 };
+  assert.equal((await api('dina', '/admin/tracks', t)).status, 403);
+  assert.equal((await api('mod.aru', '/admin/tracks', { ...t, license: 'cc-by-nc' })).status, 400, 'NC не принимаем');
+  assert.equal((await api('mod.aru', '/admin/tracks', { ...t, sourceUrl: '' })).status, 400, 'без источника нельзя');
+  assert.equal((await api('mod.aru', '/admin/tracks', { ...t, license: 'permission', permission: '' })).status, 400, 'разрешение нужно описать');
+  const tr = (await api('mod.aru', '/admin/tracks', t)).json.track;
+  assert.ok(tr.id);
+  assert.equal((await api('dina', '/tracks')).json.tracks.length, 1);
+  const up = await raw('dina', '/videos', Buffer.alloc(2048, 3), 'video/webm');
+  const post = (await api('dina', '/posts', { kind: 'video', videoId: up.json.id, duration: 10, slides: [{ image: PNG }], character: 'Мику', trackId: tr.id, sound: false })).json.post;
+  assert.equal(post.video.track.title, 'Лёгкий ветер');
+  assert.equal(post.video.sound, false);
+  await api('mod.aru', `/admin/tracks/${tr.id}/active`, { active: false });
+  assert.equal((await api('dina', '/posts/' + post.id)).json.post.video.track, null, 'скрытый трек больше не играет');
+  assert.equal((await api('dina', '/tracks')).json.tracks.length, 0);
+});
+
+test('мероприятия: время, гибкие даты, расписание, регламент, лимит, статус, редактирование', async () => {
+  const bad = async (body, re) => { const r = await api('bota.photo', '/events', body); assert.equal(r.status, 400); assert.match(r.json.error, re); };
+  await bad({ title: 'Съёмка', dateMode: 'options', dateOptions: ['2027-03-01'] }, /две возможные даты/);
+  await bad({ title: 'Съёмка', dateMode: 'range', date: '2027-03-05', dateEnd: '2027-03-01' }, /позже даты начала/);
+  await bad({ title: 'Съёмка', date: '2027-03-05', endTime: '12:00' }, /время начала/);
+  await bad({ title: 'Съёмка', date: '2027-03-05', startTime: '25:00' }, /ЧЧ:ММ/);
+  await bad({ title: 'Съёмка', date: '2027-03-05', capacity: -3 }, /Лимит/);
+  const r = await api('bota.photo', '/events', { title: 'Фотосет в Ботаническом', type: 'shoot', dateMode: 'options', dateOptions: ['2027-03-12', '2027-03-05'],
+    startTime: '10:00', durationMin: 150, rulesMode: 'preliminary', rulesUrl: 'https://example.kz/rules?utm_source=ig', capacity: 1, status: 'open',
+    conditions: 'Свой костюм, взнос 3 000 ₸', schedule: [{ time: '10:00', title: 'Сбор у входа' }, { time: '10:30', title: 'Съёмка' }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const e = (await api('dina', '/events/' + r.json.id)).json.event;
+  assert.equal(e.type, 'shoot');
+  assert.equal(e.date, '2027-03-05', 'первая из возможных дат');
+  assert.deepEqual(e.dateOptions, ['2027-03-12']);
+  assert.equal(e.lastDate, '2027-03-12');
+  assert.equal(e.durationMin, 150);
+  assert.equal(e.schedule.length, 2);
+  assert.equal(e.rulesUrl, 'https://example.kz/rules', 'метки отслеживания убраны');
+  // лимит мест: второй не записывается
+  assert.equal((await api('dina', `/events/${e.id}/going`, {})).json.going, true);
+  const full = await api('ali.cos', `/events/${e.id}/going`, {});
+  assert.equal(full.status, 409);
+  assert.match(full.json.error, /Мест больше нет/);
+  // организатор меняет параметры; чужой изменить не может
+  assert.equal((await api('ali.cos', '/events/' + e.id, { ...e, title: 'Чужая правка' }, 'PUT')).status, 403);
+  const upd = await api('bota.photo', '/events/' + e.id, { title: 'Фотосет в Ботаническом саду', type: 'shoot', dateMode: 'range', date: '2027-03-05', dateEnd: '2027-03-06',
+    startTime: '10:00', endTime: '14:00', capacity: 5, status: 'closed', rulesMode: 'fixed' }, 'PUT');
+  assert.equal(upd.status, 200, JSON.stringify(upd.json));
+  assert.equal(upd.json.event.dateMode, 'range');
+  assert.equal(upd.json.event.goingCount, 1, 'записавшиеся остаются');
+  const closed = await api('ali.cos', `/events/${e.id}/going`, {});
+  assert.equal(closed.status, 409, 'регистрация закрыта');
+  // старые клиенты: прежний формат без новых полей работает
+  assert.equal((await api('dina', '/events', { title: 'Сходка', date: '2027-04-01', type: 'meetup' })).status, 200);
+});
+
+test('локации: проверки, фильтры по данным, правка только автором', async () => {
+  assert.equal((await api('bota.photo', '/places', { name: 'Парк', city: 'Алматы', description: 'коротко' })).status, 400, 'нужно описание');
+  const ok = await api('bota.photo', '/places', { name: 'Ботанический сад', city: 'Алматы', country: 'KZ', description: 'Аллеи, пруд, утром мягкий свет и мало людей.', setting: 'outdoor', access: 'paid', priceNote: '1 000 ₸ вход', stepFree: true, mapUrl: 'https://2gis.kz/almaty' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  const p = (await api('dina', '/places')).json.places.find((x) => x.id === ok.json.id);
+  assert.deepEqual([p.city, p.access, p.stepFree, p.author.username], ['Алматы', 'paid', true, 'bota.photo']);
+  assert.equal((await api('dina', '/places/' + p.id, { ...p, name: 'x' }, 'PUT')).status, 403);
+  assert.equal((await api('dina', '/places/' + p.id, null, 'DELETE')).status, 403);
+});
+
+test('прокат и барахолка: поля по типу, проверки, статусы', async () => {
+  const sale = { kind: 'sale', title: 'Парик Фрирен', city: 'Астана', price: 12000, condition: 'like_new', delivery: ['meet', 'post'], images: [PNG], category: 'wig' };
+  assert.equal((await api('ali.cos', '/listings', { ...sale, images: [] })).status, 400, 'нужно фото');
+  assert.equal((await api('ali.cos', '/listings', { ...sale, delivery: [] })).status, 400, 'нужен способ передачи');
+  assert.equal((await api('ali.cos', '/listings', { ...sale, condition: '' })).status, 400, 'нужно состояние');
+  const s = await api('ali.cos', '/listings', { ...sale, deposit: 5000, availableFrom: '2027-01-01' });
+  assert.equal(s.status, 200);
+  const got = (await api('dina', '/listings/' + s.json.id)).json.listing;
+  assert.equal(got.deposit, undefined, 'у продажи нет залога и дат проката');
+  assert.deepEqual(got.delivery, ['meet', 'post']);
+  const rent = await api('ali.cos', '/listings', { ...sale, kind: 'rent', title: 'Плащ Фрирен напрокат', price: 3000, deposit: 15000, availableFrom: '2027-02-01', availableTo: '2027-01-01' });
+  assert.equal(rent.status, 400, 'даты доступности перепутаны');
+  const r2 = await api('ali.cos', '/listings', { ...sale, kind: 'rent', title: 'Плащ Фрирен напрокат', price: 3000, deposit: 15000, availableFrom: '2027-01-01', availableTo: '2027-02-01' });
+  const l = (await api('dina', '/listings/' + r2.json.id)).json.listing;
+  assert.deepEqual([l.deposit, l.availableFrom, l.availableTo], [15000, '2027-01-01', '2027-02-01']);
+  assert.equal((await api('ali.cos', `/listings/${l.id}/status`, { status: 'sold' })).status, 400, '«продано» — не для проката');
+  assert.equal((await api('ali.cos', `/listings/${l.id}/status`, { status: 'rented' })).status, 200);
+  assert.equal((await api('dina', `/listings/${l.id}/status`, { status: 'active' })).status, 403);
+  assert.equal((await api('dina', '/listings?kind=rent')).json.listings[0].status, 'rented');
+});
+
+test('заказы: срок мастера, отметки времени статусов, отзыв после выполнения', async () => {
+  await api('bota.photo', '/me', { kind: 'photographer', ordersOpen: true }, 'PATCH');
+  const o = await api('dina', '/users/bota.photo/orders', { title: 'Фотосет в образе Мику', deadline: '2027-05-01' });
+  assert.equal(o.status, 200, JSON.stringify(o.json));
+  let order = (await api('bota.photo', '/orders')).json.incoming[0];
+  assert.equal((await api('dina', `/orders/${order.id}/deadline`, { deadline: '2027-04-01' })).status, 404, 'срок меняет только мастер');
+  assert.equal((await api('bota.photo', `/orders/${order.id}/status`, { status: 'accepted', deadline: '2027-04-20' })).status, 200);
+  order = (await api('dina', '/orders')).json.outgoing[0];
+  assert.equal(order.masterDeadline, '2027-04-20');
+  assert.ok(order.acceptedAt);
+  assert.equal((await api('dina', `/orders/${order.id}/review`, { rating: 5 })).status, 400, 'до выполнения отзыв нельзя');
+  await api('bota.photo', `/orders/${order.id}/deadline`, { deadline: '2027-04-25' });
+  await api('bota.photo', `/orders/${order.id}/status`, { status: 'done' });
+  order = (await api('dina', '/orders')).json.outgoing[0];
+  assert.ok(order.doneAt);
+  assert.equal(order.masterDeadline, '2027-04-25');
+  assert.equal((await api('dina', `/orders/${order.id}/review`, { rating: 5, text: 'Отличные кадры' })).status, 200);
+  assert.equal((await api('bota.photo', '/orders')).json.incoming[0].review.rating, 5, 'мастер видит отзыв');
+  // каталог: у фотографа цена «от» и портфолио
+  await api('bota.photo', '/me/services', { title: 'Фотосет 1 час', price: 15000, currency: 'KZT' });
+  const u = (await api('dina', '/users?kind=photographer')).json.users.find((x) => x.username === 'bota.photo');
+  assert.deepEqual(u.priceFrom, { price: 15000, currency: 'KZT' });
+  assert.equal(u.portfolio.length, 1);
+});

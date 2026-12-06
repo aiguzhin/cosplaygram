@@ -101,7 +101,8 @@ async function seed(api) {
     check(!/Дана/.test(await (await fetch(U + '/u/dana.cos')).text()) && !/\/u\//.test(await (await fetch(U + '/sitemap.xml')).text()), 'в превью ссылок и в sitemap нет данных участников');
     for (const url of ['/terms', '/privacy', '/rules']) check((await fetch(U + url)).status === 200, `документ ${url} открыт без входа`);
     const docs = await Promise.all(['/terms', '/privacy', '/rules'].map(async (u) => (await (await fetch(U + u)).text()).match(/Редакция от [^.<]+/)?.[0]));
-    check(docs.every((d) => d === 'Редакция от 28 ноября 2026 года'), 'даты редакций документов в одном формате и совпадают: ' + docs.join(' / '));
+    // у каждого документа своя дата редакции, но формат один: «Редакция от 6 декабря 2026 года»
+    check(docs.every((d) => /^Редакция от \d{1,2} [а-я]+ \d{4} года$/.test(d || '')), 'даты редакций документов в одном формате: ' + docs.join(' / '));
     const privacy = await (await fetch(U + '/privacy')).text();
     check(/Google Fonts/.test(privacy) && /Google Переводчик/.test(privacy) && /Удалить профиль/.test(privacy), 'политика называет сторонние сервисы и способ удалить профиль');
 

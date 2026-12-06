@@ -459,6 +459,57 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS conditions TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS capacity INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
+-- ===== Локации для съёмок =====
+-- access: free — свободный вход, paid — платно, permission — по договорённости или с разрешения
+-- setting: outdoor — на улице, indoor — в помещении, studio — фотостудия
+CREATE TABLE IF NOT EXISTS places (
+  id TEXT PRIMARY KEY,
+  author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  country TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  setting TEXT NOT NULL DEFAULT 'outdoor',
+  access TEXT NOT NULL DEFAULT 'free',
+  price_note TEXT NOT NULL DEFAULT '',
+  hours TEXT NOT NULL DEFAULT '',
+  step_free BOOLEAN NOT NULL DEFAULT FALSE,
+  map_url TEXT NOT NULL DEFAULT '',
+  image_id TEXT,
+  created_at DOUBLE PRECISION NOT NULL,
+  updated_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS places_city ON places(country, city);
+-- ===== Прокат и барахолка =====
+-- kind: sale — продажа (состояние; статус «продано»), rent — прокат (цена за день, залог, даты доступности; статус «сдан»)
+CREATE TABLE IF NOT EXISTS listings (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'costume',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'KZT',
+  condition TEXT NOT NULL DEFAULT '',
+  size TEXT NOT NULL DEFAULT '',
+  deposit INTEGER NOT NULL DEFAULT 0,
+  available_from TEXT NOT NULL DEFAULT '',
+  available_to TEXT NOT NULL DEFAULT '',
+  delivery TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active',
+  images TEXT NOT NULL DEFAULT '[]',
+  created_at DOUBLE PRECISION NOT NULL,
+  updated_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS listings_kind ON listings(kind, status, created_at DESC);
+-- ===== Заказы: когда менялся статус и срок, который назвал мастер =====
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS accepted_at DOUBLE PRECISION;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS done_at DOUBLE PRECISION;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS master_deadline TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
@@ -504,7 +555,7 @@ async function connect() {
 const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
   'threads', 'replies', 'events', 'event_going', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
-  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks'];
+  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks', 'places', 'listings'];
 async function copyAll(src, dst, log = console.log) {
   for (const t of TABLES) {
     const [ex] = await src.query('SELECT to_regclass($1) AS r', ['public.' + t]);

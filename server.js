@@ -9,6 +9,7 @@ const storage = require('./storage');
 const COUNTRIES = require('./public/countries');
 const installSafety = require('./safety');
 const installMedia = require('./media');
+const installCatalog = require('./catalog');
 
 const PORT = process.env.PORT || 3000;
 // Разработчики платформы: полный доступ и роль, которую не может снять модератор
@@ -439,6 +440,7 @@ async function main() {
   const isAdmin = (req) => ['admin', 'dev'].includes(req.user?.role);
   safety = installSafety({ app, q, one, auth, admin, isAdmin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember });
   media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl });
+  installCatalog({ app, q, one, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES });
 
   async function startSession(req, res, userId) {
     const sid = crypto.randomBytes(24).toString('hex');
@@ -983,14 +985,21 @@ async function main() {
     const rows = await q(
       `SELECT ${userCols}, (SELECT count(*)::int FROM follows f WHERE f.followee_id = u.id) AS followers,
          (SELECT round(avg(rating)::numeric, 1)::float FROM reviews v WHERE v.master_id = u.id) AS rating,
-         (SELECT count(*)::int FROM reviews v WHERE v.master_id = u.id) AS reviews
+         (SELECT count(*)::int FROM reviews v WHERE v.master_id = u.id) AS reviews,
+         -- прайс и портфолио — для мастеров и фотографов: минимальная цена услуги и три последние работы
+         (SELECT json_build_object('price', s.price, 'currency', s.currency) FROM services s WHERE s.user_id = u.id AND s.price > 0 ORDER BY s.price LIMIT 1) AS price_from,
+         (SELECT count(*)::int FROM services s WHERE s.user_id = u.id) AS services,
+         (SELECT json_agg(x.image_id) FROM (SELECT pi.image_id FROM posts p JOIN post_images pi ON pi.post_id = p.id AND pi.idx = 0
+            WHERE p.author_id = u.id AND u.kind IN ('master', 'photographer') ORDER BY p.created_at DESC LIMIT 3) x) AS portfolio
        FROM users u WHERE ($1 = '' OR u.kind = $1)
          -- гостю — только открытые профили; участнику — все, кроме тех, кого он заблокировал
          AND (($2 = '' AND u.visibility = 'all') OR ($2 <> '' AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $2 AND b.blocked_id = u.id)))
        ORDER BY u.verified DESC, followers DESC, u.created_at DESC LIMIT 200`,
       [KINDS.includes(req.query.kind) ? req.query.kind : '', req.user?.id || '']
     );
-    res.json({ users: rows.map((r) => ({ ...userView(r), followers: r.followers, rating: r.rating, reviews: r.reviews })) });
+    const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+    res.json({ users: rows.map((r) => ({ ...userView(r), followers: r.followers, rating: r.rating, reviews: r.reviews,
+      priceFrom: parse(r.price_from) || null, services: r.services, portfolio: (parse(r.portfolio) || []).map(imgUrl) })) });
   }));
 
   app.get('/api/users/:username', wrap(async (req, res) => {
@@ -1091,6 +1100,7 @@ async function main() {
        FROM orders o JOIN users mu ON mu.id = o.master_id JOIN users cu ON cu.id = o.client_id LEFT JOIN reviews v ON v.order_id = o.id
        ${where} ORDER BY o.updated_at DESC LIMIT 100`, params);
     return rows.map((o) => ({ id: o.id, title: o.title, details: o.details, budget: o.budget, deadline: o.deadline, status: o.status,
+      masterDeadline: o.master_deadline || '', acceptedAt: o.accepted_at, doneAt: o.done_at,
       createdAt: o.created_at, updatedAt: o.updated_at, master: userView(o, 'm_'), client: userView(o, 'c_'),
       review: o.review_rating ? { rating: o.review_rating, text: o.review_text } : null }));
   }
@@ -1105,8 +1115,25 @@ async function main() {
     const ok = (isMaster && ((o.status === 'new' && ['accepted', 'declined'].includes(to)) || (o.status === 'accepted' && to === 'done')))
       || (isClient && ['new', 'accepted'].includes(o.status) && to === 'cancelled');
     if (!ORDER_STATUSES.includes(to) || !ok) throw new HttpError(400, 'Так изменить заказ нельзя');
-    await q('UPDATE orders SET status = $2, updated_at = $3 WHERE id = $1', [o.id, to, now()]);
+    // принимая заказ, мастер может назвать свой срок (если он отличается от желаемого заказчиком)
+    const md = clean(req.body.deadline, 10);
+    if (md && !/^\d{4}-\d{2}-\d{2}$/.test(md)) throw new HttpError(400, 'Срок — дата в формате ГГГГ-ММ-ДД');
+    await q(`UPDATE orders SET status = $2, updated_at = $3,
+        accepted_at = CASE WHEN $2 = 'accepted' THEN $3 ELSE accepted_at END,
+        done_at = CASE WHEN $2 = 'done' THEN $3 ELSE done_at END,
+        master_deadline = CASE WHEN $2 = 'accepted' AND $4 <> '' THEN $4 ELSE master_deadline END WHERE id = $1`, [o.id, to, now(), md]);
     await notify(isMaster ? o.client_id : o.master_id, req.user.id, 'order_' + to);
+    res.json({ ok: true });
+  }));
+  // Мастер меняет срок, пока заказ в работе; заказчик получает уведомление
+  app.post('/api/orders/:id/deadline', auth, wrap(async (req, res) => {
+    const o = await one('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+    if (!o || o.master_id !== req.user.id) throw new HttpError(404, 'Заказ не найден');
+    if (!['new', 'accepted'].includes(o.status)) throw new HttpError(400, 'Срок можно менять, пока заказ не завершён');
+    const md = clean(req.body.deadline, 10);
+    if (md && (!/^\d{4}-\d{2}-\d{2}$/.test(md) || isNaN(Date.parse(md)))) throw new HttpError(400, 'Срок — дата в формате ГГГГ-ММ-ДД');
+    await q('UPDATE orders SET master_deadline = $2, updated_at = $3 WHERE id = $1', [o.id, md, now()]);
+    await notify(o.client_id, req.user.id, 'order_deadline');
     res.json({ ok: true });
   }));
   app.post('/api/orders/:id/review', auth, wrap(async (req, res) => {
@@ -1265,7 +1292,8 @@ async function main() {
   // Поля формы мероприятия — одна проверка для создания и редактирования
   const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
   const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-  function eventInput(b, { isNew, today }) {
+  // Прошедшую дату сервер принимает: так в архив добавляют прошедший фестиваль, чтобы записать итоги
+  function eventInput(b) {
     const title = clean(b.title, 120);
     if (!title) throw new HttpError(400, 'Укажите название мероприятия');
     const mode = ['exact', 'range', 'options'].includes(b.dateMode) ? b.dateMode : 'exact';
@@ -1281,7 +1309,6 @@ async function main() {
       if (dateEnd <= date) throw new HttpError(400, 'Дата окончания должна быть позже даты начала');
       if ((Date.parse(dateEnd) - Date.parse(date)) / 864e5 > 60) throw new HttpError(400, 'Диапазон дат — не больше 60 дней');
     }
-    if (isNew && date < today) throw new HttpError(400, 'Дата уже прошла. Выберите сегодняшнюю или будущую');
     const startTime = clean(b.startTime, 5), endTime = clean(b.endTime, 5);
     if (startTime && !isTime(startTime)) throw new HttpError(400, 'Время начала — в формате ЧЧ:ММ');
     if (endTime && !isTime(endTime)) throw new HttpError(400, 'Время окончания — в формате ЧЧ:ММ');
@@ -1305,11 +1332,9 @@ async function main() {
       conditions: clean(b.conditions, 1500), capacity, status: EVENT_STATUSES.includes(b.status) ? b.status : '',
     };
   }
-  // «сегодня» с запасом на часовые пояса: самая ранняя дата на планете (UTC−12)
-  const today = () => new Date(Date.now() - 12 * 3600e3).toISOString().slice(0, 10);
   app.post('/api/events', auth, wrap(async (req, res) => {
     await safety.assertCanWrite(req);
-    const v = eventInput(req.body, { isNew: true, today: today() });
+    const v = eventInput(req.body);
     const id = newId();
     const cols = { ...v, id, author_id: req.user.id, created_at: now(), updated_at: now(),
       country: 'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, major: isAdmin(req) && !!req.body.major };
@@ -1322,7 +1347,7 @@ async function main() {
     const e = await one('SELECT author_id FROM events WHERE id = $1', [req.params.id]);
     if (!e) throw new HttpError(404, 'Мероприятие не найдено');
     if (e.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Изменить можно только своё мероприятие');
-    const v = eventInput(req.body, { isNew: false, today: today() });
+    const v = eventInput(req.body);
     const cols = { ...v, updated_at: now(), ...('country' in req.body ? { country: COUNTRIES.valid(req.body.country) } : {}), ...(isAdmin(req) && 'major' in req.body ? { major: !!req.body.major } : {}) };
     const keys = Object.keys(cols);
     await q(`UPDATE events SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => cols[k])]);
