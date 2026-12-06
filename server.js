@@ -1926,12 +1926,13 @@ async function main() {
   app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
   app.get('/rules', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'rules.html')));
   app.get('/copyright', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'copyright.html')));
+  app.get('/support', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'support.html')));
   app.get('/account-deletion', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'account-deletion.html')));
   // Поисковикам — только стартовая страница и документы; страницы участников закрыты
-  app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\nAllow: /$\nAllow: /rules\nAllow: /terms\nAllow: /privacy\nAllow: /copyright\nAllow: /account-deletion\nDisallow: /api/\nDisallow: /img/\nDisallow: /u/\nDisallow: /p/\nDisallow: /e/\nSitemap: ${origin(req)}/sitemap.xml\n`));
+  app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\nAllow: /$\nAllow: /rules\nAllow: /terms\nAllow: /privacy\nAllow: /copyright\nAllow: /account-deletion\nAllow: /support\nDisallow: /api/\nDisallow: /img/\nDisallow: /u/\nDisallow: /p/\nDisallow: /e/\nSitemap: ${origin(req)}/sitemap.xml\n`));
   app.get('/sitemap.xml', wrap(async (req, res) => {
     const o = origin(req);
-    const urls = [o + '/', o + '/rules', o + '/terms', o + '/privacy', o + '/copyright', o + '/account-deletion'];
+    const urls = [o + '/', o + '/rules', o + '/terms', o + '/privacy', o + '/copyright', o + '/account-deletion', o + '/support'];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${escH(u)}</loc></url>`).join('')}</urlset>`);
   }));
   app.get(/^\/(?!api\/|img\/|chars\/).*/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public', 'index.html')); });

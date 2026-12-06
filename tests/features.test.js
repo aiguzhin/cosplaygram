@@ -206,11 +206,12 @@ test('заказы: срок мастера, отметки времени ст�
 });
 
 test('правовые страницы открыты без входа, жалоба на нарушение авторских прав доходит до модератора', async () => {
-  for (const p of ['/copyright', '/account-deletion', '/terms', '/privacy', '/rules']) {
+  for (const p of ['/copyright', '/account-deletion', '/support', '/terms', '/privacy', '/rules']) {
     const r = await fetch(U + p);
     assert.equal(r.status, 200, p);
     const html = await r.text();
     assert.match(html, /<h1>/, p);
+    if (p === '/support') continue;
     if (p !== '/copyright') assert.match(html, /href="\/copyright"/, `${p}: ссылка на порядок жалоб`);
     if (p !== '/account-deletion') assert.match(html, /href="\/account-deletion"/, `${p}: ссылка на удаление аккаунта`);
   }
@@ -225,4 +226,14 @@ test('правовые страницы открыты без входа, жал
   const rep = list.reports.find((x) => x.targetId === post.id);
   assert.equal(rep.category, 'copyright');
   assert.equal(rep.label, 'Нарушение авторских прав');
+});
+
+test('шрифты лежат на нашем сервере: главная не обращается к Google Fonts', async () => {
+  const html = await (await fetch(U + '/')).text();
+  assert.doesNotMatch(html, /fonts\.(googleapis|gstatic)\.com/);
+  const css = await (await fetch(U + '/fonts/fonts.css')).text();
+  for (const f of ['Geologica', 'Yeseva One', 'Unbounded', 'Comfortaa', 'Cormorant Garamond', 'JetBrains Mono']) assert.match(css, new RegExp(`font-family: '${f}'`));
+  const file = css.match(/url\((\/fonts\/[^)]+\.woff2)\)/)[1];
+  const r = await fetch(U + file);
+  assert.equal(r.status, 200);
 });

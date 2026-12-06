@@ -1664,7 +1664,7 @@ function pageWelcome(mode, { notice = '' } = {}) {
         <button type="button" role="tab" id="wlTabRegister" aria-controls="wlPanel" aria-selected="${reg}" tabindex="${reg ? 0 : -1}" data-mode="register">Регистрация</button>
       </div>
       <div id="wlPanel" role="tabpanel" aria-labelledby="${reg ? 'wlTabRegister' : 'wlTabLogin'}"></div>
-      <nav class="wl-links" aria-label="Документы и язык"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="/copyright" target="_blank" rel="noopener">Авторские права</a><a href="/account-deletion" target="_blank" rel="noopener">Удаление аккаунта</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
+      <nav class="wl-links" aria-label="Документы и язык"><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="/copyright" target="_blank" rel="noopener">Авторские права</a><a href="/account-deletion" target="_blank" rel="noopener">Удаление аккаунта</a><a href="/support" target="_blank" rel="noopener">Поддержка</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
     </div>
   </section>`;
   renderAuthPanel($('#wlPanel'), reg ? 'register' : 'login');
@@ -3353,7 +3353,7 @@ async function pageSettings() {
       <p class="muted" style="margin-bottom:10px">Что мы храним и кому передаём, описано в <a class="link" href="/privacy" target="_blank" rel="noopener">политике конфиденциальности</a>.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="/api/me/export" download>Скачать мои данные</a>
         <button type="button" class="btn ghost danger" id="delMe">${ic.trash}Удалить профиль</button></div>
-      <p class="muted" style="margin-top:12px">Документы: <a class="link" href="/terms" target="_blank" rel="noopener">правила пользования</a>, <a class="link" href="/rules" target="_blank" rel="noopener">правила сообщества</a>, <a class="link" href="/copyright" target="_blank" rel="noopener">жалобы на нарушение авторских прав</a>, <a class="link" href="/account-deletion" target="_blank" rel="noopener">удаление аккаунта и запросы о данных</a>.</p></section>
+      <p class="muted" style="margin-top:12px">Документы: <a class="link" href="/terms" target="_blank" rel="noopener">правила пользования</a>, <a class="link" href="/rules" target="_blank" rel="noopener">правила сообщества</a>, <a class="link" href="/copyright" target="_blank" rel="noopener">жалобы на нарушение авторских прав</a>, <a class="link" href="/account-deletion" target="_blank" rel="noopener">удаление аккаунта и запросы о данных</a>, <a class="link" href="/support" target="_blank" rel="noopener">поддержка</a>.</p></section>
     <section class="section"><button class="btn ghost danger" data-act="logout">${ic.logout}Выйти из аккаунта</button></section></div>`;
   bindEyes(view());
   $('#clrChar')?.addEventListener('click', async () => { await clearCharacter(); route(); });
