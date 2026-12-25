@@ -1697,7 +1697,7 @@ async function pageWelcome(mode, { notice = '', mail = false } = {}) {
     <div class="wl-bg" aria-hidden="true">
       ${WL_STITCH(!reducedMotion())}
       <span class="wl-piece a">${WL_PIECE}</span><span class="wl-piece b">${WL_SLEEVE}</span>
-      ${WL_PINS.map((id, i) => `<span class="wl-pin n${i}"><img src="/chars/${id}.jpg" alt="" decoding="async"></span>`).join('')}
+      ${WL_PINS.map((id, i) => `<span class="wl-pin n${i}"><img src="/chars/pin/${id}.webp" width="480" height="600" alt="" decoding="async" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></span>`).join('')}
     </div>
     <div class="wl-lead"><p class="wl-head">Костюмы от выкройки до сцены</p>
       <p class="wl-tag">Сообщество косплееров, мастеров и фотографов: работы, заказы, чаты и фестивали.</p></div>

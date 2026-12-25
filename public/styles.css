@@ -790,6 +790,7 @@ body { top: 0 !important; }
 
 /* ===== вход через Google и Telegram ===== */
 .social { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; }
+.social [data-g] { min-height: 40px; } /* место под кнопку Google, чтобы экран не прыгал */
 .soc-btn { width: 100%; max-width: 400px; border-radius: var(--r); overflow: hidden; min-height: 44px; display: flex; justify-content: center; align-items: center; }
 .soc-btn iframe { max-width: 100%; }
 .tg-btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; max-width: 100%; padding: 0 20px; border: 0; border-radius: var(--r); background: #1876AB; color: #fff; font: 500 15px/1 'Roboto', system-ui, -apple-system, sans-serif; cursor: pointer; transition: background .15s; }
