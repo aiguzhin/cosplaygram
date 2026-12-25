@@ -285,7 +285,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=51" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=52" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1749,7 +1749,7 @@ function spotlight(top, month) {
     <button class="pic" data-open="${p.id}" aria-label="Открыть: ${esc(p.character)}"><img src="${esc(p.slides[0]?.image)}" alt=""></button>
     <div class="body">
       <p class="kick">Костюм месяца, ${esc(monthLabel(month).toLowerCase())}</p>
-      <h1 class="notranslate" translate="no">${esc(p.character)}</h1>
+      <h1 class="notranslate" style="--n:${Math.max(6, ...String(p.character).split(/\s+/).map((w) => w.length))}" translate="no">${esc(p.character)}</h1>
       ${who(p.author, p.author?.city, 40)}
       ${p.hours ? tape(p.hours) : ''}
       <div class="acts"><button class="btn primary like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}">${ic.heart}<span class="vt">${p.liked ? 'Голос учтён' : 'Голосовать'}</span></button>

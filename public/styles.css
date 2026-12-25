@@ -320,9 +320,10 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .spot { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 32px 40px; align-items: end; margin-bottom: 32px; }
 .spot .pic { border: 0; padding: 0; background: var(--surface); border-radius: var(--r-photo); overflow: hidden; aspect-ratio: 4 / 5; }
 .spot .pic img { width: 100%; height: 100%; object-fit: cover; }
-.spot .body { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding-bottom: 4px; }
+.spot .body { container-type: inline-size; display: flex; flex-direction: column; gap: 20px; min-width: 0; padding-bottom: 4px; }
 .spot .kick { color: var(--muted); font-weight: 500; }
-.spot h1 { font-size: clamp(2.2rem, 5.2vw, 4.4rem); line-height: 1; letter-spacing: -.02em; overflow-wrap: anywhere; hyphens: auto; }
+/* размер имени — по самому длинному слову (--n букв), чтобы слово не рвалось переносом */
+.spot h1 { --max: 4.4rem; font-size: clamp(1.4rem, calc(122cqi / var(--n, 10)), var(--max)); line-height: 1.02; letter-spacing: -.02em; overflow-wrap: break-word; }
 .spot .acts { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
 .spot .votes b { color: var(--ink); font-weight: 600; }
 .btn.like { padding: 0 20px; min-height: 48px; }
@@ -357,7 +358,7 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
   /* фото во всю ширину экрана: на телефоне это главное */
   .spot .pic { margin-inline: -16px; border-radius: 0; aspect-ratio: 1 / 1.05; }
   .spot .body { gap: 14px; }
-  .spot h1 { font-size: clamp(2rem, 11vw, 3rem); }
+  .spot h1 { --max: 3rem; }
   .spot .btn.like { flex: 1; }
   .tape-l { width: calc(var(--len) * .7); }
   .rank ol { display: flex; gap: 12px; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
