@@ -273,6 +273,9 @@
       '--on-accent': t.onAccent,
       '--accent-soft': hexA(t.accent, dark ? 0.16 : 0.11),
       '--accent-2': t.accent2,
+      // кольцо историй: в «Классике» всегда золото с лавандовым, в темах персонажей — их цвета
+      '--ring-a': t.id === 'classic' ? '#F2B33D' : t.id === 'classic-light' ? '#A86B00' : t.accent,
+      '--ring-b': t.id === 'classic' ? '#8C9BFF' : t.id === 'classic-light' ? '#3646C9' : t.accent2,
       '--pattern': pattern(t),
       '--motifs': motifs(t, dark ? 0.13 : 0.16),
       '--motifs-strong': motifs(t, dark ? 0.32 : 0.36),
