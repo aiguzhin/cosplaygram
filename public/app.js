@@ -1655,15 +1655,15 @@ const WL_SLEEVE = `<svg viewBox="0 0 300 260" aria-hidden="true" focusable="fals
   <path class="seam" d="M40 196 C 58 128, 100 56, 150 46 C 200 56, 242 128, 260 196 L 232 218 L 68 218 Z"/>
   <path class="mark" d="M150 70 V 200 M142 82 L150 70 L158 82 M142 188 L150 200 L158 188"/>
 </svg>`;
-// Игла с ниткой прошивает коврик по кривой и оставляет строчку; потом строчка исчезает и всё повторяется.
+// Игла с ниткой один раз прошивает коврик по кривой (меньше 5 секунд) и оставляет строчку.
 // SVG на весь экран (масштабируется вместе с окном). Без анимации, если человек просил меньше движения.
 const WL_STITCH = (moving) => `<svg class="wl-stitch" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-  <defs><mask id="wlRev"><path d="M -60 790 C 200 640, 320 860, 560 720 S 880 470, 1040 590 S 1300 330, 1520 220" fill="none" stroke="#fff" stroke-width="14" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="${moving ? 1000 : 0}">
-    ${moving ? '<animate attributeName="stroke-dashoffset" values="1000;0;0;-1000" keyTimes="0;.6;.82;1" dur="18s" repeatCount="indefinite"/>' : ''}</path></mask></defs>
-  <path id="wlThread" class="thread" mask="url(#wlRev)" d="M -60 790 C 200 640, 320 860, 560 720 S 880 470, 1040 590 S 1300 330, 1520 220"/>
+  <defs><mask id="wlRev"><path d="M -60 560 C 170 460, 320 650, 560 610 S 880 470, 1040 590 S 1300 330, 1520 220" fill="none" stroke="#fff" stroke-width="14" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="${moving ? 1000 : 0}">
+    ${moving ? '<animate attributeName="stroke-dashoffset" values="1000;0" dur="4.6s" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .2 1" fill="freeze"/>' : ''}</path></mask></defs>
+  <path id="wlThread" class="thread" mask="url(#wlRev)" d="M -60 560 C 170 460, 320 650, 560 610 S 880 470, 1040 590 S 1300 330, 1520 220"/>
   ${moving ? `<g class="needle"><g transform="scale(1.7)"><path d="M -58 -1.6 L -4 -1.6 L 6 0 L -4 1.6 L -58 1.6 Z"/><rect x="-54" y="-1" width="9" height="2" rx="1" class="eye"/></g>
-    <animateMotion dur="18s" repeatCount="indefinite" rotate="auto" keyPoints="0;1;1" keyTimes="0;.6;1" calcMode="linear"><mpath href="#wlThread"/></animateMotion>
-    <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;.6;.64;.98;1" dur="18s" repeatCount="indefinite"/></g>` : ''}
+    <animateMotion dur="4.6s" rotate="auto" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines=".4 0 .2 1" fill="freeze"><mpath href="#wlThread"/></animateMotion>
+    <animate attributeName="opacity" values="1;1;0" keyTimes="0;.94;1" dur="4.7s" fill="freeze"/></g>` : ''}
 </svg>`;
 // Мышь на компьютере слегка сдвигает фон: выкройки и фото на разной «высоте» над ковриком
 function bindWelcomeParallax(root) {
