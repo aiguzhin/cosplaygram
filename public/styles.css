@@ -792,10 +792,14 @@ body { top: 0 !important; }
 .social { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; }
 .social [data-g] { min-height: 40px; } /* место под кнопку Google, чтобы экран не прыгал */
 .soc-btn { width: 100%; max-width: 400px; border-radius: var(--r); overflow: hidden; min-height: 44px; display: flex; justify-content: center; align-items: center; }
-/* кнопка Google целиком белая в любой теме: чуть увеличена, чтобы её рамка ушла за край, а высота совпала с Telegram */
-.soc-btn { color-scheme: light; }
-.soc-btn:has(iframe) { height: 44px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
-.soc-btn:has(iframe) > * { flex: none; transform: scale(1.12); }
+.soc-btn iframe { max-width: 100%; }
+/* кнопка Google: целиком белая в любой теме, размером с кнопку Telegram */
+.soc-btn { position: relative; height: 44px; background: #fff; color-scheme: light; box-shadow: 0 0 0 1px var(--line); }
+.g-real { flex: none; transform: scale(1.12); }
+.g-face { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1F1F1F; font: 500 15px/1 'Roboto', system-ui, -apple-system, sans-serif; pointer-events: none; transition: background-color .15s; }
+.g-face svg { width: 20px; height: 20px; flex: none; margin-left: -4px; }
+.g-real:empty + .g-face > * { opacity: .55; } /* пока Google не загрузился */
+@media (hover: hover) { .soc-btn:hover .g-face { background: #F1F3F4; } }
 .soc-btn:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
 .tg-btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; max-width: 100%; padding: 0 20px; border: 0; border-radius: var(--r); background: #1876AB; color: #fff; font: 500 15px/1 'Roboto', system-ui, -apple-system, sans-serif; cursor: pointer; transition: background .15s; }
 .tg-btn:hover { background: #146694; }

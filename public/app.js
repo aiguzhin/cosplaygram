@@ -285,7 +285,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=53" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=54" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1031,6 +1031,11 @@ let tgP = null;
 const loadTg = () => (tgP ||= loadScript('https://telegram.org/js/telegram-widget.js?22').catch((e) => { tgP = null; throw e; }));
 const TG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.4 18.7 19.6c-.2 1.1-.9 1.4-1.8.9l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.2-8.3c.4-.4-.1-.6-.6-.2L6.1 13.2 1.2 11.7c-1.1-.3-1.1-1.1.2-1.6l19.1-7.4c.9-.3 1.7.2 1.4 1.7z"/></svg>';
 
+// Полная «G» по фирменному стилю Google (в самой кнопке Google она рисуется обрезанной)
+const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+// Внизу настоящая кнопка Google, она принимает нажатие; сверху наше оформление, сквозь которое клик проходит
+const G_BTN = `<div class="soc-btn" data-g><div class="g-real notranslate" translate="no"></div><span class="g-face" aria-hidden="true">${G_ICON}<span>Войти через Google</span></span></div>`;
+
 // Кнопки Google и Telegram в контейнере box. link — привязка к уже открытому профилю (в настройках)
 async function mountSocial(box, { after = null, link = false, only = null } = {}) {
   const pv = await getProviders();
@@ -1039,7 +1044,7 @@ async function mountSocial(box, { after = null, link = false, only = null } = {}
   social.after = after;
   box.hidden = false;
   const w = Math.max(220, Math.min(400, box.clientWidth || 320));
-  box.innerHTML = `${want('google') ? '<div class="soc-btn notranslate" translate="no" data-g></div>' : ''}${want('telegram') ? `<button type="button" class="tg-btn notranslate" translate="no" data-tg style="width:${w}px">${TG_ICON}<span>Войти через Telegram</span></button>` : ''}`;
+  box.innerHTML = `${want('google') ? G_BTN : ''}${want('telegram') ? `<button type="button" class="tg-btn notranslate" translate="no" data-tg style="width:${w}px">${TG_ICON}<span>Войти через Telegram</span></button>` : ''}`;
   if (want('telegram')) {
     // своя кнопка вместо виджета Telegram: открывает то же окно входа, но без чёрной рамки вокруг
     const b = $('[data-tg]', box);
@@ -1055,7 +1060,7 @@ async function mountSocial(box, { after = null, link = false, only = null } = {}
     try {
       await loadGsi(pv.google);
       const lang = window.CGLang ? CGLang.current() : 'ru';
-      window.google.accounts.id.renderButton(el, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', logo_alignment: 'center', text: 'continue_with', locale: lang, width: w });
+      window.google.accounts.id.renderButton($('.g-real', el), { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', logo_alignment: 'center', text: 'continue_with', locale: lang, width: w });
     } catch { el.remove(); }
   }
   return true;

@@ -292,6 +292,22 @@ async function seed(api) {
 
     // ---- вход через сервисы настроен: сначала их кнопки, почта — вторым шагом
     c = await ctxFor({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+    // кнопка Google: видно наше оформление с целой «G», а нажатие по всей площади принимает настоящая кнопка
+    {
+      const gc = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ru-RU', serviceWorkers: 'block' });
+      await gc.route(/telegram\.org/, (r) => r.abort());
+      await gc.route(/accounts\.google/, (r) => r.fulfill({ contentType: 'text/javascript', body: `window.gHits = 0; window.google = { accounts: { id: { initialize() {}, renderButton(el, o) {
+        el.innerHTML = '<div role="button" style="width:' + o.width + 'px;height:40px"></div>'; el.firstChild.onclick = () => { window.gHits++; }; } } } };` }));
+      const gp = await gc.newPage();
+      await gp.route('**/api/auth/providers', (r) => r.fulfill({ json: { google: 'test.apps.googleusercontent.com' } }));
+      await gp.goto(U + '/#/login'); await gp.waitForSelector('.g-real [role=button]', { state: 'attached' });
+      const box = await gp.locator('.soc-btn').boundingBox();
+      for (const [x, y] of [[.03, .5], [.5, .5], [.97, .5], [.5, .08], [.5, .92]]) await gp.mouse.click(box.x + box.width * x, box.y + box.height * y);
+      check(await gp.evaluate(() => window.gHits) === 5, 'кнопка Google нажимается по всей площади');
+      await gp.mouse.move(5, 5); await gp.waitForTimeout(300);
+      check(await gp.evaluate(() => getComputedStyle(document.querySelector('.g-face')).backgroundColor) === 'rgb(255, 255, 255)', 'кнопка Google белая в тёмной теме');
+      await gc.close();
+    }
     p = await c.newPage();
     await p.route('**/api/auth/providers', (r) => r.fulfill({ json: { telegram: 'test_bot', telegramId: '1' } }));
     await p.goto(U + '/');
