@@ -285,7 +285,7 @@ const motifList = (t) => {
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=52" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=53" alt="Cosplaygram">' : emblem(t));
 const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
 
 function charCard(t, on) {
@@ -1029,11 +1029,6 @@ function loadGsi(clientId) {
 window.cgTg = (user) => socialAuth('telegram', user);
 let tgP = null;
 const loadTg = () => (tgP ||= loadScript('https://telegram.org/js/telegram-widget.js?22').catch((e) => { tgP = null; throw e; }));
-// Цвет кнопки Google под фон текущего стиля: на светлом — белая, на тёмном — тёмная
-function bgIsLight() {
-  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(document.body).backgroundColor || '');
-  return !m || (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) / 255 > 0.5;
-}
 const TG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.4 18.7 19.6c-.2 1.1-.9 1.4-1.8.9l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.2-8.3c.4-.4-.1-.6-.6-.2L6.1 13.2 1.2 11.7c-1.1-.3-1.1-1.1.2-1.6l19.1-7.4c.9-.3 1.7.2 1.4 1.7z"/></svg>';
 
 // Кнопки Google и Telegram в контейнере box. link — привязка к уже открытому профилю (в настройках)
@@ -1060,7 +1055,7 @@ async function mountSocial(box, { after = null, link = false, only = null } = {}
     try {
       await loadGsi(pv.google);
       const lang = window.CGLang ? CGLang.current() : 'ru';
-      window.google.accounts.id.renderButton(el, { type: 'standard', theme: bgIsLight() ? 'outline' : 'filled_black', size: 'large', shape: 'rectangular', logo_alignment: 'center', text: 'continue_with', locale: lang, width: w });
+      window.google.accounts.id.renderButton(el, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', logo_alignment: 'center', text: 'continue_with', locale: lang, width: w });
     } catch { el.remove(); }
   }
   return true;
