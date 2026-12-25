@@ -333,6 +333,53 @@ async function seed(api) {
       await c.close();
     }
 
+    // ---- разделы: у каждого своя композиция; подписи читаются, ничего не вылезает за экран
+    const PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const longTitle = 'Как красить EVA аэрографом: грунт, базовый слой и потёртости';
+    const d2 = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    await api('dana.cos', '/posts', { kind: 'costume', character: 'Фрирен', fandom: 'Провожающая в последний путь Фрирен', source: 'anime', hours: 40, slides: [{ image: PX }] });
+    await api('dana.cos', '/posts', { kind: 'process', character: longTitle, slides: [{ image: PX, caption: 'Грунт' }, { image: PX, caption: 'Базовый слой' }] });
+    await api('ast.fest', '/events', { title: 'Фестиваль с обложкой', date: d2(12), city: 'Алматы', country: 'KZ', type: 'festival', cover: PX });
+    for (const [w, h] of [[320, 640], [390, 844], [1280, 900]]) {
+      const tag = `${w}px`;
+      c = await ctxFor({ width: w, height: h }, { isMobile: w < 800, hasTouch: w < 800 });
+      p = await c.newPage();
+      const perr = [];
+      p.on('pageerror', (e) => perr.push(e.message));
+      await p.goto(U + '/');
+      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
+      const noSideScroll = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1);
+      const open = async (hash, sel) => { await p.goto(U + '/#/' + hash); await p.reload(); await p.waitForSelector(sel); };
+      // лента: полоса «костюм месяца» ниже фото ленты не опускает, подпись работы — целиком
+      await open('', '#cards .card');
+      check(await noSideScroll(), `${tag}: лента без прокрутки вбок`);
+      check(await p.evaluate(() => document.querySelector('#cards .card-img').getBoundingClientRect().top < innerHeight), `${tag}: первое фото ленты видно на первом экране`);
+      check(await p.evaluate(() => { const m = document.querySelector('.month'); return !m || m.getBoundingClientRect().height <= 260; }), `${tag}: «костюм месяца» — узкая полоса`);
+      if (w < 800) check(await p.evaluate(() => [...document.querySelectorAll('#bottomNav a > span:not(.badge), #bottomNav button > span:last-child')].every((x) => x.textContent.trim() && x.scrollWidth <= x.clientWidth + 1)), `${tag}: подписи нижней панели не обрезаны`);
+      // мастерская: полное название, этапы по шагам
+      await open('process', '.procs .proc');
+      check(await noSideScroll(), `${tag}: мастерская без прокрутки вбок`);
+      check(await p.evaluate((t) => { const x = [...document.querySelectorAll('.proc-t')].find((e) => e.textContent.trim() === t); if (!x) return false; const b = x.querySelector('button'); return ['none', ''].includes(getComputedStyle(x).webkitLineClamp) && getComputedStyle(b).whiteSpace !== 'nowrap' && b.scrollWidth <= b.clientWidth + 1; }, longTitle), `${tag}: название работы в мастерской показано целиком`);
+      check(await p.locator('.proc-steps li').count() === 2 && (await p.locator('.proc-steps').innerText()).includes('Базовый слой'), `${tag}: в мастерской видны этапы процесса`);
+      // люди: работы прямо в каталоге
+      await open('people', '#pl .item');
+      check(await noSideScroll(), `${tag}: каталог людей без прокрутки вбок`);
+      check(await p.locator('#pl .item[href$="dana.cos"] .pf-strip img').count() === 2, `${tag}: у косплеера в каталоге видны его работы`);
+      // афиша: корешок с датой и обложка
+      await open('events', '.afisha .ev');
+      check(await noSideScroll(), `${tag}: афиша без прокрутки вбок`);
+      check(await p.locator('.ev .ev-stub .d').count() >= 2 && await p.locator('.ev.has-cover .ev-cover img').count() === 1, `${tag}: в афише есть корешок с датой и обложка`);
+      // профиль: без своей шапки декоративной обложки нет; портфолио с подписями
+      await open('u/dana.cos', '#pG .work');
+      check(await noSideScroll(), `${tag}: профиль без прокрутки вбок`);
+      check(await p.locator('.cover').count() === 0 && await p.locator('#pG .work-t').count() === 2, `${tag}: профиль без одинаковой обложки, работы с подписями`);
+      // форум
+      await open('forum', '.forum');
+      check(await noSideScroll(), `${tag}: форум без прокрутки вбок`);
+      check(perr.length === 0, `${tag}: разделы открываются без ошибок в консоли (${perr[0] || ''})`);
+      await c.close();
+    }
+
     // ---- данные: копия и удаление профиля (вымышленный участник во временной базе)
     const exp = await fetch(U + '/api/me/export', { headers: { cookie: jars['aru.wigs'] } });
     const data = await exp.json();

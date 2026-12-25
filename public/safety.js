@@ -275,7 +275,7 @@ const PRIVACY_OPTS = {
 async function pageSafety() {
   const u = state.me;
   view().innerHTML = `<div class="narrow safety"><div class="page-head"><div><h1>Безопасность и приватность</h1>
-      <p class="muted">Кто видит ваш профиль и может вам писать, блокировки, жалобы и сеансы входа.</p></div></div>
+      <p class="muted">Кто видит ваш профиль и может вам писать, блокировки, жалобы и сеансы входа</p></div></div>
     ${restrictionNotice()}
     <form id="prF">${Object.entries(PRIVACY_OPTS).map(([k, [title, opts]]) => `<section class="section"><fieldset class="opts"><legend><h2>${title}</h2></legend>
       ${opts.map(([v, t, d]) => `<label class="opt"><input type="radio" name="${k}" value="${v}" ${u[k] === v || (k === 'visibility' && v === 'members' && u[k] === 'all') ? 'checked' : ''}><span><b>${t}</b>${d ? `<span class="opt-d">${d}</span>` : ''}</span></label>`).join('')}

@@ -987,11 +987,16 @@ async function main() {
       `SELECT ${userCols}, (SELECT count(*)::int FROM follows f WHERE f.followee_id = u.id) AS followers,
          (SELECT round(avg(rating)::numeric, 1)::float FROM reviews v WHERE v.master_id = u.id) AS rating,
          (SELECT count(*)::int FROM reviews v WHERE v.master_id = u.id) AS reviews,
-         -- прайс и портфолио — для мастеров и фотографов: минимальная цена услуги и три последние работы
+         -- прайс — у мастеров и фотографов: минимальная цена услуги
          (SELECT json_build_object('price', s.price, 'currency', s.currency) FROM services s WHERE s.user_id = u.id AND s.price > 0 ORDER BY s.price LIMIT 1) AS price_from,
          (SELECT count(*)::int FROM services s WHERE s.user_id = u.id) AS services,
-         (SELECT json_agg(x.image_id) FROM (SELECT pi.image_id FROM posts p JOIN post_images pi ON pi.post_id = p.id AND pi.idx = 0
-            WHERE p.author_id = u.id AND u.kind IN ('master', 'photographer') ORDER BY p.created_at DESC LIMIT 3) x) AS portfolio
+         -- работы прямо в каталоге: четыре последние у косплееров, мастеров и фотографов.
+         -- Показываем только тем, кому открыт сам профиль (как в ленте), иначе закрытые работы утекли бы в каталог
+         (SELECT json_agg(json_build_object('id', x.id, 'image', x.image_id, 'character', x.character)) FROM (
+            SELECT p.id, pi.image_id, p.character FROM posts p JOIN post_images pi ON pi.post_id = p.id AND pi.idx = 0
+            WHERE p.author_id = u.id AND u.kind IN ('cosplayer', 'master', 'photographer') AND ${safety.visibleSql(2)}
+            ORDER BY p.created_at DESC LIMIT 4) x) AS portfolio,
+         (SELECT count(*)::int FROM posts p WHERE p.author_id = u.id AND ${safety.visibleSql(2)}) AS works
        FROM users u WHERE ($1 = '' OR u.kind = $1)
          -- гостю — только открытые профили; участнику — все, кроме тех, кого он заблокировал
          AND (($2 = '' AND u.visibility = 'all') OR ($2 <> '' AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $2 AND b.blocked_id = u.id)))
@@ -1000,7 +1005,8 @@ async function main() {
     );
     const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
     res.json({ users: rows.map((r) => ({ ...userView(r), followers: r.followers, rating: r.rating, reviews: r.reviews,
-      priceFrom: parse(r.price_from) || null, services: r.services, portfolio: (parse(r.portfolio) || []).map(imgUrl) })) });
+      priceFrom: parse(r.price_from) || null, services: r.services, works: r.works,
+      portfolio: (parse(r.portfolio) || []).map((x) => ({ id: x.id, image: imgUrl(x.image), character: x.character })) })) });
   }));
 
   app.get('/api/users/:username', wrap(async (req, res) => {
@@ -1263,6 +1269,7 @@ async function main() {
     lastDate: e.date_mode === 'range' && e.date_end ? e.date_end : e.date_mode === 'options' ? [e.date, ...jsonArr(e.date_options)].sort().at(-1) : e.date,
     startTime: e.start_time, endTime: e.end_time, durationMin: e.duration_min, rulesMode: e.rules_mode || 'fixed',
     rulesUrl: stripTracking(e.rules_url), schedule: jsonArr(e.schedule), conditions: e.conditions, capacity: e.capacity, status: e.status || '',
+    cover: imgUrl(e.cover_id),
   });
   app.get('/api/events', wrap(async (req, res) => {
     const rows = await q(`${EVENT_SQL} ORDER BY e.date`, [req.user?.id || '']);
@@ -1290,6 +1297,8 @@ async function main() {
     const { n } = await one('SELECT count(*)::int AS n FROM event_going WHERE event_id = $1', [req.params.id]);
     res.json({ going: !del.length, goingCount: n, capacity: e.capacity });
   }));
+  // Новая картинка приходит как data:…; адрес уже сохранённой обложки (/img/…) в запросе правки — не замена
+  const isNewImage = (v) => typeof v === 'string' && v.startsWith('data:');
   // Поля формы мероприятия — одна проверка для создания и редактирования
   const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
   const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -1338,20 +1347,25 @@ async function main() {
     const v = eventInput(req.body);
     const id = newId();
     const cols = { ...v, id, author_id: req.user.id, created_at: now(), updated_at: now(),
-      country: 'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, major: isAdmin(req) && !!req.body.major };
+      country: 'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, major: isAdmin(req) && !!req.body.major,
+      // обложка афиши необязательна; без неё афиша остаётся типографической
+      ...(isNewImage(req.body.cover) ? { cover_id: await saveImage(req.body.cover, req.user.id) } : {}) };
     const keys = Object.keys(cols);
     await q(`INSERT INTO events (${keys.join(', ')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(', ')})`, keys.map((k) => cols[k]));
     res.json({ ok: true, id });
   }));
   // Изменить может автор мероприятия или модератор. Записавшиеся остаются; если новый лимит меньше — новых не берём
   app.put('/api/events/:id', auth, wrap(async (req, res) => {
-    const e = await one('SELECT author_id FROM events WHERE id = $1', [req.params.id]);
+    const e = await one('SELECT author_id, cover_id FROM events WHERE id = $1', [req.params.id]);
     if (!e) throw new HttpError(404, 'Мероприятие не найдено');
     if (e.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Изменить можно только своё мероприятие');
     const v = eventInput(req.body);
-    const cols = { ...v, updated_at: now(), ...('country' in req.body ? { country: COUNTRIES.valid(req.body.country) } : {}), ...(isAdmin(req) && 'major' in req.body ? { major: !!req.body.major } : {}) };
+    // обложка: новая картинка заменяет прежнюю, coverRemove убирает; иначе остаётся как была
+    const cover = isNewImage(req.body.cover) ? { cover_id: await saveImage(req.body.cover, req.user.id) } : req.body.coverRemove ? { cover_id: '' } : {};
+    const cols = { ...v, ...cover, updated_at: now(), ...('country' in req.body ? { country: COUNTRIES.valid(req.body.country) } : {}), ...(isAdmin(req) && 'major' in req.body ? { major: !!req.body.major } : {}) };
     const keys = Object.keys(cols);
     await q(`UPDATE events SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => cols[k])]);
+    if ('cover_id' in cover && e.cover_id && !e.cover_id.startsWith('/')) await q('DELETE FROM images WHERE id = $1', [e.cover_id]);
     const row = await one(`${EVENT_SQL} WHERE e.id = $2`, [req.user.id, req.params.id]);
     res.json({ event: eventView(row) });
   }));
@@ -1392,10 +1406,11 @@ async function main() {
     res.json({ results: await loadResults(r.event_id) });
   }));
   app.delete('/api/events/:id', auth, wrap(async (req, res) => {
-    const e = await one('SELECT author_id FROM events WHERE id = $1', [req.params.id]);
+    const e = await one('SELECT author_id, cover_id FROM events WHERE id = $1', [req.params.id]);
     if (!e) throw new HttpError(404, 'Мероприятие не найдено');
     if (e.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Удалить можно только своё мероприятие');
     await q('DELETE FROM events WHERE id = $1', [req.params.id]);
+    if (e.cover_id && !e.cover_id.startsWith('/')) await q('DELETE FROM images WHERE id = $1', [e.cover_id]);
     res.json({ ok: true });
   }));
 

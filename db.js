@@ -453,6 +453,8 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS duration_min INTEGER NOT NULL DEFAUL
 -- Регламент: fixed — правила окончательные, may_change — возможны изменения, preliminary — предварительная программа
 ALTER TABLE events ADD COLUMN IF NOT EXISTS rules_mode TEXT NOT NULL DEFAULT 'fixed';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS rules_url TEXT NOT NULL DEFAULT '';
+-- обложка афиши: необязательная картинка мероприятия
+ALTER TABLE events ADD COLUMN IF NOT EXISTS cover_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS schedule TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS conditions TEXT NOT NULL DEFAULT '';
 -- Лимит участников (0 — без лимита) и статус: '' — по датам; open/closed — регистрация; postponed; cancelled

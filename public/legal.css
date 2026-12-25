@@ -1,4 +1,4 @@
-:root { color-scheme: dark; --bg: #0F1B17; --ink: #FEFBF3; --muted: #A3A9A1; --accent: #F6BE3B; --line: #2F3A35; }
+:root { color-scheme: dark; --bg: #121413; --ink: #FEFBF3; --muted: #A4A39E; --accent: #F6BE3B; --line: #333432; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.65 Geologica, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }

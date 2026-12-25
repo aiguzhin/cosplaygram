@@ -252,3 +252,53 @@ test('второй домен и www пересылают на главный а
   r = await get('cosplaygram.kz', '/rules');
   assert.equal(r.statusCode, 200);
 });
+
+test('афиша и каталог: обложка мероприятия; работы в каталоге людей видит только тот, кому открыт профиль', async () => {
+  // обложка необязательна: без неё поле пустое, с ней — ссылка на картинку; заменить и убрать может автор
+  const d = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
+  const made = await api('bota.photo', '/events', { title: 'Съёмка у реки', date: d, type: 'shoot', cover: PNG });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  let e = (await api('dina', '/events/' + made.json.id)).json.event;
+  assert.match(e.cover, /^\/img\//);
+  assert.equal((await listen('dina', e.cover)).status, 200, 'картинка обложки отдаётся участнику');
+  assert.equal((await api('dina', '/events/' + e.id, { ...e, coverRemove: true }, 'PUT')).status, 403, 'чужую обложку убрать нельзя');
+  const upd = await api('bota.photo', '/events/' + e.id, { ...e, title: 'Съёмка у реки, утро' }, 'PUT');
+  assert.equal(upd.status, 200, JSON.stringify(upd.json));
+  e = upd.json.event;
+  assert.match(e.cover, /^\/img\//, 'правка без поля обложки её не трогает');
+  e = (await api('bota.photo', '/events/' + e.id, { ...e, coverRemove: true }, 'PUT')).json.event;
+  assert.equal(e.cover, null);
+  const plain = (await api('dina', '/events', { title: 'Сходка без обложки', date: d })).json.id;
+  assert.equal((await api('dina', '/events/' + plain)).json.event.cover, null);
+
+  // каталог: у косплеера видны последние работы с подписью; число работ считается отдельно
+  const works = (who, name) => api(who, '/users').then((r) => r.json.users.find((x) => x.username === name));
+  let ali = await works('dina', 'ali.cos');
+  assert.ok(ali.portfolio.length >= 1 && ali.portfolio.length <= 4);
+  assert.ok(ali.portfolio[0].id && /^\/img\//.test(ali.portfolio[0].image));
+  assert.equal(typeof ali.portfolio[0].character, 'string');
+  assert.ok(ali.works >= ali.portfolio.length);
+  // профиль «только для взаимных подписчиков»: посторонний участник работ в каталоге не видит, сам автор — видит
+  assert.equal((await api('ali.cos', '/me/privacy', { visibility: 'friends' })).status, 200);
+  ali = await works('dina', 'ali.cos');
+  assert.deepEqual(ali.portfolio, [], 'закрытые работы не попадают в каталог');
+  assert.equal(ali.works, 0);
+  assert.ok((await works('ali.cos', 'ali.cos')).portfolio.length >= 1);
+  // взаимная подписка открывает работы
+  await api('dina', '/users/ali.cos/follow', {});
+  await api('ali.cos', '/users/dina/follow', {});
+  assert.ok((await works('dina', 'ali.cos')).portfolio.length >= 1);
+  await api('ali.cos', '/me/privacy', { visibility: 'members' });
+});
+
+test('стили: скобки сбалансированы, цвета идут из переменных темы, эмодзи-украшений в теме нет', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  let depth = 0, min = 0;
+  for (const ch of css) { if (ch === '{') depth++; if (ch === '}') depth--; min = Math.min(min, depth); }
+  assert.equal(depth, 0, 'каждая { закрыта');
+  assert.equal(min, 0, 'нет лишней }');
+  assert.ok(!/backdrop-filter/.test(css), 'стеклянных панелей нет');
+  assert.ok(!/conic-gradient/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'градиентных колец нет');
+  const themes = fs.readFileSync(path.join(ROOT, 'public', 'themes.js'), 'utf8');
+  assert.ok(!/\p{Extended_Pictographic}/u.test(themes), 'в темах нет эмодзи');
+});

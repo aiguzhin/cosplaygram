@@ -218,11 +218,11 @@ const vmark = (u) => (u?.verified || u?.role === 'dev' ? `<span class="vmark" ti
 const rolePill = (u) => (ROLE_LABEL[u?.role] ? `<span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span>` : '');
 // Роль на сайте: каждый выбирает сам. Заказы принимают только мастера и фотографы
 const KINDS = {
-  cosplayer: { icon: ic.mask, name: 'Косплеер', many: 'Косплееры', hint: 'Создаю образы и выступаю', sub: 'Создают образы и выступают на фестивалях.' },
-  master: { icon: ic.needle, name: 'Мастер', many: 'Мастера', hint: 'Шью, делаю парики, реквизит или грим на заказ', sub: 'Шьют костюмы, делают парики, реквизит и грим на заказ.' },
-  photographer: { icon: ic.camera, name: 'Фотограф', many: 'Фотографы', hint: 'Снимаю косплей', sub: 'Снимают косплей: фотосессии и съёмка на фестивалях.' },
-  organizer: { icon: ic.tent, name: 'Организатор', many: 'Организаторы', hint: 'Провожу фестивали и сходки', sub: 'Проводят фестивали, конкурсы и сходки.' },
-  fan: { icon: ic.eye, name: 'Зритель', many: 'Зрители', hint: 'Смотрю и поддерживаю', sub: 'Смотрят, болеют и поддерживают косплееров.' },
+  cosplayer: { icon: ic.mask, name: 'Косплеер', many: 'Косплееры', hint: 'Создаю образы и выступаю', sub: 'Создают образы и выступают на фестивалях' },
+  master: { icon: ic.needle, name: 'Мастер', many: 'Мастера', hint: 'Шью, делаю парики, реквизит или грим на заказ', sub: 'Шьют костюмы, делают парики, реквизит и грим на заказ' },
+  photographer: { icon: ic.camera, name: 'Фотограф', many: 'Фотографы', hint: 'Снимаю косплей', sub: 'Снимают косплей: фотосессии и съёмка на фестивалях' },
+  organizer: { icon: ic.tent, name: 'Организатор', many: 'Организаторы', hint: 'Провожу фестивали и сходки', sub: 'Проводят фестивали, конкурсы и сходки' },
+  fan: { icon: ic.eye, name: 'Зритель', many: 'Зрители', hint: 'Смотрю и поддерживаю', sub: 'Смотрят, болеют и поддерживают косплееров' },
 };
 const SELLERS = ['master', 'photographer'];
 const isSeller = (u) => SELLERS.includes(u?.kind);
@@ -276,17 +276,12 @@ function charPhoto(id) {
 }
 const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 
-// Иконка персонажа: предметы из его мира (эмодзи) на цветах и узоре его темы.
-// Запасной вариант для персонажей без изображения в chars/art.
-const motifList = (t) => {
-  const raw = (t.custom && t.raw?.motifs) || CG.MOTIFS[t.id] || (t.custom ? '🧵✨📸' : '🧵🪡✂️');
-  return typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter('ru', { granularity: 'grapheme' }).segment(raw)].map((x) => x.segment) : Array.from(raw);
-};
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=54" alt="Cosplaygram">' : emblem(t));
-const emblem = (t) => { const [a, b, c] = motifList(t); return `<span class="emb" aria-hidden="true"><i class="e1">${a || ''}</i>${b ? `<i class="e2">${b}</i>` : ''}${c ? `<i class="e3">${c}</i>` : ''}</span>`; };
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=55" alt="Cosplaygram">' : emblem(t));
+// Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
+const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
 function charCard(t, on) {
   const st = charStats(t.id);
@@ -728,18 +723,18 @@ const sheet = (title, body, cls = '') =>
     <div class="sh-body">${body}</div></div>`;
 
 /* ================= шапка, меню, навигация ================= */
-// Разделы. На компьютере (боковая колонка) показываются с иконками;
-// пункты с rail: true есть только в колонке — на телефоне и планшете это иконки в шапке
+// Разделы. На компьютере (боковая колонка) показываются с иконками: сначала разделы сайта, ниже — личное (own: true).
+// Пункты с rail: true есть только в колонке — на телефоне и планшете это иконки в шапке и пункты меню профиля
 const NAV = [
   { k: '', href: '#/', label: 'Главная', icon: 'home' },
-  { k: 'search', href: '#/search', label: 'Поиск', icon: 'search', rail: true },
   { k: 'process', href: '#/process', label: 'Мастерская', icon: 'needle' },
   { k: 'events', href: '#/events', label: 'Мероприятия', icon: 'calendar' },
-  { k: 'forum', href: '#/forum', label: 'Форум', icon: 'forum' },
   { k: 'people', href: '#/people', label: 'Люди', icon: 'users' },
+  { k: 'forum', href: '#/forum', label: 'Форум', icon: 'forum' },
   { k: 'market', href: '#/market', label: 'Барахолка и прокат', icon: 'tag', rail: true },
-  { k: 'messages', href: '#/messages', label: 'Сообщения', icon: 'mail', rail: true, count: () => state.unreadDm },
-  { k: 'notifications', href: '#/notifications', label: 'Уведомления', icon: 'bell', rail: true, count: () => state.unread },
+  { k: 'search', href: '#/search', label: 'Поиск', icon: 'search', rail: true, own: true },
+  { k: 'messages', href: '#/messages', label: 'Сообщения', icon: 'mail', rail: true, own: true, count: () => state.unreadDm },
+  { k: 'notifications', href: '#/notifications', label: 'Уведомления', icon: 'bell', rail: true, own: true, count: () => state.unread },
 ];
 const curKey = () => { const k = (location.hash.slice(2).split(/[/?]/)[0]) || ''; return k === 'chat' ? 'messages' : k; };
 const badge = (n) => (n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : '');
@@ -750,7 +745,7 @@ function renderChrome() {
   document.body.classList.toggle('signed', !!me);
   // гостю разделы не показываем: всё внутри сайта — после входа
   $('#topNav').innerHTML = me
-    ? NAV.map((n) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
+    ? NAV.map((n, i) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}${n.own && !NAV[i - 1].own ? ' own-first' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
       + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}Опубликовать</button>`
     : '';
   $('#headerActions').innerHTML = me
@@ -758,16 +753,16 @@ function renderChrome() {
        <a class="iconbtn desk-only" href="#/messages" aria-label="Сообщения">${ic.mail}${badge(state.unreadDm)}</a>
        <a class="iconbtn" href="#/notifications" aria-label="Уведомления">${ic.bell}${badge(state.unread)}</a>
        <button class="iconbtn plus desk-only" data-act="create" aria-label="Опубликовать">${ic.plus}</button>
-       <button class="me-btn" id="meBtn" aria-haspopup="true" aria-label="Меню профиля">${ava(me, 32)}</button>`
+       <button class="me-btn" id="meBtn" aria-haspopup="true" aria-label="Меню профиля: ${esc(me.name)}">${ava(me, 32)}<span class="me-t"><b>${esc(me.name)}</b><span>@${esc(me.username)}</span></span><span class="me-more">${ic.more}</span></button>`
     : `<button class="iconbtn lang-btn" data-act="lang" aria-label="Язык: ${esc(CGLang.name(CGLang.current()))}">${ic.globe}<span class="lang-code notranslate" translate="no">${CGLang.current().split('-')[0].toUpperCase()}</span></button><button class="btn ghost sm" data-act="login">Войти</button><button class="btn primary sm hide-xs" data-act="register">Регистрация</button>`;
   const bn = $('#bottomNav');
   bn.hidden = !me;
   bn.innerHTML = !me ? '' : `
-    <a href="#/" class="${k === '' ? 'active' : ''}">${ic.home}Главная</a>
-    <a href="#/process" class="${k === 'process' ? 'active' : ''}">${ic.needle}Мастерская</a>
-    <button class="create" data-act="create" aria-label="Опубликовать"><span class="pl">${ic.plus}</span></button>
-    <a href="#/events" class="${k === 'events' ? 'active' : ''}">${ic.calendar}Мероприятия</a>
-    <a href="#/messages" class="${k === 'messages' ? 'active' : ''}">${ic.mail}Сообщения${badge(state.unreadDm)}</a>`;
+    <a href="#/" class="${k === '' ? 'active' : ''}"${k === '' ? ' aria-current="page"' : ''}>${ic.home}<span>Главная</span></a>
+    <a href="#/process" class="${k === 'process' ? 'active' : ''}"${k === 'process' ? ' aria-current="page"' : ''}>${ic.needle}<span>Мастерская</span></a>
+    <button class="create" data-act="create"><span class="pl">${ic.plus}</span><span>Создать</span></button>
+    <a href="#/events" class="${k === 'events' ? 'active' : ''}"${k === 'events' ? ' aria-current="page"' : ''}>${ic.calendar}<span>Мероприятия</span></a>
+    <a href="#/messages" class="${k === 'messages' ? 'active' : ''}"${k === 'messages' ? ' aria-current="page"' : ''}>${ic.mail}<span>Сообщения</span>${badge(state.unreadDm)}</a>`;
   if (me) moveMark($('#topNav'), 'nav');
   const mb = $('#meBtn');
   if (mb) mb.onclick = (e) => { e.stopPropagation(); if ($('#menuRoot').innerHTML) closeMenu(); else openMenu(); };
@@ -806,6 +801,8 @@ function openMenu() {
   </nav>`;
 }
 function closeMenu() { const m = $('#menuRoot'); if (m) m.innerHTML = ''; }
+// «К содержимому»: с клавиатуры можно перейти к странице, минуя навигацию (адрес при этом не меняется)
+$('#skipMain')?.addEventListener('click', () => { view().focus(); view().scrollIntoView(); });
 
 document.addEventListener('click', (e) => {
   if ($('#menuRoot').innerHTML && (e.target.closest('[data-mclose], .menu a') || !e.target.closest('.menu, #meBtn'))) closeMenu();
@@ -1232,20 +1229,59 @@ async function refreshBadges() {
 /* ================= карточки и просмотр ================= */
 const likeBtn = (p) => `<button class="like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится">${ic.heart}<span class="num" data-likes="${p.id}">${p.likeCount}</span></button>`;
 const saveBtn = (p) => `<button class="iconbtn save ${p.saved ? 'on' : ''}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? 'Убрать из сохранённого' : 'Сохранить'}">${ic.save}</button>`;
+// Подпись к работе — как бирка: персонаж, откуда он, кто сделал и сколько часов ушло
+const sourceLine = (p) => [p.fandom && p.fandom !== p.character ? nt(p.fandom) : '', p.source ? SOURCES[p.source].toLowerCase() : ''].filter(Boolean).join(', ');
+const hoursText = (h) => (h ? `<span class="num nb">${h} ч работы</span>` : '');
+// Бирка на фото: что это за публикация. У обычного фото бирки нет, у нескольких фото — их число
+function photoTags(p) {
+  if (p.video) return `<span class="ptag tl">Видео</span><span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>`;
+  const n = p.slides.length;
+  if (p.kind === 'process') return `<span class="ptag tl">Процесс${n > 1 ? `, <span class="num">${n}</span> ${plural(n, 'шаг', 'шага', 'шагов')}` : ''}</span>`;
+  return n > 1 ? `<span class="ptag tr"><span class="num">${n}</span> фото</span>` : '';
+}
+const openLabel = (p) => `${p.video ? `Видео ${mmss(p.video.duration)}` : p.kind === 'process' ? 'Процесс' : 'Открыть'}: ${esc(p.character || 'публикация')}`;
+const authorLink = (a, size = 20) => `<a class="au" href="${userLink(a)}">${ava(a, size)}<span>${esc(a.username)}</span></a>`;
 function card(p) {
   const a = p.author || {};
+  const src = sourceLine(p);
   return `<article class="card" data-post="${p.id}">
-    <button class="card-img" data-open="${p.id}" aria-label="${p.video ? `Видео ${mmss(p.video.duration)}` : 'Открыть'}: ${esc(p.character || 'публикация')}">
-      <img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">
-      ${p.kind === 'process' ? '<span class="tl"><span class="pill dark">Процесс</span></span>' : ''}
-      ${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="tr"><span class="pill dark num">${p.slides.length}</span></span>` : ''}
+    <button class="card-img" data-open="${p.id}" aria-label="${openLabel(p)}">
+      <img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${photoTags(p)}
     </button>
-    <div class="card-t notranslate" translate="no">${esc(p.character || 'Без названия')}</div>
-    <div class="card-f">${[p.fandom && p.fandom !== p.character ? nt(p.fandom) : '', p.source ? SOURCES[p.source] : '', p.hours ? `<span class="num">${p.hours} ч</span>` : ''].filter(Boolean).join(' · ')}</div>
-    <div class="card-m"><a class="au" href="${userLink(a)}">${ava(a, 20)}<span>${esc(a.username)}</span></a>${likeBtn(p)}</div>
+    <div class="card-h"><h2 class="card-t notranslate" translate="no">${esc(p.character || 'Без названия')}</h2>${likeBtn(p)}</div>
+    ${src ? `<p class="card-f">${src}</p>` : ''}
+    <div class="card-m">${authorLink(a)}${hoursText(p.hours)}</div>
   </article>`;
 }
-const tile = (p) => `<button class="tile" data-open="${p.id}" aria-label="${p.video ? 'Видео: ' : ''}${esc(p.character || 'Публикация')}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="tr" style="color:#fff;width:20px">${ic.layers}</span>` : ''}</button>`;
+// Плитка без подписи: поиск и сохранённое
+const tile = (p) => `<button class="tile" data-open="${p.id}" aria-label="${openLabel(p)}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="ptag tr"><span class="num">${p.slides.length}</span></span>` : ''}</button>`;
+// Работа в портфолио профиля: фото и подпись под ним; автор известен, поэтому его здесь нет
+const workTile = (p) => `<article class="work" data-post="${p.id}">
+  <button class="card-img" data-open="${p.id}" aria-label="${openLabel(p)}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${photoTags(p)}</button>
+  <h3 class="work-t notranslate" translate="no">${esc(p.character || 'Без названия')}</h3>
+  <p class="card-f">${[sourceLine(p), p.hours ? `<span class="num nb">${p.hours} ч</span>` : ''].filter(Boolean).join(' · ')}</p>
+</article>`;
+// Лист процесса в мастерской: обложка, полное название, этапы с фото или описание ролика, автор
+function procCard(p) {
+  const a = p.author || {};
+  const n = p.slides.length;
+  const steps = !p.video && n > 1 ? p.slides.slice(0, 4) : [];
+  const kind = p.video ? `${ic.video}<span class="num">Видео, ${mmss(p.video.duration)}</span>`
+    : `${ic.layers}<span class="num">${n > 1 ? `Фото по шагам, ${n} ${plural(n, 'шаг', 'шага', 'шагов')}` : 'Фото процесса'}</span>`;
+  const meta = [sourceLine(p), hoursText(p.hours)].filter(Boolean).join(' · ');
+  return `<article class="proc" data-post="${p.id}">
+    <button class="card-img" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : ''}</button>
+    <div class="proc-b">
+      <p class="proc-k">${kind}</p>
+      <h2 class="proc-t notranslate" translate="no"><button type="button" data-open="${p.id}">${esc(p.character || 'Без названия')}</button></h2>
+      ${meta ? `<p class="card-f">${meta}</p>` : ''}
+      ${steps.length ? `<ol class="proc-steps">${steps.map((x, i) => `<li><img src="${esc(x.image)}" alt="" loading="lazy" decoding="async"><span>${x.caption ? esc(x.caption) : `Шаг ${i + 1}`}</span></li>`).join('')}</ol>
+        ${n > steps.length ? `<p class="proc-more small muted">и ещё <span class="num">${n - steps.length}</span> ${plural(n - steps.length, 'шаг', 'шага', 'шагов')}</p>` : ''}`
+        : p.caption ? `<p class="proc-cap ugc notranslate" translate="no">${esc(p.caption)}</p>` : ''}
+      <div class="card-m">${authorLink(a, 24)}${likeBtn(p)}</div>
+    </div>
+  </article>`;
+}
 
 // Число сменяется с коротким сдвигом: больше — снизу вверх, меньше — сверху вниз
 function rollNumber(el, n) {
@@ -1605,7 +1641,7 @@ async function wipRow() {
   state.groups = groups;
   const seen = seenMap();
   return `<div class="wip" aria-label="Истории участников">
-    <button class="wip-item add" data-act="create-story"><span class="ring"><span class="add">${ic.plus}</span></span><span class="n">Ваша работа</span></button>
+    <button class="wip-item add" data-act="create-story" aria-label="Добавить работу в процессе"><span class="ring"><span class="add">${ic.plus}</span></span><span class="n">Добавить</span></button>
     ${groups.map((g, i) => `<button class="wip-item ${seen[g.author.id] === g.items.at(-1).id ? 'seen' : ''}" data-story="${i}" aria-label="Работа в процессе: ${esc(g.author.username)}">
       <span class="ring"><img src="${esc(g.items.at(-1).image)}" alt="" loading="lazy"></span><span class="n">${esc(g.author.username)}</span></button>`).join('')}</div>`;
 }
@@ -1739,23 +1775,23 @@ function feedQuery(f, before) {
 }
 const monthLabel = (m) => { const s = String(m || '').replace(/\s*г\.?$/, ''); return s.charAt(0).toUpperCase() + s.slice(1); };
 // Часы работы — отрезок сантиметровой ленты: чем дольше шили, тем он длиннее (целая лента — 150 часов)
-const tape = (hours) => `<div class="tape" role="img" aria-label="${hours} ${plural(hours, 'час', 'часа', 'часов')} работы">
-  <span class="tape-l" style="--len:${Math.max(24, Math.min(100, Math.round(hours / 1.5)))}%"><b class="num">${hours}</b></span><small>${plural(hours, 'час', 'часа', 'часов')} работы</small></div>`;
+const tape = (hours) => `<span class="tape" role="img" aria-label="${hours} ${plural(hours, 'час', 'часа', 'часов')} работы">
+  <span class="tape-l" style="--len:${Math.max(24, Math.min(100, Math.round(hours / 1.5)))}%"><b class="num">${hours}</b></span><small><span class="tp-full">${plural(hours, 'час', 'часа', 'часов')} работы</span><span class="tp-short">ч</span></small></span>`;
 const votes = (n) => `<b class="num">${n}</b> ${plural(n, 'голос', 'голоса', 'голосов')}`;
+// Костюм месяца — узкая полоса над лентой: лидер голосования и следующие места. Лента остаётся главной
 function spotlight(top, month) {
   const p = top[0];
   if (!p) return '';
-  return `<section class="spot" aria-label="Костюм месяца">
-    <button class="pic" data-open="${p.id}" aria-label="Открыть: ${esc(p.character)}"><img src="${esc(p.slides[0]?.image)}" alt=""></button>
-    <div class="body">
-      <p class="kick">Костюм месяца, ${esc(monthLabel(month).toLowerCase())}</p>
-      <h1 class="notranslate" style="--n:${Math.max(6, ...String(p.character).split(/\s+/).map((w) => w.length))}" translate="no">${esc(p.character)}</h1>
-      ${who(p.author, p.author?.city, 40)}
-      ${p.hours ? tape(p.hours) : ''}
-      <div class="acts"><button class="btn primary like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}">${ic.heart}<span class="vt">${p.liked ? 'Голос учтён' : 'Голосовать'}</span></button>
+  return `<section class="month" aria-label="Костюм месяца">
+    <button class="mo-pic" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img src="${esc(p.slides[0]?.image)}" alt=""></button>
+    <div class="mo-body">
+      <p class="mo-kick">Костюм месяца, ${esc(monthLabel(month).toLowerCase())}</p>
+      <h2 class="mo-name notranslate" translate="no"><button type="button" data-open="${p.id}">${esc(p.character)}</button></h2>
+      <div class="mo-meta">${authorLink(p.author || {}, 20)}${p.hours ? tape(p.hours) : ''}</div>
+      <div class="mo-acts"><button class="btn primary sm like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}">${ic.heart}<span class="vt">${p.liked ? 'Голос учтён' : 'Голосовать'}</span></button>
         <span class="votes muted">${votes(p.score)}</span></div>
     </div>
-    ${top.length > 1 ? `<div class="rank"><h2>Дальше в рейтинге</h2><ol>${top.slice(1).map((x, i) => `<li><button data-open="${x.id}"><span class="pl num">${i + 2}</span><img src="${esc(x.slides[0]?.image)}" alt="" loading="lazy"><span class="t"><b class="notranslate" translate="no">${esc(x.character)}</b><small>@${esc(x.author?.username)}</small></span><span class="v num" aria-label="${x.score} ${plural(x.score, 'голос', 'голоса', 'голосов')}">${x.score}</span></button></li>`).join('')}</ol></div>` : ''}
+    ${top.length > 1 ? `<ol class="mo-rank" start="2" aria-label="Следующие места">${top.slice(1).map((x, i) => `<li><button data-open="${x.id}"><span class="pl num">${i + 2}</span><img src="${esc(x.slides[0]?.image)}" alt="" loading="lazy"><span class="t notranslate" translate="no">${esc(x.character)}</span><span class="v num" aria-label="${x.score} ${plural(x.score, 'голос', 'голоса', 'голосов')}">${x.score}</span></button></li>`).join('')}</ol>` : ''}
     </section>`;
 }
 
@@ -1778,16 +1814,18 @@ async function pageFeed(params) {
     process: ['Пока нет пошаговых публикаций', 'Покажите, как вы делали свой костюм.', '<button class="btn primary" data-act="create-process">Показать процесс</button>'],
     video: ['Пока нет видео о создании костюмов', 'Снимите, как шьёте или красите, и покажите другим.', '<button class="btn primary" data-act="create-video">Опубликовать видео</button>'],
   }[f] || [f ? `Пока нет работ в разделе «${label}»` : 'Пока нет публикаций', 'Станьте первым — покажите свой костюм.', '<button class="btn primary" data-act="create">Опубликовать</button>'];
+  // Рекомендации стоят внутри ленты, после первых работ: первый экран остаётся за фотографиями
+  const suggHtml = showSugg ? `<section class="sugg" id="sugg"><div class="sugg-h"><h2>На кого подписаться</h2>
+      <span class="row-acts"><button class="btn sm ghost" id="sgMore">Все</button><button class="iconbtn" id="sgHide" aria-label="Скрыть рекомендации">${ic.close}</button></span></div>
+      <div class="sugg-row">${sugg.users.map(suggCard).join('')}</div></section>` : '';
   view().innerHTML = `
+    <h1 class="sr-only">Лента работ</h1>
     ${wip}
-    ${f || !contest.top.length ? '<h1 class="sr-only">Лента работ</h1>' : spotlight(contest.top, contest.month)}
-    ${next ? `<a class="next-ev" href="#/events/${next.id}"><span class="d"><b class="num">${+next.date.slice(8)}</b>${MONTHS[+next.date.slice(5, 7) - 1]}</span><span class="t"><b>${esc(next.title)}</b><span>${eventStatus(next, todayLocal()).text} · ${esc(next.city)}${next.goingCount ? ` · идут ${next.goingCount}` : ''}</span></span>${ic.right}</a>` : ''}
-    ${showSugg ? `<section class="sugg" id="sugg"><div class="sugg-h"><h2>Рекомендуем подписаться</h2>
-      <span style="display:flex;gap:4px"><button class="btn sm ghost" id="sgMore">Все</button><button class="iconbtn" id="sgHide" aria-label="Скрыть рекомендации">${ic.close}</button></span></div>
-      <div class="sugg-row">${sugg.users.map(suggCard).join('')}</div></section>` : ''}
+    ${f ? '' : spotlight(contest.top, contest.month)}
+    ${next ? `<a class="next-ev" href="#/events/${next.id}"><span class="k">Ближайшее мероприятие</span><span class="d"><b class="num">${+next.date.slice(8)}</b> ${MONTHS[+next.date.slice(5, 7) - 1]}</span><span class="t"><b>${esc(next.title)}</b><span>${[eventStatus(next, todayLocal()).text.toLowerCase(), esc(next.city), next.goingCount ? `идут ${next.goingCount}` : ''].filter(Boolean).join(', ')}</span></span>${ic.right}</a>` : ''}
     <div class="filters">${textTabs('Фильтр работ', FILTERS.filter(([k]) => k !== 'near' || C.valid(state.me?.country)).map(([k, v]) => [`#/${k ? '?f=' + k : ''}`, k === 'near' ? C.name(state.me.country) : v, k === f]))}</div>
-    ${posts.length ? `<div class="grid rhythm" id="cards">${posts.map(card).join('')}</div><div class="more" id="more"></div>`
-      : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p>${empty[2]}</div>`}`;
+    ${posts.length ? `<div class="grid rhythm" id="cards">${posts.slice(0, 5).map(card).join('')}${suggHtml}${posts.slice(5).map(card).join('')}</div><div class="more" id="more"></div>`
+      : `${suggHtml}<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p>${empty[2]}</div>`}`;
   $$('[data-story]').forEach((b) => (b.onclick = () => openStory(+b.dataset.story)));
   bindCards(view());
   if (showSugg) {
@@ -1831,26 +1869,36 @@ async function pageCharFeed(id) {
   bindCards(view());
 }
 
-// Мастерская — как это сделано: фото по шагам и видео о создании костюмов
+// Мастерская — как это сделано: фото по шагам и видео о создании костюмов.
+// Листы процесса идут в две колонки; пока публикаций мало, свободное место занимает приглашение показать свой процесс
 async function pageProcess(params = new URLSearchParams()) {
   const f = ['steps', 'video'].includes(params.get('f')) ? params.get('f') : '';
   const { posts } = await api('/feed?kind=' + (f === 'steps' ? 'process' : f === 'video' ? 'video' : 'making'));
   const tab = (k, t) => ['#/process' + (k ? '?f=' + k : ''), t, k === f];
-  view().innerHTML = `<div class="page-head"><div><h1>Мастерская</h1><p class="muted">Как это сделано: пошаговые фото и видео от выкройки до готового костюма.</p></div>
+  const invite = `<div class="proc-add"><h2>${posts.length ? 'Покажите свой процесс' : f === 'video' ? 'Пока нет видео о создании костюмов' : 'Пока нет публикаций о процессе'}</h2>
+    <p>${f === 'video' ? 'Снимите, как шьёте, клеите или красите. Ролик до трёх минут.' : 'Выкройка, примерка, покраска, готовый костюм: по фото на шаг и пара слов к каждому.'}</p>
+    <div class="row-acts">${f === 'video' ? '' : `<button class="btn" data-act="create-process">${ic.layers}Фото по шагам</button>`}${f === 'steps' ? '' : `<button class="btn" data-act="create-video">${ic.video}Видео</button>`}</div></div>`;
+  view().innerHTML = `<div class="page-head"><div><h1>Мастерская</h1><p class="muted">Как сделаны костюмы: фото по шагам и видео от выкройки до готовой работы</p></div>
     <div class="head-acts"><button class="btn primary" data-act="create-process">${ic.plus}Фото по шагам</button><button class="btn" data-act="create-video">${ic.video}Видео</button></div></div>
     <div class="filters">${textTabs('Что показать', [tab('', 'Всё'), tab('steps', 'Фото по шагам'), tab('video', 'Видео')])}</div>
-    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>`
-      : `<div class="empty"><h2>${f === 'video' ? 'Пока нет видео о создании костюмов' : 'Пока нет публикаций о процессе'}</h2><p>${f === 'video' ? 'Снимите, как шьёте, клеите или красите, и покажите другим.' : 'Расскажите, как вы делали свой костюм.'}</p>
-        <button class="btn primary" data-act="${f === 'video' ? 'create-video' : 'create-process'}">${f === 'video' ? 'Опубликовать видео' : 'Показать процесс'}</button></div>`}`;
+    <div class="procs">${posts.map(procCard).join('')}${posts.length < 4 ? invite : ''}</div>`;
   bindCards(view());
 }
 
 /* ================= поиск и мастера ================= */
-const personItem = (u) => `<a class="item" href="${userLink(u)}">${ava(u, 46)}<span style="min-width:0"><h2 class="h3">${esc(u.name)}${vmark(u)}</h2>
-  <span class="meta kind-meta">${kindOf(u).icon}${kindOf(u).name} · @${esc(u.username)}${u.specialty ? ' · ' + esc(u.specialty) : ''}${place(u) ? ` · <span class="nb">${place(u)}</span>` : ''}</span>
-  ${u.ordersOpen || u.reviews || u.priceFrom ? `<span class="meta" style="display:block">${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span> ' : ''}${u.priceFrom ? `<b class="num pf">${priceText(u.priceFrom)}</b> ` : ''}${u.reviews ? rateText(u.rating, u.reviews) : ''}</span>` : ''}
-  ${u.portfolio?.length ? `<span class="pf-strip" aria-label="Портфолио: ${u.portfolio.length} ${plural(u.portfolio.length, 'работа', 'работы', 'работ')}">${u.portfolio.map((im) => `<img src="${esc(im)}" alt="" loading="lazy">`).join('')}</span>` : ''}</span>
-  ${u.followers != null ? `<span class="count-b"><b class="num">${u.followers}</b>${plural(u.followers, 'подписчик', 'подписчика', 'подписчиков')}</span>` : `<span class="muted" style="width:18px;display:inline-flex">${ic.right}</span>`}</a>`;
+// Строка каталога людей: кто это, чем занимается и последние работы — их видно сразу, без перехода в профиль.
+// Работы приходят с сервера только тем, кому открыт профиль
+const personItem = (u) => {
+  const works = u.portfolio || [];
+  const facts = [u.priceFrom ? `<b class="num pf">${priceText(u.priceFrom)}</b>` : '', u.reviews ? rateText(u.rating, u.reviews) : '',
+    u.followers != null ? `<span class="num">${u.followers}</span> ${plural(u.followers, 'подписчик', 'подписчика', 'подписчиков')}` : ''].filter(Boolean).join(' · ');
+  return `<a class="item person ${works.length ? 'has-works' : ''}" href="${userLink(u)}">${ava(u, 56)}
+    <span class="ps-b"><h2 class="h3">${esc(u.name)}${vmark(u)}</h2>
+      <span class="meta kind-meta">${kindOf(u).icon}${kindOf(u).name}, @${esc(u.username)}</span>
+      ${u.specialty || place(u) ? `<span class="meta">${[esc(u.specialty), place(u) ? `<span class="nb">${place(u)}</span>` : ''].filter(Boolean).join(' · ')}</span>` : ''}
+      ${u.ordersOpen || facts ? `<span class="meta ps-f">${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span>' : ''}${facts ? `<span>${facts}</span>` : ''}</span>` : ''}</span>
+    ${works.length ? `<span class="pf-strip" aria-label="Работы: ${u.works || works.length}">${works.map((w) => `<img src="${esc(w.image)}" alt="${esc(w.character || 'Работа')}" loading="lazy" decoding="async">`).join('')}${(u.works || 0) > works.length ? `<span class="pf-more num">+${u.works - works.length}</span>` : ''}</span>` : ''}</a>`;
+};
 
 async function pageSearch(params) {
   const q = params.get('q') || '';
@@ -1904,7 +1952,7 @@ async function pagePeople(params) {
   const cityCount = {};
   for (const u of inCountry) if (u.city) cityCount[u.city] = (cityCount[u.city] || 0) + 1;
   const cities = Object.entries(cityCount).sort((a, b) => b[1] - a[1]).map(([c]) => c).slice(0, 14);
-  view().innerHTML = `<div class="page-head"><div><h1>${kind ? KINDS[kind].many : 'Люди'}</h1><p class="muted">${kind ? KINDS[kind].sub : 'Косплееры, мастера, фотографы, организаторы и зрители.'}</p></div>${state.me ? '<div class="head-acts"><button class="btn" id="ppSugg">Рекомендации</button></div>' : ''}</div>
+  view().innerHTML = `<div class="page-head"><div><h1>${kind ? KINDS[kind].many : 'Люди'}</h1><p class="muted">${kind ? KINDS[kind].sub : 'Косплееры, мастера, фотографы, организаторы и зрители'}</p></div>${state.me ? '<div class="head-acts"><button class="btn" id="ppSugg">Рекомендации</button></div>' : ''}</div>
     <div class="filters">${kindTabs}</div>
     <div class="fbar" role="group" aria-label="Поиск и фильтры">
       <label class="fsearch">${ic.search}<input class="input" id="pq" type="search" placeholder="Имя, ник или специальность" aria-label="Найти человека"></label>
@@ -1934,6 +1982,9 @@ async function pagePeople(params) {
 // Своя шапка профиля: загрузить, сменить или убрать
 function bindCover(done) {
   const f = $('#cvF');
+  // подпись-кнопка открывает выбор файла и с клавиатуры
+  const pick = document.querySelector('label[for="cvF"]');
+  if (pick) { pick.tabIndex = 0; pick.setAttribute('role', 'button'); pick.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f.click(); } }; }
   if (f) f.onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -1981,7 +2032,7 @@ async function pageProfile(username) {
   const rel = d.relation || {};
   // Профиль открыт не всем: показываем только имя, фото и роль и честно объясняем почему
   if (d.locked && !mine) {
-    view().innerHTML = `<div class="narrow"><div class="prof locked">${ava(u, 96)}<div class="nm"><h1>${esc(u.name)}${vmark(u)}</h1><div class="muted">@${esc(u.username)} ${kindPill(u)}</div></div></div>
+    view().innerHTML = `<div class="narrow"><header class="prof locked">${ava(u, 96)}<div class="nm"><h1>${esc(u.name)}${vmark(u)}</h1><p class="pr-id">@${esc(u.username)} ${kindPill(u)}</p></div></header>
       <div class="empty">${ic.lock}<h2>Профиль закрыт</h2><p>${d.locked === 'friends' ? 'Работы видят только взаимные подписчики. Подпишитесь — если человек подпишется в ответ, профиль откроется.' : 'Работы этого участника видны только зарегистрированным участникам Cosplaygram.'}</p>
         <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap">${state.me ? `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>` : '<button class="btn primary" data-act="register">Зарегистрироваться</button><button class="btn" data-act="login">Войти</button>'}</div></div></div>`;
     $('#uMore')?.addEventListener('click', () => openUserActions(u, rel));
@@ -1993,22 +2044,27 @@ async function pageProfile(username) {
   }
   await ensureTheme(u.theme);
   const t = themeOf(u);
-  const procN = posts.filter((p) => p.kind === 'process').length;
+  const procN = posts.filter((p) => p.kind === 'process' || p.video).length;
+  const stat = (n, one, few, many) => `<b class="num">${n}</b> ${plural(n, one, few, many)}`;
+  const coverActs = mine ? `<label class="btn sm cv-btn" for="cvF">${ic.image}${u.cover ? 'Сменить шапку' : 'Поставить шапку'}</label><input type="file" id="cvF" accept="image/*" hidden>${u.cover ? `<button type="button" class="btn sm cv-btn" id="cvDel" aria-label="Убрать шапку">${ic.trash}</button>` : ''}` : '';
+  // Шапка есть только у тех, кто загрузил свою картинку: одинаковых декоративных обложек нет.
+  // Строчка под именем — цветом нити (темы) самого участника
   view().innerHTML = `
-    <div class="cover ${u.cover ? 'has-photo own' : ''}" style="${CG.styleAttr(t)}">${u.cover ? `<img class="cv-img" src="${esc(u.cover)}" alt="Шапка профиля ${esc(u.name)}">` : ''}
-      ${mine ? `<div class="cv-acts"><label class="btn sm cv-btn" for="cvF">${ic.image}${u.cover ? 'Сменить шапку' : 'Поставить шапку'}</label><input type="file" id="cvF" accept="image/*" hidden>${u.cover ? `<button type="button" class="btn sm cv-btn" id="cvDel" aria-label="Убрать шапку">${ic.trash}</button>` : ''}</div>` : ''}</div>
-    <div class="prof-wrap"><div class="prof">${ava(u, 112)}<div class="nm"><h1>${esc(u.name)}${vmark(u)}</h1>
-      <div class="muted">@${esc(u.username)} ${kindPill(u)} ${rolePill(u)} ${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span>' : ''}</div>
-      ${rating.count ? `<div class="small" style="margin-top:2px">${stars(rating.avg)} <b>${String(rating.avg).replace('.', ',')}</b> <span class="muted">· ${rating.count} ${plural(rating.count, 'отзыв', 'отзыва', 'отзывов')}</span></div>` : ''}</div></div>
+    ${u.cover ? `<div class="cover"><img class="cv-img" src="${esc(u.cover)}" alt="Шапка профиля ${esc(u.name)}">${mine ? `<div class="cv-acts">${coverActs}</div>` : ''}</div>` : ''}
+    <header class="prof ${u.cover ? 'has-cover' : ''}" style="--thread:${esc(t.accent)}">${ava(u, 112)}
+      <div class="nm"><h1>${esc(u.name)}${vmark(u)}</h1>
+        <p class="pr-id">@${esc(u.username)} ${kindPill(u)} ${rolePill(u)} ${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span>' : ''}</p>
+        ${rating.count ? `<p class="small">${stars(rating.avg)} <b>${String(rating.avg).replace('.', ',')}</b> <span class="muted">· ${rating.count} ${plural(rating.count, 'отзыв', 'отзыва', 'отзывов')}</span></p>` : ''}</div>
+      <div class="prof-acts">${mine
+        ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a><button class="btn" data-act="picker">${ic.palette}Тема</button>${u.cover ? '' : coverActs.replace('btn sm cv-btn', 'btn')}<button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button>`
+        : `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><a class="btn" href="#/messages/${encodeURIComponent(u.username)}">${ic.mail}Написать</a><button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>`}</div>
+    </header>
     <div class="prof-info">
-      ${u.specialty || place(u) ? `<div style="font-weight:500">${[esc(u.specialty), place(u)].filter(Boolean).join(' · ')}</div>` : ''}
+      ${u.specialty || place(u) ? `<p class="pr-what">${[esc(u.specialty), place(u)].filter(Boolean).join(' · ')}</p>` : ''}
       ${u.bio ? `<div><p ${ugcAttr} style="max-width:62ch">${esc(u.bio)}</p>${mtLink(u.bio)}</div>` : ''}
       ${Object.keys(SOCIAL).some((k) => u.socials?.[k]) ? `<div class="socials">${Object.entries(SOCIAL).filter(([k]) => u.socials?.[k]).map(([k, [n, base]]) => `<a class="btn sm" href="${esc(base + u.socials[k])}" target="_blank" rel="noopener">${ic.link}${n}</a>`).join('')}</div>` : ''}
-      <div class="stats"><span><b class="num">${stats.posts}</b>${plural(stats.posts, 'работа', 'работы', 'работ')}</span><span id="folN"><b class="num">${stats.followers}</b>${plural(stats.followers, 'подписчик', 'подписчика', 'подписчиков')}</span><span><b class="num">${stats.following}</b>${plural(stats.following, 'подписка', 'подписки', 'подписок')}</span><span><b class="num">${stats.likes}</b>${plural(stats.likes, 'отметка', 'отметки', 'отметок')}</span></div>
+      <ul class="stats"><li>${stat(stats.posts, 'работа', 'работы', 'работ')}</li><li id="folN">${stat(stats.followers, 'подписчик', 'подписчика', 'подписчиков')}</li><li>${stat(stats.following, 'подписка', 'подписки', 'подписок')}</li><li>${stat(stats.likes, 'отметка', 'отметки', 'отметок')}</li></ul>
     </div>
-    <div class="prof-acts">${mine
-      ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a><button class="btn" data-act="picker">${ic.palette}Выбор темы</button><button class="btn" id="shP">${ic.share}Поделиться</button>`
-      : `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><a class="btn" href="#/messages/${encodeURIComponent(u.username)}">${ic.mail}Написать</a><button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>`}</div></div>
     ${rel.blocked ? '<p class="notice">Вы заблокировали этого человека: он не может писать вам, комментировать и подписываться. <button type="button" class="link-btn" id="unbHere">Разблокировать</button></p>' : rel.muted ? '<p class="notice">Без звука: уведомления от этого человека не приходят.</p>' : ''}
     ${u.ordersOpen || (isSeller(u) && services.length) || reviews.length ? `<section class="ach"><div class="ach-h"><h2>${ic.bag}Услуги и цены</h2>${mine ? '<a class="btn sm" href="#/settings">Изменить</a>' : u.ordersOpen ? '<button class="btn sm primary" data-order="">Заказать</button>' : ''}</div>
       ${!u.ordersOpen ? '<p class="muted small" style="margin-bottom:8px">Сейчас не принимает заказы.</p>' : ''}
@@ -2018,16 +2074,22 @@ async function pageProfile(username) {
       ${ach.length ? `<div class="ach-list">${ach.map((a) => `<div class="ach-item"><span class="ai">${(ACH[a.kind] || ACH.other)[0]}</span><span class="at"><b>${esc(a.title || (ACH[a.kind] || ACH.other)[1])}</b><span>${esc(a.event)}${a.year ? ' · ' + esc(a.year) : ''}</span>${a.verified ? `<span class="ok-v">${ic.check}Подтверждено итогами на Cosplaygram</span>` : ''}</span>${mine && !a.verified ? `<button class="iconbtn" data-dach="${a.id}" aria-label="Удалить достижение">${ic.trash}</button>` : ''}</div>`).join('')}</div>`
         : '<p class="muted small">Добавьте призовые места, судейство и выступления на фестивалях: так вас быстрее найдут как мастера.</p>'}</section>` : ''}
     <div class="tabs-line" role="group" aria-label="Что показать"><button class="on" data-f="all" aria-pressed="true">Работы · ${posts.length}</button><button data-f="process" aria-pressed="false">Процесс · ${procN}</button>${mine ? '<button data-f="saved" aria-pressed="false">Сохранённое</button>' : ''}</div>
-    <div class="tiles" id="pG"></div>`;
+    <div class="works" id="pG"></div>`;
   if (mine) bindCover(() => pageProfile(username));
+  // Портфолио: первая работа крупнее, когда работ достаточно, чтобы сетка не развалилась. Сохранённое — чужие работы, поэтому с авторами
+  const emptyText = (f) => (f === 'saved' ? ['Пока ничего не сохранено', 'Нажмите на закладку в публикации, и она появится здесь', '']
+    : f === 'process' ? (mine ? ['Покажите, как вы делаете костюмы', 'Фото по шагам или короткое видео о работе', `<button class="btn" data-act="create-process">${ic.layers}Фото по шагам</button><button class="btn" data-act="create-video">${ic.video}Видео</button>`] : ['Публикаций о процессе пока нет', '', ''])
+      : mine ? ['Здесь будет ваше портфолио', 'Добавьте фото костюма, и оно появится в ленте', `<button class="btn primary" data-act="create">${ic.plus}Опубликовать работу</button>`] : ['Публикаций пока нет', following ? '' : 'Подпишитесь, чтобы увидеть первую работу в своей ленте', '']);
   const fill = async (f) => {
     let list = posts;
-    if (f === 'process') list = posts.filter((p) => p.kind === 'process');
+    if (f === 'process') list = posts.filter((p) => p.kind === 'process' || p.video);
     if (f === 'saved') list = (await api('/saved')).posts;
-    $('#pG').innerHTML = list.map(tile).join('');
+    const g = $('#pG');
+    g.className = f === 'saved' ? 'grid' : `works ${f === 'all' && list.length >= 5 ? 'lead' : list.length <= 3 ? 'few' : ''}`;
+    g.innerHTML = list.map(f === 'saved' ? card : workTile).join('');
     $('#pE')?.remove();
-    if (!list.length) $('#pG').insertAdjacentHTML('afterend', `<div class="empty" id="pE"><h2>${f === 'saved' ? 'Пока ничего не сохранено' : mine ? 'Покажите свою первую работу' : 'Здесь пока пусто'}</h2>${mine && f !== 'saved' ? '<button class="btn primary" data-act="create">Опубликовать</button>' : ''}</div>`);
-    bindCards($('#pG'));
+    if (!list.length) { const [h, d, acts] = emptyText(f); g.insertAdjacentHTML('afterend', `<div class="empty" id="pE"><h2>${h}</h2>${d ? `<p>${d}</p>` : ''}${acts ? `<div class="row-acts">${acts}</div>` : ''}</div>`); }
+    bindCards(g);
   };
   fill('all');
   $$('.tabs-line button').forEach((b) => (b.onclick = () => { $$('.tabs-line button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); moveMark($('.tabs-line'), 'profile'); fill(b.dataset.f); }));
@@ -2047,7 +2109,7 @@ async function pageProfile(username) {
       const b = $('#fol');
       b.textContent = following ? 'Вы подписаны' : 'Подписаться';
       b.classList.toggle('primary', !following);
-      $('#folN').innerHTML = `<b class="num">${r.followers}</b>${plural(r.followers, 'подписчик', 'подписчика', 'подписчиков')}`;
+      $('#folN').innerHTML = `<b class="num">${r.followers}</b> ${plural(r.followers, 'подписчик', 'подписчика', 'подписчиков')}`;
     } catch (e) { toast(e.message); }
   }));
 }
@@ -2755,14 +2817,17 @@ async function pageForum(params) {
   const { threads } = await api('/forum');
   const list = threads.filter((t) => (!cat || t.category === cat) && (!country || t.country === country));
   const fq = (o) => { const q = new URLSearchParams(); if (o.cat) q.set('c', o.cat); if (o.country) q.set('country', o.country); const s = q.toString(); return '#/forum' + (s ? '?' + s : ''); };
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Форум</h1><p class="muted">Где купить материалы, кто поможет с пошивом, с кем снять фотосет.</p></div>
+  // рядом с разделом — сколько в нём тем (с учётом выбранной страны)
+  const inCountry = threads.filter((t) => !country || t.country === country);
+  const tabText = (name, n) => `${name}${n ? ` <span class="n num">${n}</span>` : ''}`;
+  view().innerHTML = `<div class="forum"><div class="page-head"><div><h1>Форум</h1><p class="muted">Где купить материалы, кто поможет с пошивом, с кем снять фотосет</p></div>
     <div class="head-acts"><button class="btn primary" id="nt">${ic.plus}Новая тема</button></div></div>
-    <div class="filters">${textTabs('Раздел форума', [[fq({ country }), 'Все', !cat], ...Object.entries(CATS).map(([k, v]) => [fq({ cat: k, country }), v, cat === k])])}</div>
+    <div class="filters">${textTabs('Раздел форума', [[fq({ country }), tabText('Все', inCountry.length), !cat], ...Object.entries(CATS).map(([k, v]) => [fq({ cat: k, country }), tabText(v, inCountry.filter((t) => t.category === k).length), cat === k])])}</div>
     ${new Set(threads.map((t) => t.country).filter(Boolean)).size > 1 || country ? `<div class="fbar">${countrySelect(threads.map((t) => t.country), country, (c) => fq({ cat, country: c }))}</div>` : ''}
-    <div class="list">${list.map((t) => `<a class="item" href="#/forum/${t.id}">${ava(t.author, 40)}
-      <span style="min-width:0"><span class="cat">${CATS[t.category]}${place(t) ? ' · ' + place(t) : ''}</span><h2 class="h3 notranslate" translate="no">${esc(t.title)}</h2>
-      <span class="meta">@${esc(t.author?.username)} · ${ago(t.lastAt)}</span></span>
-      <span class="count-b"><b class="num">${t.replyCount}</b>${plural(t.replyCount, 'ответ', 'ответа', 'ответов')}</span></a>`).join('')
+    <div class="list topics">${list.map((t) => `<a class="item topic" href="#/forum/${t.id}">${ava(t.author, 40)}
+      <span class="tp-b"><h2 class="h3 notranslate" translate="no">${esc(t.title)}</h2>
+      <span class="meta">${[cat ? '' : CATS[t.category], place(t), `@${esc(t.author?.username)}`, ago(t.lastAt)].filter(Boolean).join(' · ')}</span></span>
+      <span class="count-b ${t.replyCount ? '' : 'zero'}"><b class="num">${t.replyCount}</b>${plural(t.replyCount, 'ответ', 'ответа', 'ответов')}</span></a>`).join('')
       || forumEmpty(threads.length, cat, country, fq)}</div></div>`;
   $('#nt').onclick = () => requireAuth(openNewThread);
   $$('[data-ex]').forEach((b) => (b.onclick = () => requireAuth(() => openNewThread(FORUM_EXAMPLES[b.dataset.ex]))));
@@ -2940,7 +3005,7 @@ function bindEventActions(root, events, after = () => route()) {
       b.setAttribute('aria-pressed', String(r.going));
       b.innerHTML = `${r.going ? ic.check + 'Я пойду' : 'Пойду'} · <span class="num">${r.goingCount}${r.capacity ? ' / ' + r.capacity : ''}</span>`;
       $$(`[data-seats="${e.id}"]`, root).forEach((x) => (x.textContent = seatsText(e)));
-      if (r.going) toast(e.capacity ? 'Вы записаны. Добавьте мероприятие в календарь, чтобы не забыть' : 'Отлично! Добавьте мероприятие в календарь, чтобы не забыть');
+      if (r.going) toast(e.capacity ? 'Вы записаны. Добавьте мероприятие в календарь, чтобы не забыть' : 'Вы идёте. Добавьте мероприятие в календарь, чтобы не забыть');
     } catch (x) { toast(x.message); }
   })));
   $$('[data-results]', root).forEach((b) => (b.onclick = () => { const e = events.find((x) => x.id === b.dataset.results); openResults(e, !!state.me && (state.me.id === e.authorId || isMod(state.me))); }));
@@ -2951,6 +3016,39 @@ function bindEventActions(root, events, after = () => route()) {
     toast('Мероприятие удалено');
     if (curKey() === 'events' && location.hash.includes('/events/')) location.hash = '#/events'; else after();
   }, 'Нажмите ещё раз, чтобы удалить мероприятие')));
+}
+
+// Корешок билета: крупное число, месяц и день недели. У диапазона — «3–4», у вариантов дат — первая из них
+const eventStub = (e, st) => {
+  const wd = WEEKDAYS[new Date(e.date + 'T12:00:00').getDay()];
+  return `<div class="ev-stub"><b class="d num ${e.dateMode === 'range' ? 'range' : ''}" aria-hidden="true">${+e.date.slice(8)}${e.dateMode === 'range' ? '–' + +e.dateEnd.slice(8) : ''}</b>
+    <span class="m" aria-hidden="true">${MONTHS_FULL[+e.date.slice(5, 7) - 1]}<span>${e.dateMode === 'options' ? 'или позже' : e.dateMode === 'range' ? e.date.slice(0, 4) : wd}</span></span>
+    <span class="ev-meta"><span class="ev-status ${st.past ? 'past' : ''} ${st.cls || ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span></span></div>`;
+};
+// Афиша одного мероприятия: обложка (если организатор её загрузил), корешок с датой, название, место и действия
+function eventPoster(e, today) {
+  const own = state.me && (state.me.id === e.authorId || isMod(state.me));
+  const st = eventStatus(e, today);
+  const where = [e.place, e.city, C.name(e.country)].filter(Boolean).join(', ');
+  const tm = timeText(e);
+  const pills = `${e.status === 'open' && !st.past ? '<span class="pill ok-pill">Регистрация открыта</span>' : e.status === 'closed' && !st.past ? '<span class="pill">Регистрация закрыта</span>' : ''}${e.rulesMode !== 'fixed' ? `<span class="pill">${RULES[e.rulesMode][0]}</span>` : ''}${e.major ? '<span class="pill major-pill">Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}`;
+  return `<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''} ${st.off ? 'is-off' : ''} ${e.cover ? 'has-cover' : ''}" aria-label="${esc(e.title)}, ${esc(whenText(e))}, ${st.text}">
+    ${e.cover ? `<a class="ev-cover" href="#/events/${e.id}" tabindex="-1" aria-hidden="true"><img src="${esc(e.cover)}" alt="" loading="lazy" decoding="async"></a>` : ''}
+    <div class="ev-main">${eventStub(e, st)}
+      <div class="ev-body">
+        <h3><a class="ev-title" href="#/events/${e.id}">${esc(e.title)}</a></h3>
+        <p class="ev-when">${esc(whenText(e))}${tm ? `, ${esc(tm)}` : ''}</p>
+        ${where ? `<p class="ev-place"><span aria-hidden="true">${ic.pin}</span>${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}</p>` : ''}
+        ${e.note ? `<p class="small ev-note">${linkifyNote(e.note)}</p>` : ''}
+        ${pills ? `<p class="ev-pills">${pills}</p>` : ''}
+        ${e.capacity && !st.past ? `<p class="small ev-seats" data-seats="${e.id}">${seatsText(e)}</p>` : ''}</div>
+      <div class="acts">${goBtn(e, st)}
+        ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
+        ${st.past || e.resultsCount ? `<button class="btn sm ${st.past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
+        <a class="btn sm ghost ev-more" href="#/events/${e.id}">Подробнее</a>
+        ${isMod(state.me) ? `<button class="btn sm ghost" data-major="${e.id}">${e.major ? 'Снять «крупный»' : 'Отметить крупным'}</button>` : ''}
+        ${own ? `<button class="btn sm ghost" data-edite="${e.id}" aria-label="Изменить «${esc(e.title)}»">${ic.edit}</button><button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие «${esc(e.title)}»">${ic.trash}</button>` : ''}</div>
+    </div></article>`;
 }
 
 async function pageEvents(params) {
@@ -2994,14 +3092,7 @@ async function pageEvents(params) {
     past ? `<a class="btn sm" href="${qs({ past: false })}">Предстоящие</a>` : `<a class="btn sm" href="${qs({ past: true })}">Открыть архив</a>`,
     '<button class="btn sm primary" data-ne2>Предложить мероприятие</button>',
   ].filter(Boolean).join('');
-  // предстоящие и архив идут по месяцам: заголовок месяца появляется, когда месяц меняется
-  let month = '';
-  const monthHead = (e) => {
-    if (e.date.slice(0, 7) === month) return '';
-    month = e.date.slice(0, 7);
-    return `<h2 class="ev-month">${monthLabel(new Date(month + '-15').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }))}</h2>`;
-  };
-  view().innerHTML = `<div class="page-head"><div><h1>Мероприятия</h1><p class="muted">Фестивали, баттлы, съёмки, сходки и мастер-классы. Добавляют участники и организаторы.</p></div>
+  view().innerHTML = `<div class="page-head"><div><h1>Мероприятия</h1><p class="muted">Фестивали, баттлы, съёмки, сходки и мастер-классы. Добавляют участники и организаторы</p></div>
     <div class="head-acts"><button class="btn primary" id="ne">${ic.plus}<span>Предложить<span class="hide-xs"> мероприятие</span></span></button><a class="btn" href="#/places">${ic.pin}<span>Локации<span class="hide-xs"> для съёмок</span></span></a></div></div>
     <div class="filters">${textTabs('Когда', [[qs({ past: false }), 'Предстоящие', !past], [qs({ past: true }), 'Прошедшие', past]])}</div>
     <div class="fbar" role="group" aria-label="Фильтры">
@@ -3010,28 +3101,8 @@ async function pageEvents(params) {
       ${cities.length > 1 ? navSelect('Город', [[qs({ city: '' }), 'Все города', !city], ...cities.map((c) => [qs({ city: c }), c, c === city])]) : ''}
       <a class="chip ${major ? 'on' : ''}" href="${qs({ major: !major })}"${major ? ' aria-current="true"' : ''}>${ic.star}Крупные фестивали</a></div>
     <p class="small muted ev-count" role="status">${list.length ? `Показано ${list.length} ${plural(list.length, 'мероприятие', 'мероприятия', 'мероприятий')}: ${filtersText}` : ''}</p>
-    <div>${list.map((e) => {
-      const own = state.me && (state.me.id === e.authorId || isMod(state.me));
-      const st = eventStatus(e, today);
-      const where = [e.city, C.name(e.country)].filter(Boolean).join(', ');
-      const tm = timeText(e);
-      return `${monthHead(e)}<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''} ${st.off ? 'is-off' : ''}" aria-label="${esc(e.title)}, ${esc(whenText(e))}, ${st.text}">
-        <div class="date" aria-hidden="true"><b class="${e.dateMode === 'range' ? 'range' : ''}">${+e.date.slice(8)}${e.dateMode === 'range' ? '–' + +e.dateEnd.slice(8) : ''}</b><span>${e.dateMode === 'options' ? 'или позже' : e.dateMode === 'range' ? MONTHS[+e.date.slice(5, 7) - 1] : WEEKDAYS[new Date(e.date + 'T12:00:00').getDay()]}</span></div>
-        <div class="ev-body">
-          <div class="ev-meta"><span class="ev-status ${st.past ? 'past' : ''} ${st.cls || ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span>${e.status === 'open' && !st.past ? '<span class="pill ok-pill">Регистрация открыта</span>' : e.status === 'closed' && !st.past ? '<span class="pill">Регистрация закрыта</span>' : ''}${e.rulesMode !== 'fixed' ? `<span class="pill">${RULES[e.rulesMode][0]}</span>` : ''}${e.major ? '<span class="pill major-pill">Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}</div>
-          <h3><a class="ev-title" href="#/events/${e.id}">${esc(e.title)}</a></h3>
-          <p class="small ev-when">${esc(whenText(e))}${tm ? ` · ${esc(tm)}` : ''}${where ? ` · <span class="nb">${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}</span>` : ''}</p>
-          ${e.place ? `<div class="small muted ev-place"><span aria-hidden="true">${ic.pin}</span>${esc(e.place)}</div>` : ''}
-          ${e.note ? `<p class="small ev-note">${linkifyNote(e.note)}</p>` : ''}
-          ${e.capacity && !st.past ? `<p class="small ev-seats" data-seats="${e.id}">${seatsText(e)}</p>` : ''}</div>
-          <div class="acts">${goBtn(e, st)}
-            <a class="btn sm ghost ev-more" href="#/events/${e.id}">Подробнее</a>
-            ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
-            ${st.past || e.resultsCount ? `<button class="btn sm ${st.past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
-            ${isMod(state.me) ? `<button class="btn sm ghost" data-major="${e.id}">${e.major ? 'Снять «крупный»' : '★ Крупный'}</button>` : ''}
-            ${own ? `<button class="btn sm ghost" data-edite="${e.id}" aria-label="Изменить «${esc(e.title)}»">${ic.edit}</button><button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие «${esc(e.title)}»">${ic.trash}</button>` : ''}</div></article>`;
-    }).join('') || `<div class="empty ev-empty"><h2>${past ? 'В архиве таких мероприятий нет' : 'Ближайших мероприятий пока нет'}</h2>
-        <p>Фильтры: ${esc(filtersText)}. Измените фильтры или предложите мероприятие, о котором знаете.</p><div class="row">${emptyActions}</div></div>`}</div>`;
+    <div class="afisha">${list.map((e) => eventPoster(e, today)).join('') || `<div class="empty ev-empty"><h2>${past ? 'В архиве таких мероприятий нет' : 'Ближайших мероприятий пока нет'}</h2>
+        <p>Фильтры: ${esc(filtersText)}. Измените фильтры или предложите мероприятие, о котором знаете.</p><div class="row-acts">${emptyActions}</div></div>`}</div>`;
   $('[data-ne2]')?.addEventListener('click', () => requireAuth(() => openEventForm()));
   $('#ne').onclick = () => requireAuth(() => openEventForm());
   bindEventActions(view(), events);
@@ -3050,9 +3121,11 @@ async function pageEvent(id) {
   const tm = timeText(e);
   const byDay = e.schedule.some((x) => x.day);
   const sched = e.schedule.map((x) => `<li><span class="num">${esc(x.time || '—')}</span><span>${byDay && x.day ? `<small class="muted">${esc(shortDate(x.day))}</small>` : ''}${esc(x.title)}</span></li>`).join('');
-  view().innerHTML = `<div class="narrow ev-page"><a class="link small" href="#/events">${ic.back}Все мероприятия</a>
-    <div class="ev-meta" style="margin-top:10px"><span class="ev-status ${st.past ? 'past' : ''} ${st.cls || ''}">${st.text}</span><span class="etype">${TYPES[e.type] || 'Мероприятие'}</span>${e.major ? '<span class="pill major-pill">Крупный фестиваль</span>' : ''}</div>
-    <h1 style="margin:6px 0 14px">${esc(e.title)}</h1>
+  view().innerHTML = `<div class="narrow ev-page"><a class="btn ghost sm ev-back" href="#/events">${ic.back}Все мероприятия</a>
+    ${e.cover ? `<img class="ev-hero" src="${esc(e.cover)}" alt="Обложка: ${esc(e.title)}">` : ''}
+    ${eventStub(e, st)}
+    <h1>${esc(e.title)}</h1>
+    ${e.major ? '<p class="ev-pills"><span class="pill major-pill">Крупный фестиваль</span></p>' : ''}
     <dl class="ev-facts">
       <div><dt>${ic.calendar}Когда</dt><dd>${esc(whenText(e))}${e.dateMode === 'options' ? '<small>Организатор выберет одну из дат и сообщит</small>' : ''}</dd></div>
       ${tm ? `<div><dt>${ic.clock}Время</dt><dd>${esc(tm)}<small>Местное время площадки</small></dd></div>` : ''}
@@ -3123,6 +3196,11 @@ function openEventForm(e = null) {
     <button type="button" class="iconbtn" data-rmsched aria-label="Убрать пункт">${ic.close}</button></div>`;
   const o = openOverlay(sheet(edit ? 'Изменить мероприятие' : 'Новое мероприятие', `<form class="form" id="neF" novalidate>
     <div class="field"><label for="ne-t">Название</label><input class="input" id="ne-t" name="title" required maxlength="120" value="${esc(v.title || '')}"></div>
+    <div class="field"><span class="label" id="neCvT">Обложка афиши <span class="muted">(необязательно)</span></span>
+      <div class="ev-cv" id="neCv" ${v.cover ? '' : 'hidden'}>${v.cover ? `<img src="${esc(v.cover)}" alt="Текущая обложка">` : ''}</div>
+      <div class="row-acts"><button type="button" class="btn sm" id="neCvB" aria-describedby="neCvT">${ic.image}<span>${v.cover ? 'Заменить картинку' : 'Выбрать картинку'}</span></button>
+        <button type="button" class="btn sm ghost" id="neCvX" ${v.cover ? '' : 'hidden'}>Убрать</button><input type="file" id="neCvF" accept="image/*" hidden></div>
+      <span class="hint">Лучше горизонтальная, 16:9. Без обложки на афише останутся дата и название</span></div>
     <div class="field"><label for="ne-ty">Тип</label><select class="input" id="ne-ty" name="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
 
     <fieldset class="field ne-group"><legend class="label">Даты</legend>
@@ -3157,7 +3235,7 @@ function openEventForm(e = null) {
     <div class="field"><label for="ne-l">Сайт мероприятия или страница организатора <span class="muted">(необязательно)</span></label><input class="input" id="ne-l" name="link" type="url" inputmode="url" placeholder="https://" value="${esc(v.link || '')}"></div>
     <div class="field"><label for="ne-sts">Статус</label><select class="input" id="ne-sts" name="status">${Object.entries(EV_STATUS).map(([k, t]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <span class="hint">«Регистрация закрыта» и «Отменено» не дают новым участникам нажать «Пойду». Уже записавшиеся остаются.</span></div>
-    ${isMod(state.me) ? `<label class="check"><input type="checkbox" name="major" value="1" ${v.major ? 'checked' : ''}> ★ Крупный фестиваль</label>` : ''}
+    ${isMod(state.me) ? `<label class="check"><input type="checkbox" name="major" value="1" ${v.major ? 'checked' : ''}> Крупный фестиваль</label>` : ''}
     <p class="error" id="neE" role="alert" hidden></p><button class="btn primary lg block" id="neB">${edit ? 'Сохранить изменения' : 'Добавить мероприятие'}</button></form>`));
   const f = $('#neF', o), err = $('#neE', o);
   const showMode = () => {
@@ -3180,6 +3258,25 @@ function openEventForm(e = null) {
     $('#neSched .sched-row:last-child [data-st=time]', o).focus();
   };
   $('#neSched', o).onclick = (ev) => { if (ev.target.closest('[data-rmsched]')) ev.target.closest('.sched-row').remove(); };
+  // обложка: новая картинка уходит на сервер вместе с формой; «Убрать» снимает уже сохранённую
+  let cover = '', coverRemove = false;
+  $('#neCvB', o).onclick = () => $('#neCvF', o).click();
+  $('#neCvF', o).onchange = async (ev) => {
+    try {
+      cover = await readImage(ev.target.files[0], 1600);
+      coverRemove = false;
+      $('#neCv', o).innerHTML = `<img src="${cover}" alt="Выбранная обложка">`;
+      $('#neCv', o).hidden = false; $('#neCvX', o).hidden = false;
+      $('#neCvB span', o).textContent = 'Заменить картинку';
+    } catch (x) { toast(x.message); }
+    ev.target.value = '';
+  };
+  $('#neCvX', o).onclick = () => {
+    cover = ''; coverRemove = true;
+    $('#neCv', o).innerHTML = ''; $('#neCv', o).hidden = true; $('#neCvX', o).hidden = true;
+    $('#neCvB span', o).textContent = 'Выбрать картинку';
+    $('#neCvB', o).focus();
+  };
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     err.hidden = true;
@@ -3189,6 +3286,7 @@ function openEventForm(e = null) {
       schedule: $$('.sched-row', o).map((r) => ({ time: $('[data-st=time]', r).value, title: $('[data-st=title]', r).value.trim() })).filter((x) => x.title),
       durationMin: fd.endTime ? 0 : (+fd.durH || 0) * 60 + (+fd.durM || 0), major: !!fd.major };
     delete body.durH; delete body.durM;
+    if (cover) body.cover = cover; else if (coverRemove && edit) body.coverRemove = true;
     // проверки до отправки — те же, что на сервере, чтобы ошибка была видна сразу
     if (!body.title.trim()) return fail('Укажите название');
     if (body.dateMode === 'options' && body.dateOptions.length < 2) return fail('Укажите хотя бы две возможные даты');
@@ -3255,7 +3353,7 @@ async function pageOrders(params) {
   const all = tab === 'in' ? incoming : outgoing;
   const list = all.filter((o) => (show === 'active' ? ACTIVE_ORDER.includes(o.status) : !ACTIVE_ORDER.includes(o.status)));
   const nActive = all.filter((o) => ACTIVE_ORDER.includes(o.status)).length;
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Заказы</h1><p class="muted">Заявки мастерам и от заказчиков.</p></div>
+  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Заказы</h1><p class="muted">Заявки мастерам и от заказчиков</p></div>
       <a class="btn" href="#/people?kind=master&orders=1">${ic.users}Найти мастера</a></div>
     <div class="filters">${textTabs('Заказы', [['#/orders?t=in', `Мне заказали · ${incoming.length}`, tab === 'in'], ['#/orders?t=out', `Мои заказы · ${outgoing.length}`, tab === 'out']])}</div>
     <div class="chips" role="group" aria-label="Какие заказы" style="margin:10px 0"><a class="chip ${show === 'active' ? 'on' : ''}" href="#/orders?t=${tab}"${show === 'active' ? ' aria-current="true"' : ''}>Активные · ${nActive}</a><a class="chip ${show === 'closed' ? 'on' : ''}" href="#/orders?t=${tab}&s=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Завершённые · ${all.length - nActive}</a></div>
@@ -3298,7 +3396,7 @@ async function pageOrders(params) {
   };
   $$('[data-accept]').forEach((b) => (b.onclick = () => dueSheet(incoming.find((o) => o.id === b.dataset.accept), true)));
   $$('[data-due]').forEach((b) => (b.onclick = () => dueSheet(incoming.find((o) => o.id === b.dataset.due), false)));
-  $$('.rvF').forEach((f) => (f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/orders/${f.dataset.id}/review`, { body: Object.fromEntries(new FormData(f)) }); toast('Спасибо за отзыв!'); route(); } catch (x) { toast(x.message); } }));
+  $$('.rvF').forEach((f) => (f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/orders/${f.dataset.id}/review`, { body: Object.fromEntries(new FormData(f)) }); toast('Отзыв сохранён'); route(); } catch (x) { toast(x.message); } }));
 }
 function openAchievement() {
   const y = new Date().getFullYear();
@@ -3352,7 +3450,6 @@ async function pageSettings() {
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
       <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Выбирать персонажа необязательно — без него сайт в стиле Cosplaygram. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Выбор темы</button>${isBaseTheme(t.id) ? '' : '<button class="btn ghost" id="clrChar">Убрать персонажа</button>'}<button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
-        <label class="check"><input type="checkbox" id="motifsOn" ${document.documentElement.dataset.motifs === 'off' ? '' : 'checked'}> Элементы мира персонажа на фоне</label>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
       <div class="ach-list" id="myThemes" style="margin-top:12px"></div></section>
     <section class="section"><h2 style="margin-bottom:12px">Профиль</h2>
@@ -3415,11 +3512,6 @@ async function pageSettings() {
     <section class="section"><button class="btn ghost danger" data-act="logout">${ic.logout}Выйти из аккаунта</button></section></div>`;
   bindEyes(view());
   $('#clrChar')?.addEventListener('click', async () => { await clearCharacter(); route(); });
-  $('#motifsOn').onchange = (e) => {
-    const on = e.target.checked;
-    if (on) delete document.documentElement.dataset.motifs; else document.documentElement.dataset.motifs = 'off';
-    try { localStorage.setItem('cg-motifs', on ? 'on' : 'off'); } catch {}
-  };
   // Мои персонажи
   const mineT = CG.THEMES.filter((x) => x.custom && x.mine && x.id !== 'my-preview');
   $('#myThemes').innerHTML = mineT.map((x) => `<div class="ach-item"><span class="tm-mini" style="${CG.styleAttr(x)}">${x.photo ? `<img src="${esc(x.photo)}" alt="">` : ''}</span>
