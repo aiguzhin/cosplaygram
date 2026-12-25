@@ -1165,7 +1165,7 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
   transform-origin: 50% 0; transform: rotate(var(--r)); translate: calc(var(--px, 0) * var(--d) * -18px) calc(var(--py, 0) * var(--d) * -14px); transition: translate .4s ease-out;
   animation: wl-sway 2.6s ease-out var(--delay, 0s) both; }
 .wl-pin::before { content: ""; position: absolute; z-index: 1; top: -6px; left: 50%; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #D7263D; box-shadow: inset -2px -2px 3px rgba(0,0,0,.3), 0 3px 4px rgba(0,0,0,.35); }
-.wl-pin img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 20%; border-radius: 2px; background: #d9d2c2; }
+.wl-pin img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 20%; border-radius: 2px; background: #d9d2c2; }
 /* снимок один раз качнулся на булавке и замер */
 @keyframes wl-sway { 0% { rotate: -3deg; } 35% { rotate: 1.8deg; } 65% { rotate: -.8deg; } 100% { rotate: 0deg; } }
 .wl-pin.n0 { width: 27%; left: 30%; top: 7%; --r: -3deg; --d: 1.3; }
@@ -1422,6 +1422,8 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 .mk-filters { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 10px; }
 .mk-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .mk-sel { flex: 1 1 150px; }
+.fsel.mk-sel select { width: 100%; max-width: none; }
+.mk-found { margin: 14px 0 12px; }
 .mk-sel .input.sm { width: 100%; min-height: 44px; padding-right: 34px; }
 .mk-price .input.sm { width: 100%; min-height: 44px; }
 .mk-row .btn { min-height: 44px; }
