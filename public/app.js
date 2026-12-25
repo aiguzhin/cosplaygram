@@ -2420,7 +2420,7 @@ function bindVoiceRecorder(form, onSend) {
   if (!mic) return;
   form.classList.add('can-voice');
   // голосовое сейчас нельзя (запрос, старый браузер) — кнопка остаётся и объясняет, почему
-  const noVoice = mic.dataset.noVoice || (!canRecord() ? 'Этот браузер не умеет записывать голос. Откройте cosplaygram.kz в Safari или Chrome — не во встроенном браузере Instagram или Telegram.' : '');
+  const noVoice = mic.dataset.noVoice || (!canRecord() ? 'Этот браузер не умеет записывать голос. Откройте cosplaygram.com в Safari или Chrome — не во встроенном браузере Instagram или Telegram.' : '');
   if (noVoice) {
     const sync0 = () => form.classList.toggle('has-text', !!ta.value.trim());
     ta.addEventListener('input', sync0); sync0();
@@ -2470,7 +2470,7 @@ function bindVoiceRecorder(form, onSend) {
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (err) {
-      return toast(err?.name === 'NotAllowedError' ? 'Нет доступа к микрофону. Разрешите его для cosplaygram.kz в настройках браузера' : 'Микрофон не найден или занят другой программой');
+      return toast(err?.name === 'NotAllowedError' ? 'Нет доступа к микрофону. Разрешите его для cosplaygram.com в настройках браузера' : 'Микрофон не найден или занят другой программой');
     }
     vmStop();
     const type = pickVoiceType();
@@ -3488,10 +3488,10 @@ async function pageAdmin() {
     box.innerHTML = `<form class="form" id="auF">
       <div class="field"><label for="ak-g">Google — Client ID ${a.google ? '<span class="pill">включён</span>' : ''}</label>
         <input class="input" id="ak-g" name="google" value="${esc(a.google || '')}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="1234567890-abc….apps.googleusercontent.com">
-        <p class="hint">Google Cloud → APIs &amp; Services → Credentials → OAuth client ID (Web application). В «Authorized JavaScript origins» добавьте https://cosplaygram.kz${n('google')}</p></div>
+        <p class="hint">Google Cloud → APIs &amp; Services → Credentials → OAuth client ID (Web application). В «Authorized JavaScript origins» добавьте ${esc(location.origin)}${n('google')}</p></div>
       <div class="field"><label for="ak-t">Telegram — токен бота ${a.telegramToken ? `<span class="pill">включён · @${esc(a.telegramBot)}</span>` : ''}</label>
         <input class="input" id="ak-t" name="telegramToken" type="password" autocomplete="off" spellcheck="false" placeholder="${a.telegramToken ? 'Сохранён. Вставьте новый, чтобы заменить' : '1234567890:AAH…'}">
-        <p class="hint">В Telegram: @BotFather → /newbot → скопируйте токен сюда. Потом там же /setdomain → выберите бота → cosplaygram.kz${n('telegram')}</p></div>
+        <p class="hint">В Telegram: @BotFather → /newbot → скопируйте токен сюда. Потом там же /setdomain → выберите бота → ${esc(location.hostname)}${n('telegram')}</p></div>
       <p class="hint" id="auR"></p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" style="align-self:flex-start">Сохранить</button>
         ${a.google ? '<button type="button" class="btn ghost danger" data-aoff="google">Выключить Google</button>' : ''}

@@ -13,3 +13,5 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
   docker image prune -f >/dev/null
   echo "$(date '+%F %T') обновлено до $(git rev-parse --short HEAD)"
 fi
+# Разовые действия на сервере (снять ICity, подключить cosplaygram.com) — см. deploy/ops.sh
+[ -f deploy/ops.sh ] && bash deploy/ops.sh >> /var/log/cosplaygram-ops.log 2>&1 || true

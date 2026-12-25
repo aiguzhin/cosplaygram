@@ -306,15 +306,16 @@ async function main() {
   let media; // видео о создании косплея, музыка, просмотры и хэштеги (media.js)
   const app = express();
   app.set('trust proxy', 1);
-  // Сайт переехал на cosplaygram.kz: старый адрес на Render пересылает все ссылки туда же
+  // Главный адрес сайта — CANONICAL_URL (на сервере его включает deploy/ops.sh, когда cosplaygram.com готов).
+  // Остальные адреса Cosplaygram (www, второй домен, старый адрес на Render) пересылают туда: вход через
+  // Telegram и Google привязан к одному адресу. /healthz отвечает на любом адресе — по нему проверяют сервер.
   const CANONICAL = (process.env.CANONICAL_URL || 'https://cosplaygram.kz').replace(/\/+$/, '');
+  const CANONICAL_HOST = new URL(CANONICAL).hostname.toLowerCase();
+  const OUR_HOST = /^(www\.)?cosplaygram\.(kz|com)$|\.onrender\.com$/i;
   app.use((req, res, next) => {
-    const host = req.hostname || '';
-    const code = req.method === 'GET' || req.method === 'HEAD' ? 301 : 308;
-    // www.cosplaygram.kz → cosplaygram.kz (вход через Telegram привязан к одному адресу)
-    if (/^www\./i.test(host)) return res.redirect(code, `${req.protocol}://${host.slice(4)}${req.originalUrl}`);
-    if (!/\.onrender\.com$/i.test(host) || req.path === '/healthz') return next();
-    res.redirect(code, CANONICAL + req.originalUrl);
+    const host = (req.hostname || '').toLowerCase();
+    if (req.path === '/healthz' || host === CANONICAL_HOST || !OUR_HOST.test(host)) return next();
+    res.redirect(req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, CANONICAL + req.originalUrl);
   });
   // ----- переезд на новый сервер -----
   // Новый сервер (пустая база) принимает данные один раз — только с кодом, который показал установщик.

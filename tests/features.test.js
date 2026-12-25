@@ -237,3 +237,18 @@ test('шрифты лежат на нашем сервере: главная н�
   const r = await fetch(U + file);
   assert.equal(r.status, 200);
 });
+
+test('второй домен и www пересылают на главный адрес, /healthz отвечает везде', async () => {
+  const http = require('http');
+  const get = (host, p) => new Promise((ok, bad) => http.get({ host: 'localhost', port: PORT, path: p, headers: { Host: host } }, (r) => { r.resume(); ok(r); }).on('error', bad));
+  // по умолчанию главный адрес — cosplaygram.kz (на сервере deploy/ops.sh переключает его на .com)
+  let r = await get('cosplaygram.com', '/rules?x=1');
+  assert.equal(r.statusCode, 301);
+  assert.equal(r.headers.location, 'https://cosplaygram.kz/rules?x=1');
+  r = await get('www.cosplaygram.kz', '/');
+  assert.equal(r.headers.location, 'https://cosplaygram.kz/');
+  r = await get('cosplaygram.com', '/healthz');
+  assert.equal(r.statusCode, 200);
+  r = await get('cosplaygram.kz', '/rules');
+  assert.equal(r.statusCode, 200);
+});
