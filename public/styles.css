@@ -331,6 +331,7 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 /* «В работе»: маленькие вертикальные отпечатки. Новая — в светлой рамке, просмотренная — в тонкой серой */
 .wip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -4px -4px 12px; padding: 4px; }
 .wip::-webkit-scrollbar { display: none; }
+.wip-none { margin: -8px 0 8px -12px; }
 .wip-item { flex: none; width: 68px; display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 0 0; color: var(--ink); }
 .wip-item .ring { width: 60px; height: 76px; border-radius: var(--r-photo); overflow: hidden; background: var(--surface); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); transition: transform .15s var(--ease); }
 .wip-item:active .ring { transform: scale(.96); }
@@ -409,24 +410,24 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 @media (max-width: 600px) { .next-ev .k { display: none; } .next-ev .t { display: grid; } .next-ev .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
 .filters { position: sticky; top: calc(var(--header) + env(safe-area-inset-top, 0px)); z-index: 10; background: var(--bg); margin-bottom: 20px; box-shadow: inset 0 -1px 0 var(--line); }
-.month + .filters, .next-ev + .filters, .wip + .filters { box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
+.month + .filters, .next-ev + .filters, .wip + .filters, .wip-none + .filters { box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
 @media (max-width: 860px) { .filters { margin-inline: -16px; } .filters .ttabs { padding-inline: 16px; gap: 20px; } }
 
 /* Сетка ленты: фото — главное, подпись под ним короткая, как бирка */
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 20px; }
 @media (max-width: 1240px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; } }
+@media (max-width: 560px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; } }
 /* ритм ленты: каждая девятая работа крупная, на 2 × 2 клетки. Считаем только работы («of .card»):
    между ними в сетке стоит блок рекомендаций */
-@media (min-width: 761px) {
+@media (min-width: 561px) {
   .rhythm { grid-auto-flow: dense; }
   .rhythm > :nth-child(9n + 1 of .card) { grid-column: span 2; grid-row: span 2; }
   .rhythm > :nth-child(9n + 1 of .card) .card-img { flex: 1; aspect-ratio: auto; min-height: 0; }
   .rhythm > :nth-child(9n + 1 of .card) .card-t { font-size: var(--t-xl); }
   .rhythm > :nth-child(18n + 10 of .card) { grid-column: 3 / span 2; }
 }
-@media (min-width: 761px) and (max-width: 1240px) { .rhythm > :nth-child(18n + 10 of .card) { grid-column: 2 / span 2; } }
-@media (max-width: 760px) { .rhythm > :nth-child(9n + 1 of .card) { grid-column: 1 / -1; } .rhythm > :nth-child(9n + 1 of .card) .card-t { font-size: var(--t-lg); } }
+@media (min-width: 561px) and (max-width: 1240px) { .rhythm > :nth-child(18n + 10 of .card) { grid-column: 2 / span 2; } }
+@media (max-width: 560px) { .rhythm > :nth-child(9n + 1 of .card) { grid-column: 1 / -1; } .rhythm > :nth-child(9n + 1 of .card) .card-t { font-size: var(--t-lg); } }
 .card { min-width: 0; display: flex; flex-direction: column; }
 .card-img { position: relative; display: block; width: 100%; border: 0; padding: 0; border-radius: var(--r-photo); overflow: hidden; background: var(--surface); aspect-ratio: 4 / 5; }
 /* кадрируем от верхней трети: лицо и причёска остаются в кадре */

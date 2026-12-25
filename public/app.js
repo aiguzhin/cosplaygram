@@ -279,7 +279,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=55" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=56" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -1230,7 +1230,11 @@ async function refreshBadges() {
 const likeBtn = (p) => `<button class="like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится">${ic.heart}<span class="num" data-likes="${p.id}">${p.likeCount}</span></button>`;
 const saveBtn = (p) => `<button class="iconbtn save ${p.saved ? 'on' : ''}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? 'Убрать из сохранённого' : 'Сохранить'}">${ic.save}</button>`;
 // Подпись к работе — как бирка: персонаж, откуда он, кто сделал и сколько часов ушло
-const sourceLine = (p) => [p.fandom && p.fandom !== p.character ? nt(p.fandom) : '', p.source ? SOURCES[p.source].toLowerCase() : ''].filter(Boolean).join(', ');
+const sourceLine = (p) => {
+  const work = p.fandom && p.fandom !== p.character ? nt(p.fandom) : '';
+  const kind = p.source ? SOURCES[p.source] : '';
+  return work && kind ? `${work}, ${kind.toLowerCase()}` : work || kind;
+};
 const hoursText = (h) => (h ? `<span class="num nb">${h} ч работы</span>` : '');
 // Бирка на фото: что это за публикация. У обычного фото бирки нет, у нескольких фото — их число
 function photoTags(p) {
@@ -1640,6 +1644,7 @@ async function wipRow() {
   const { groups } = await api('/stories');
   state.groups = groups;
   const seen = seenMap();
+  if (!groups.length) return `<div class="wip-none"><button class="btn sm ghost" data-act="create-story">${ic.plus}Показать работу в процессе</button></div>`;
   return `<div class="wip" aria-label="Истории участников">
     <button class="wip-item add" data-act="create-story" aria-label="Добавить работу в процессе"><span class="ring"><span class="add">${ic.plus}</span></span><span class="n">Добавить</span></button>
     ${groups.map((g, i) => `<button class="wip-item ${seen[g.author.id] === g.items.at(-1).id ? 'seen' : ''}" data-story="${i}" aria-label="Работа в процессе: ${esc(g.author.username)}">
