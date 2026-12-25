@@ -26,12 +26,13 @@ async function pagePlaces(params) {
   };
   const cities = Object.entries(places.reduce((m, p) => ((m[p.city] = (m[p.city] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([c]) => c);
   const list = places.filter((p) => (!city || p.city === city) && (!setting || p.setting === setting) && (!access || p.access === access) && (!stepFree || p.stepFree));
-  const chip = (on, h, t) => `<a class="chip ${on ? 'on' : ''}" href="${h}"${on ? ' aria-current="true"' : ''}>${t}</a>`;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Локации для съёмок</h1><p class="muted">Парки, улицы, студии и интерьеры, где удобно снимать косплей. Добавляют фотографы и косплееры.</p></div>
-      <button class="btn primary" id="plAdd">${ic.plus}Добавить локацию</button></div>
-    ${cities.length ? `<div class="chips" role="group" aria-label="Город" style="margin-bottom:6px">${chip(!city, href({ city: '' }), 'Все города')}${cities.map((c) => chip(c === city, href({ city: c }), esc(c))).join('')}</div>` : ''}
-    <div class="chips" role="group" aria-label="Где снимать" style="margin-bottom:6px">${chip(!setting, href({ s: '' }), 'Любые')}${Object.entries(PLACE_SETTING).map(([k, t]) => chip(k === setting, href({ s: k }), t)).join('')}</div>
-    <div class="chips" role="group" aria-label="Доступ" style="margin-bottom:10px">${chip(!access, href({ a: '' }), 'Любой доступ')}${Object.entries(PLACE_ACCESS).map(([k, t]) => chip(k === access, href({ a: k }), t)).join('')}${chip(stepFree, href({ sf: !stepFree }), '♿ Без ступенек')}</div>
+      <div class="head-acts"><button class="btn primary" id="plAdd">${ic.plus}Добавить локацию</button></div></div>
+    <div class="filters">${textTabs('Где снимать', [[href({ s: '' }), 'Любые', !setting], ...Object.entries(PLACE_SETTING).map(([k, t]) => [href({ s: k }), t, k === setting])])}</div>
+    <div class="fbar" role="group" aria-label="Фильтры">
+      ${cities.length ? navSelect('Город', [[href({ city: '' }), 'Все города', !city], ...cities.map((c) => [href({ city: c }), c, c === city])]) : ''}
+      ${navSelect('Доступ', [[href({ a: '' }), 'Любой доступ', !access], ...Object.entries(PLACE_ACCESS).map(([k, t]) => [href({ a: k }), t, k === access])])}
+      <a class="chip ${stepFree ? 'on' : ''}" href="${href({ sf: !stepFree })}"${stepFree ? ' aria-current="true"' : ''}>Без ступенек</a></div>
     <p class="small muted" role="status">${list.length ? `${list.length} ${plural(list.length, 'локация', 'локации', 'локаций')}` : ''}</p>
     <div class="places">${list.map(placeCard).join('') || `<div class="empty"><h2>${places.length ? 'С такими фильтрами локаций нет' : 'Локаций пока нет'}</h2>
       <p>${places.length ? 'Измените фильтры или добавьте место, которое знаете.' : 'Знаете красивое место для съёмок? Добавьте его — пригодится фотографам и косплеерам.'}</p>
@@ -48,7 +49,7 @@ async function pagePlaces(params) {
 function placeCard(p) {
   const own = state.me && (state.me.id === p.authorId || isMod(state.me));
   return `<article class="place">${p.image ? `<img class="pl-img" src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="pl-img pl-none" aria-hidden="true">${ic.pin}</span>`}
-    <div class="pl-body"><div class="ev-meta"><span class="etype">${PLACE_SETTING[p.setting]}</span><span class="pill ${p.access === 'free' ? 'ok-pill' : ''}">${PLACE_ACCESS[p.access]}${p.priceNote ? ': ' + esc(p.priceNote) : ''}</span>${p.stepFree ? '<span class="pill">♿ Без ступенек</span>' : ''}</div>
+    <div class="pl-body"><div class="ev-meta"><span class="etype">${PLACE_SETTING[p.setting]}</span><span class="pill ${p.access === 'free' ? 'ok-pill' : ''}">${PLACE_ACCESS[p.access]}${p.priceNote ? ': ' + esc(p.priceNote) : ''}</span>${p.stepFree ? '<span class="pill">Без ступенек</span>' : ''}</div>
       <h2 class="h3">${esc(p.name)}</h2>
       <p class="small muted">${[p.city, C.name(p.country)].filter(Boolean).map(esc).join(', ')}${p.address ? ' · ' + esc(p.address) : ''}</p>
       <p class="small pl-desc">${esc(p.description)}</p>
@@ -142,11 +143,10 @@ async function pageMarket(params) {
     && (!f.min || l.price >= f.min) && (!f.max || l.price <= f.max)
     && (!f.avail || (kind === 'rent' ? rentFreeOn(l, f.day, today) : l.status !== 'sold'))
     && (!t || [l.title, l.description, l.size].join(' ').toLowerCase().includes(t)));
-  const chip = (on, h, txt) => `<a class="chip ${on ? 'on' : ''}" href="${h}"${on ? ' aria-current="true"' : ''}>${txt}</a>`;
   const sel = (name, label, map, cur) => `<label class="mk-sel"><span class="sr-only">${label}</span><select class="input sm" data-f="${name}" aria-label="${label}"><option value="">${label}: все</option>${Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`;
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>${MK_KIND[kind]}</h1><p class="muted">${kind === 'rent' ? 'Костюмы, парики и реквизит напрокат — на фестиваль или фотосет.' : 'Продайте костюм, который уже отслужил, или найдите готовый образ.'}</p></div>
-      <button class="btn primary" id="mkAdd">${ic.plus}${kind === 'rent' ? 'Сдать в прокат' : 'Продать вещь'}</button></div>
-    <div class="tabs-line" role="group" aria-label="Раздел"><a class="${kind === 'sale' ? 'on' : ''}" href="#/market"${kind === 'sale' ? ' aria-current="page"' : ''}>Барахолка</a><a class="${kind === 'rent' ? 'on' : ''}" href="#/market?k=rent"${kind === 'rent' ? ' aria-current="page"' : ''}>Прокат</a></div>
+  view().innerHTML = `<div class="page-head"><div><h1>${MK_KIND[kind]}</h1><p class="muted">${kind === 'rent' ? 'Костюмы, парики и реквизит напрокат — на фестиваль или фотосет.' : 'Продайте костюм, который уже отслужил, или найдите готовый образ.'}</p></div>
+      <div class="head-acts"><button class="btn primary" id="mkAdd">${ic.plus}${kind === 'rent' ? 'Сдать в прокат' : 'Продать вещь'}</button></div></div>
+    <div class="filters">${textTabs('Раздел', [['#/market', 'Барахолка', kind === 'sale'], ['#/market?k=rent', 'Прокат', kind === 'rent']])}</div>
     <form class="mk-filters" id="mkF" role="search">
       <input class="input" type="search" name="q" value="${esc(f.q)}" placeholder="Что ищете: парик, плащ, катана…" aria-label="Поиск по объявлениям">
       <div class="mk-row">${sel('cat', 'Категория', MK_CAT, f.cat)}${sel('cond', 'Состояние', MK_COND, f.cond)}${sel('dlv', 'Передача', MK_DELIVERY, f.dlv)}</div>
@@ -155,12 +155,13 @@ async function pageMarket(params) {
         ${kind === 'rent' ? `<label class="mk-price"><span>Свободно на</span><input class="input sm" type="date" name="day" min="${today}" value="${f.day}"></label>` : ''}
         <button class="btn sm">Показать</button></div>
     </form>
-    ${cities.length ? `<div class="chips" role="group" aria-label="Город" style="margin-bottom:6px">${chip(!f.city, href({ city: '' }), 'Все города')}${cities.map((c) => chip(c === f.city, href({ city: c }), esc(c))).join('')}</div>` : ''}
-    <div class="chips" style="margin-bottom:10px">${chip(f.avail, href({ avail: !f.avail }), kind === 'rent' ? 'Только свободные' : 'Скрыть проданные')}</div>
+    <div class="fbar" role="group" aria-label="Город и наличие">
+      ${cities.length ? navSelect('Город', [[href({ city: '' }), 'Все города', !f.city], ...cities.map((c) => [href({ city: c }), c, c === f.city])]) : ''}
+      <a class="chip ${f.avail ? 'on' : ''}" href="${href({ avail: !f.avail })}"${f.avail ? ' aria-current="true"' : ''}>${kind === 'rent' ? 'Только свободные' : 'Скрыть проданные'}</a></div>
     <p class="small muted" role="status">${list.length ? `${list.length} ${plural(list.length, 'объявление', 'объявления', 'объявлений')}` : ''}</p>
     <div class="mk-grid">${list.map((l) => mkCard(l, today)).join('') || `<div class="empty"><h2>${listings.length ? 'По фильтрам ничего нет' : 'Объявлений пока нет'}</h2>
       <p>${listings.length ? 'Измените фильтры или загляните позже.' : kind === 'rent' ? 'Сдайте свой костюм в прокат — кому-то он нужен на ближайший фестиваль.' : 'Разместите первое объявление.'}</p>
-      <div class="row">${listings.length ? `<a class="btn sm" href="#/market${kind === 'rent' ? '?k=rent' : ''}">Сбросить фильтры</a>` : ''}</div></div>`}</div></div>`;
+      <div class="row">${listings.length ? `<a class="btn sm" href="#/market${kind === 'rent' ? '?k=rent' : ''}">Сбросить фильтры</a>` : ''}</div></div>`}</div>`;
   $('#mkAdd').onclick = () => openListingForm(kind);
   const go = () => {
     const fd = Object.fromEntries(new FormData($('#mkF')));

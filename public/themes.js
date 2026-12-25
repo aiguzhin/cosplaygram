@@ -48,8 +48,9 @@
   }
 
   const THEMES = [
-    T('classic', 'Классика Cosplaygram', 'Золотая нить на тёмной сцене', '', 'dark', '#0D0E1C', '#F2B33D', '#8C9BFF', 'Yeseva One', 'stitch'),
-    T('classic-light', 'Классика, светлая', 'Мастерская при дневном свете', '', 'light', '#F4F3F8', '#A86B00', '#3646C9', 'Yeseva One', 'stitch'),
+    // Классика — раскройный стол: зелёный коврик и жёлтая нить; светлая — калька с выкройками
+    T('classic', 'Классика Cosplaygram', 'Жёлтая нить на раскройном коврике', '', 'dark', '#0F1B17', '#F6BE3B', '#7DB79C', 'Dela Gothic One', 'mat'),
+    T('classic-light', 'Классика, светлая', 'Мастерская при дневном свете', '', 'light', '#F2F5F0', '#1B6A4C', '#B87A00', 'Dela Gothic One', 'mat'),
 
     // ---------- Аниме ----------
     T('chuya', 'Тюя Накахара', 'Великий из бродячих псов', 'anime', 'dark', '#120D0E', '#E2672E', '#8E1F2F', 'Cormorant Garamond', 'stripes'),
@@ -223,6 +224,8 @@
       case 'grid': return `linear-gradient(${A} 1px, transparent 1px) 0 0/16px 16px, linear-gradient(90deg, ${A} 1px, transparent 1px) 0 0/16px 16px`;
       case 'rain': return `repeating-linear-gradient(90deg, ${A} 0 2px, transparent 2px 11px)`;
       case 'waves': return `radial-gradient(circle at 50% 100%, transparent 8px, ${A} 9px, ${A} 10px, transparent 11px) 0 0/22px 11px`;
+      // раскройный коврик: мелкая сетка и крупная через пять клеток
+      case 'mat': { const B = hexA(t.ink, strength * 0.22), C = hexA(t.ink, strength * 0.6); return `linear-gradient(${C} 1px, transparent 1px) 0 0/80px 80px, linear-gradient(90deg, ${C} 1px, transparent 1px) 0 0/80px 80px, linear-gradient(${B} 1px, transparent 1px) 0 0/16px 16px, linear-gradient(90deg, ${B} 1px, transparent 1px) 0 0/16px 16px`; }
       case 'rings': return `radial-gradient(circle, transparent 5px, ${A} 6px, ${A} 7px, transparent 8px) 0 0/20px 20px`;
       default: return `repeating-linear-gradient(135deg, ${A} 0 1.5px, transparent 1.5px 11px)`;
     }
@@ -230,8 +233,20 @@
 
   // Элементы мира персонажа: предметы и символы, которые узнают фанаты (без логотипов и эмблем)
   const MOTIFS = {"classic": "🧵🪡✂️", "classic-light": "🧵🪡✂️", "chuya": "🎩🍷🌑", "gojo": "🍬👁️♾️", "miku": "🎵🎤🥬", "dazai": "🩹📖🦀", "maomao": "🌿💊🧪", "shinobu": "🦋💜🌸", "nezuko": "🎋🌸🌙", "marin": "💅🎀📸", "frieren": "🌼✨🪄", "hanako": "👻🌙🏮", "levi": "🧹🫖⚔️", "historia": "👑🐴🌾", "makima": "🐕⛓️🌹", "yor": "🌹🗡️🖤", "anya": "🥜⭐📺", "rem": "💙🌸⛓️", "zerotwo": "🍯🌸🦖", "usagi": "🌙🐰⭐", "chihiro": "🐉🍙🏮", "tanjiro": "🌊🔥🎴", "zenitsu": "⚡🍙🐦", "mitsuri": "🍡💗🐍", "itadori": "👊🍙🎬", "sukuna": "🔥👁️⛩️", "mikasa": "🧣⚔️🪽", "eren": "🗝️🕊️🪽", "power": "🐱🩸👑", "denji": "🪚🍞🐶", "asuka": "🤖🥇❤️", "reiayanami": "🤖💙🌙", "violet": "✉️💌⌨️", "kaguya": "🌸💮♟️", "bocchi": "🎸📦🩷", "aihoshino": "⭐🎤💜", "todoroki": "🔥❄️🧊", "deku": "💚👊⚡", "killua": "⚡🍫🛹", "ash": "⚡🧢🎒", "kagura": "☂️🍙🐕", "gintoki": "🍓🥛🗡️", "katsura": "🦆🍜🎋", "luffy": "👒🍖🏴‍☠️", "naruto": "🍜🍥🦊", "guts": "⚔️🌑🦅", "edward": "⚙️⚗️🦾", "lawliet": "🍰🍬🔍", "nana": "🎸🍓🖤", "vermouth": "🍸🎭🖤", "goku": "🐉⭐🥋", "zoro": "⚔️🍶🧭", "nami": "🍊🗺️💰", "itachi": "🐦🌙🔴", "kakashi": "📙⚡🐕", "sasuke": "⚡🐍🗡️", "hinata": "💜🌸🌙", "ichigo": "🍓⚔️💀", "lightyagami": "📓🍎✒️", "wei": "🪈🍷🐰", "lan": "🐇🎶☁️", "xielian": "🌸🎋🍶", "huacheng": "🦋🏮🗡️", "harry": "⚡🦉🧹", "hermione": "📚🪄⏳", "alice": "🐇🫖🃏", "hatter": "🎩🫖🕰️", "woland": "🐈‍⬛🌙🔥", "margarita": "🌼🧹🌙", "sherlock": "🔍🎻🧩", "katniss": "🏹🔥🕊️", "percy": "🌊🔱🖊️", "kaz": "🎩🃏🦯", "inej": "🗡️🌙🎪", "dracula": "🦇🌕🥀", "littleprince": "🌹🦊🪐", "gihun": "🦑⭕🔺", "wednesday": "🖤🎻✋", "miles": "🕷️🎧🎨", "elsa": "❄️⛄💎", "neo": "💊🕶️🟢", "paul": "🏜️🪱🌀", "barbie": "💖👠🏖️", "vader": "🌌⭐🔴", "jack": "🏴‍☠️🧭🍾", "gandalf": "🧙🪄🍂", "mulan": "🐉🌸🗡️", "spiderman": "🕷️🕸️🏙️", "ironman": "🔧⚡🦾", "loki": "🐍👑🟢", "wanda": "🔮❤️📺", "deadpool": "🌮💀❤️", "harley": "🔨💋🃏", "joker": "🃏😂💜", "wonderwoman": "⭐🛡️👑", "batman": "🦇🌃🌙", "mando": "🛡️👶🌌", "rey": "⭐🌵🔵", "maleficent": "🐦🖤🌹", "belle": "🌹📖🕯️", "rapunzel": "☀️🏮🦎", "eleven": "🧇🔦🌀", "daenerys": "🐉🔥👑", "aang": "🌬️🪁🍃", "wanderer": "🎐🍃🎩", "raiden": "⚡🌸⛩️", "hutao": "👻🔥🌸", "kafka": "🕷️🎻💜", "acheron": "🌧️🗡️💜", "ace": "♥️🃏⚔️", "2b": "🗡️🤖🌿", "jinx": "💣🎀💙", "link": "🗡️🛡️🍄", "geralt": "🐺⚔️🧪", "zhongli": "🪨🍵🐉", "venti": "🎵🍃🍎", "furina": "💧🎭👑", "firefly": "✨🌙🔥", "tifa": "🥊🍸⭐", "cloud": "⚔️☁️🏍️", "dva": "🎮🐰🤖", "ahri": "🦊💗✨", "lara": "🏺🗺️🧭", "ellie": "🎸🦒🌿", "zelda": "👑🎵🌸", "peach": "🍑👑🍄", "mario": "🍄⭐🪙"};
+  // У базовой темы вместо предметов — детали выкройки: линия реза, строчка и долевая стрелка
+  function patternPieces(t, op) {
+    const cut = t.ink, seam = t.accent;
+    const piece = (tr, d, inner, mark) => `<g transform="${tr}"><path d="${d}" stroke="${cut}" stroke-width="1.6"/><path d="${inner}" stroke="${seam}" stroke-width="1.6" stroke-dasharray="7 5"/><path d="${mark}" stroke="${cut}" stroke-width="1.3"/></g>`;
+    const bodice = ['M20 10C40 20 70 20 92 10C96 44 112 62 142 68C136 122 140 166 148 214H26C28 166 20 120 8 76C4 48 8 26 20 10Z', 'M29 23C46 31 68 31 84 24C90 54 106 72 130 79C126 126 130 164 136 203H38C39 162 31 116 20 74C17 52 20 34 29 23Z', 'M76 92V180M70 101L76 92L82 101M70 171L76 180L82 171'];
+    const sleeve = ['M8 118C22 66 54 14 88 8C122 14 154 66 168 118L144 138H32Z', 'M22 115C35 70 62 26 88 20C114 26 141 70 154 115L139 127H37Z', 'M88 40V108M82 49L88 40L94 49M82 99L88 108L94 99'];
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="560" height="280"><g fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="${op}">${piece('translate(24 26) rotate(-6 74 110)', ...bodice)}${piece('translate(196 96) rotate(8 88 70)', ...sleeve)}${piece('translate(404 40) scale(.86) rotate(10 74 110)', ...bodice)}</g></svg>`;
+    return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+  }
+
+  const isClassic = (t) => t.id === 'classic' || t.id === 'classic-light';
   const motifCache = {};
   function motifs(t, op = 0.12) {
+    if (isClassic(t)) return (motifCache[t.id + op] ||= patternPieces(t, Math.min(1, op * 2.2)));
     const set = Array.from((t.custom && t.raw && t.raw.motifs) || MOTIFS[t.id] || (t.custom ? '🧵✨📸' : '🧵🪡✂️'));
     // эмодзи из нескольких символов (🏴‍☠️, 🐈‍⬛) — разбиваем по графемам
     const items = typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter('ru', { granularity: 'grapheme' }).segment(set.join(''))].map((x) => x.segment) : set;
@@ -251,6 +266,7 @@
       '--surface': t.surface,
       '--surface-2': mix(t.surface, t.ink, dark ? 0.07 : 0.045),
       '--line': mix(t.bg, t.ink, dark ? 0.14 : 0.11),
+      '--cover': isClassic(t) ? (dark ? '#1B4637' : '#DCE9DF') : t.bg, // фон шапки профиля и карточки стиля
       '--ink': t.ink,
       '--muted': t.muted,
       '--accent': t.accent,

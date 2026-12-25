@@ -86,16 +86,16 @@ async function seed(api) {
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(U + '/');
     await p.waitForSelector('.wl #authForm');
-    check(await p.locator('.wl-card h1').innerText() === 'Cosplaygram' && await p.locator('#wlTabLogin').isVisible() && await p.locator('#wlTabRegister').isVisible(), 'приветствие: логотип, название, вкладки «Войти» и «Регистрация»');
+    check(await p.locator('.wl-panel h1').innerText() === 'Cosplaygram' && (await p.locator('#wlSwap').innerText()) === 'Зарегистрироваться' && await p.locator('.wl [role=tab]').count() === 0, 'вход: логотип и название, регистрация — ссылкой внизу, вкладок нет');
     check(await p.locator('.header').isHidden() && await p.locator('#topNav a').count() === 0, 'гостю не видны шапка и разделы сайта');
-    check((await p.locator('.wl-age').innerText()).includes('14 лет'), 'правило 14+ на экране');
     check(await p.locator('.wl-links a[href="/rules"]').count() === 1 && await p.locator('.wl-links a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
-    check(await p.locator('.wl-bg img').count() > 0 && await p.locator('.wl-bg img[src^="/img/"]').count() === 0, 'в фоне только арты каталога, без фото участников');
+    check(await p.locator('.wl-links a[href="#/credits"]').count() === 1, 'есть ссылка на авторов фото');
+    check(await p.locator('.wl-bg img').count() > 0 && await p.locator('.wl-bg img[src^="/img/"]').count() === 0, 'в фоне только свободные фото каталога, без фото участников');
     check(await p.locator('#socBox').count() === 0, 'кнопки Google и Telegram не показываются, если вход через них не настроен');
     for (const h of ['#/forum', '#/people?kind=master', '#/events', '#/plans', '#/u/dana.cos', '#/messages', '#/chat']) {
       await p.goto(U + '/' + h);
       await p.waitForSelector('#authForm');
-      check(p.url().includes('#/login?next=' + encodeURIComponent(h)) && (await p.locator('.wl-card .notice').innerText()).includes('после входа'), `гость ${h} → приветствие с объяснением`);
+      check(p.url().includes('#/login?next=' + encodeURIComponent(h)) && (await p.locator('.wl-panel .notice').innerText()).includes('после входа'), `гость ${h} → приветствие с объяснением`);
     }
     for (const ap of ['/users', '/forum', '/events', '/characters', '/themes', '/feed?char=miku', '/users/dana.cos']) check((await api('guest', ap)).status === 401, `API ${ap} закрыт для гостя`);
     check(!/Дана/.test(await (await fetch(U + '/u/dana.cos')).text()) && !/\/u\//.test(await (await fetch(U + '/sitemap.xml')).text()), 'в превью ссылок и в sitemap нет данных участников');
@@ -106,11 +106,13 @@ async function seed(api) {
     const privacy = await (await fetch(U + '/privacy')).text();
     check(/Google Fonts/.test(privacy) && /Google Переводчик/.test(privacy) && /Удалить профиль/.test(privacy), 'политика называет сторонние сервисы и способ удалить профиль');
 
-    // ---- вход и регистрация: вкладки, ошибки, возврат на исходную страницу
+    // ---- вход и регистрация: переход между ними, ошибки, возврат на исходную страницу
     await p.goto(U + '/');
     await p.waitForSelector('#authForm');
-    await p.click('#wlTabRegister');
-    check(p.url().endsWith('#/register') && await p.getAttribute('#wlTabRegister', 'aria-selected') === 'true', 'вкладка «Регистрация» открывает регистрацию');
+    await p.click('#wlSwap');
+    await p.waitForSelector('#au-mail');
+    check(p.url().endsWith('#/register'), 'ссылка «Зарегистрироваться» открывает регистрацию');
+    check((await p.locator('.wl-age').innerText()).includes('14 лет'), 'правило 14+ на экране регистрации');
     check(await p.evaluate(() => document.querySelector('.wl-age').compareDocumentPosition(document.querySelector('#au-mail')) & Node.DOCUMENT_POSITION_FOLLOWING), 'правило 14+ стоит до полей формы');
     check((await p.locator('#auStyle').innerText()).includes('классическое'), 'без выбранного персонажа — нейтральное оформление, без чужого стиля');
     await p.click('#authForm [type=submit]');
@@ -119,11 +121,12 @@ async function seed(api) {
     check(await p.locator('#au-age').count() === 1 && await p.locator('#au-terms').count() === 1, 'есть подтверждение возраста и принятие правил');
     await p.click('[data-eye=au-pass]');
     check(await p.getAttribute('#au-pass', 'type') === 'text' && await p.getAttribute('[data-eye=au-pass]', 'aria-pressed') === 'true', 'кнопка показа пароля работает');
-    await p.focus('#wlTabRegister');
-    await p.keyboard.press('ArrowLeft');
-    check(p.url().endsWith('#/login') && await p.evaluate(() => document.activeElement.id === 'wlTabLogin'), 'вкладки переключаются стрелками, фокус остаётся на вкладке');
+    await p.goBack();
+    await p.waitForSelector('#au-mail', { state: 'detached' });
+    check(!/register/.test(p.url()), 'кнопка «Назад» возвращает ко входу');
     await p.evaluate(() => { localStorage.setItem('cg-char', 'deadpool'); });
-    await p.click('#wlTabRegister');
+    await p.click('#wlSwap');
+    await p.waitForSelector('#auStyleReset');
     check((await p.locator('#auStyle').innerText()).includes('вы выбрали этот стиль раньше'), 'ранее выбранный стиль назван прямо');
     await p.click('#auStyleReset');
     check((await p.locator('#auStyle').innerText()).includes('классическое') && await p.evaluate(() => localStorage.getItem('cg-char')) === 'classic', '«Сбросить» возвращает классику');
@@ -229,7 +232,7 @@ async function seed(api) {
     await p.goto(U + '/');
     await p.waitForSelector('.wl');
     check(await p.locator('#mtBar').isVisible(), 'видно предупреждение о машинном переводе с кнопкой «Оригинал»');
-    check(await p.locator('.wl-card h1').getAttribute('translate') === 'no', 'название Cosplaygram не отдаётся машинному переводчику');
+    check(await p.locator('.wl-panel h1').getAttribute('translate') === 'no', 'название Cosplaygram не отдаётся машинному переводчику');
     await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
     await p.reload();
     await p.waitForSelector('#topNav a');
@@ -286,6 +289,22 @@ async function seed(api) {
       check(perr.length === 0, `${tag}: ошибки JS: ` + perr.join(' | '));
       await c.close();
     }
+
+    // ---- вход через сервисы настроен: сначала их кнопки, почта — вторым шагом
+    c = await ctxFor({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+    p = await c.newPage();
+    await p.route('**/api/auth/providers', (r) => r.fulfill({ json: { telegram: 'test_bot', telegramId: '1' } }));
+    await p.goto(U + '/');
+    await p.waitForSelector('#wlMail');
+    check(await p.locator('[data-tg]').isVisible() && await p.locator('#authForm').count() === 0, 'первый шаг входа: кнопка сервиса, полей почты нет');
+    check(await p.evaluate(() => document.querySelector('#wlMail').getBoundingClientRect().top > innerHeight / 2), 'кнопки входа в нижней половине экрана');
+    await p.click('#wlMail');
+    await p.waitForSelector('#authForm');
+    check(await p.locator('#au-pass').isVisible(), 'второй шаг: почта и пароль');
+    await p.click('.wl-back');
+    await p.waitForSelector('#wlMail');
+    check(true, '«Другие способы» возвращает на первый шаг');
+    await c.close();
 
     // ---- адаптивность: приветствие помещается, без прокрутки вбок
     for (const [w, h] of [[360, 740], [390, 844], [768, 1024], [1280, 800]]) {
