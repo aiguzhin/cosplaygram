@@ -1,9 +1,11 @@
-:root { color-scheme: dark; --bg: #121413; --ink: #FEFBF3; --muted: #A4A39E; --accent: #F6BE3B; --line: #333432; }
+/* Служебные страницы: те же цвета, что у сайта. Светлая или тёмная — по настройке устройства */
+:root { color-scheme: dark; --bg: #111214; --ink: #F4F6FE; --muted: #9E9FA5; --accent: #7E92F8; --line: #313235; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #F6F5F2; --ink: #16182E; --muted: #6B6C78; --accent: #2743D6; --line: #DDDDDC; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.65 Geologica, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
 a { color: var(--accent); text-underline-offset: 3px; }
-h1 { font: 400 clamp(1.6rem, 5vw, 2.3rem)/1.08 "Dela Gothic One", Geologica, sans-serif; letter-spacing: -.01em; margin: 20px 0 8px; text-wrap: balance; }
+h1 { font: 400 clamp(1.375rem, 1.1rem + 1vw, 1.75rem)/1.2 "Dela Gothic One", Geologica, sans-serif; letter-spacing: -.01em; margin: 20px 0 8px; text-wrap: balance; }
 h2 { font-size: 1.2rem; line-height: 1.3; margin: 32px 0 8px; }
 p, li { overflow-wrap: anywhere; }
 .muted { color: var(--muted); font-size: .92rem; }

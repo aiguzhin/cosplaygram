@@ -145,7 +145,6 @@ const ic = {
   needle: I('<path d="M4 20 18 6"/><ellipse cx="19.5" cy="4.5" rx="1.6" ry="2.6" transform="rotate(45 19.5 4.5)"/><path d="M8 13c-3 1-4 4-2 5s5-1 6-3" stroke-dasharray="2 2.4"/>'),
   calendar: I('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
   forum: I('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14.5h4"/>'),
-  chat: I('<path d="M4 5h16v11H9l-5 4z"/>'),
   users: I('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.6c1.8.8 3 2.6 3.5 5.4"/>'),
   search: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
@@ -269,17 +268,12 @@ function charArt(id) {
   if (s?.photo && s.by) return { src: s.photo, kind: 'cosplay', credit: `Косплей @${s.by}` };
   return null;
 }
-function charPhoto(id) {
-  const ct = CG.get(id);
-  if (ct.custom && ct.id === id && ct.photo) return { src: ct.photo, kind: 'cosplay', credit: `Косплей @${ct.by}` };
-  return charArt(id);
-}
 const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=56" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=57" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -749,7 +743,7 @@ function renderChrome() {
       + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}Опубликовать</button>`
     : '';
   $('#headerActions').innerHTML = me
-    ? `<button class="iconbtn lang-btn" data-act="lang" aria-label="Язык: ${esc(CGLang.name(CGLang.current()))}">${ic.globe}<span class="lang-code notranslate" translate="no">${CGLang.current().split('-')[0].toUpperCase()}</span></button><a class="iconbtn" href="#/search" aria-label="Поиск">${ic.search}</a>
+    ? `<a class="iconbtn" href="#/search" aria-label="Поиск">${ic.search}</a>
        <a class="iconbtn desk-only" href="#/messages" aria-label="Сообщения">${ic.mail}${badge(state.unreadDm)}</a>
        <a class="iconbtn" href="#/notifications" aria-label="Уведомления">${ic.bell}${badge(state.unread)}</a>
        <button class="iconbtn plus desk-only" data-act="create" aria-label="Опубликовать">${ic.plus}</button>
@@ -778,9 +772,8 @@ function openMenu() {
   const canInstall = !isStandalone() && (state.installEvt || isIOS());
   $('#menuRoot').innerHTML = `<div class="menu-scrim mob-only" data-mclose></div>
   <nav class="menu" aria-label="Меню профиля"><div class="grab mob-only"></div>
-    <a class="mh" href="${userLink(me)}">${ava(me, 44)}<div style="min-width:0"><b>${esc(me.name)}</b><span>@${esc(me.username)} · ${nt(charName(t))}</span></div></a>
+    <div class="mh">${ava(me, 44)}<div style="min-width:0"><b>${esc(me.name)}</b><span>@${esc(me.username)}</span></div></div>
     <a href="${userLink(me)}">${ic.user}Мой профиль</a>
-    <a href="#/messages" class="mob-only">${ic.mail}Сообщения${state.unreadDm ? `<span class="r">${state.unreadDm} новых</span>` : ''}</a>
     <a href="#/orders">${ic.bag}Заказы</a>
     <a href="#/saved">${ic.save}Сохранённое</a>
     <div class="sep mob-only"></div>
@@ -991,7 +984,7 @@ function renderAuthPanel(panel, mode) {
     try {
       const { user } = await api(reg ? '/register' : '/login', { body });
       state.me = user;
-      toast(reg ? `Аккаунт создан. Добро пожаловать, ${user.name}!` : `Вы вошли. Привет, ${user.name}!`);
+      toast(reg ? `Аккаунт создан. Вы вошли как ${user.name}` : `Вы вошли как ${user.name}`);
       if (reg) state.onboard = !state.authNext && !state.authAfter;
       await afterLogin();
       afterAuth();
@@ -1070,7 +1063,7 @@ async function socialAuth(provider, body) {
     state.me = r.user;
     if (r.linked) { toast(`Готово — теперь можно входить через ${PROV[provider]}`); return route(); }
     closeOverlay();
-    toast(`Вы вошли. Привет, ${r.user.name}!`);
+    toast(`Вы вошли как ${r.user.name}`);
     await afterLogin();
     const a = social.after;
     social.after = null;
@@ -1117,7 +1110,7 @@ function openSocialSignup(s, after) {
       const { user } = await api('/auth/complete', { body });
       state.me = user;
       closeOverlay();
-      toast(`Аккаунт создан. Добро пожаловать, ${user.name}!`);
+      toast(`Аккаунт создан. Вы вошли как ${user.name}`);
       state.onboard = !after;
       await afterLogin();
       if (after) after(); else route();
@@ -1685,7 +1678,7 @@ function openStory(gi, ii = 0) {
 // справа (на телефоне снизу, под большим пальцем) — вход: сначала кнопки сервисов, почта — на втором шаге.
 // Фото — свободные снимки с Wikimedia Commons из каталога персонажей, авторы названы на странице «Авторы фото».
 // Работ, профилей и сообщений участников тут нет.
-const WL_PINS = ['violet', 'mando', 'raiden', 'maleficent', 'geralt'];
+// Экран входа — лист выкроек: три детали разными линиями и одна строчка. Без фотографий людей
 const WL_PIECE = `<svg viewBox="0 0 320 380" aria-hidden="true" focusable="false">
   <path class="cut" d="M60 30 C 92 44, 128 46, 150 34 L 168 30 C 172 78, 196 104, 238 112 L 262 118 C 254 190, 258 262, 272 346 L 70 352 C 74 286, 62 214, 46 150 C 40 112, 46 70, 60 30 Z"/>
   <path class="seam" d="M72 46 C 100 58, 128 60, 150 50 L 158 48 C 164 92, 190 120, 232 128 L 248 132 C 242 198, 246 262, 256 334 L 84 338 C 88 280, 78 214, 62 152 C 56 116, 62 80, 72 46 Z"/>
@@ -1698,6 +1691,11 @@ const WL_SLEEVE = `<svg viewBox="0 0 300 260" aria-hidden="true" focusable="fals
 </svg>`;
 // Игла с ниткой один раз прошивает коврик по кривой (меньше 5 секунд) и оставляет строчку.
 // SVG на весь экран (масштабируется вместе с окном). Без анимации, если человек просил меньше движения.
+const WL_PANEL = `<svg viewBox="0 0 280 370" aria-hidden="true" focusable="false">
+  <path class="cut" d="M66 22 H 206 C 214 122, 236 232, 268 332 C 196 354, 84 354, 12 332 C 44 232, 58 122, 66 22 Z"/>
+  <path class="seam" d="M80 38 H 192 C 200 128, 220 228, 248 320 C 186 338, 94 338, 32 320 C 60 228, 72 128, 80 38 Z"/>
+  <path class="mark" d="M136 80 V 290 M128 92 L136 80 L144 92 M128 278 L136 290 L144 278"/>
+</svg>`;
 const WL_STITCH = (moving) => `<svg class="wl-stitch" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
   <defs><mask id="wlRev"><path d="M -60 560 C 170 460, 320 650, 560 610 S 880 470, 1040 590 S 1300 330, 1520 220" fill="none" stroke="#fff" stroke-width="14" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="${moving ? 1000 : 0}">
     ${moving ? '<animate attributeName="stroke-dashoffset" values="1000;0" dur="4.6s" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .2 1" fill="freeze"/>' : ''}</path></mask></defs>
@@ -1706,19 +1704,6 @@ const WL_STITCH = (moving) => `<svg class="wl-stitch" viewBox="0 0 1440 900" pre
     <animateMotion dur="4.6s" rotate="auto" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines=".4 0 .2 1" fill="freeze"><mpath href="#wlThread"/></animateMotion>
     <animate attributeName="opacity" values="1;1;0" keyTimes="0;.94;1" dur="4.7s" fill="freeze"/></g>` : ''}
 </svg>`;
-// Мышь на компьютере слегка сдвигает фон: выкройки и фото на разной «высоте» над ковриком
-function bindWelcomeParallax(root) {
-  if (!root || reducedMotion() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-  let raf = 0;
-  root.addEventListener('pointermove', (e) => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      root.style.setProperty('--px', ((e.clientX / innerWidth) - 0.5).toFixed(3));
-      root.style.setProperty('--py', ((e.clientY / innerHeight) - 0.5).toFixed(3));
-    });
-  });
-}
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const welcomeHash = (mode, { mail = false } = {}) => {
   const q = new URLSearchParams();
@@ -1733,24 +1718,22 @@ async function pageWelcome(mode, { notice = '', mail = false } = {}) {
   const social = !!(pv.google || pv.telegram);
   const step = social && !mail ? 1 : 2;
   const was = Number($('.wl')?.dataset.step || 0);
-  const logo = $('.logo-mark')?.outerHTML || '';
   view().innerHTML = `<section class="wl" data-step="${step}">
     <div class="wl-bg" aria-hidden="true">
+      <span class="wl-piece a">${WL_PIECE}</span><span class="wl-piece b">${WL_SLEEVE}</span><span class="wl-piece c">${WL_PANEL}</span>
       ${WL_STITCH(!reducedMotion())}
-      <span class="wl-piece a">${WL_PIECE}</span><span class="wl-piece b">${WL_SLEEVE}</span>
-      ${WL_PINS.map((id, i) => `<span class="wl-pin n${i}"><img src="/chars/pin/${id}.webp" width="480" height="600" alt="" decoding="async" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></span>`).join('')}
     </div>
     <div class="wl-lead"><p class="wl-head">Костюмы от выкройки до сцены</p>
       <p class="wl-tag">Сообщество косплееров, мастеров и фотографов: работы, заказы, чаты и фестивали.</p></div>
     <div class="wl-panel">
-      <div class="wl-brand">${logo}<h1 class="notranslate" translate="no">Cosplaygram</h1></div>
+      <div class="wl-brand"><h1 class="notranslate" translate="no">Cosplaygram</h1></div>
       ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}
       ${step === 2 && social ? `<a class="wl-back" href="${welcomeHash(mode)}">${ic.back}Другие способы</a>` : ''}
       ${reg ? '<p class="wl-age"><b>Регистрация с 14 лет.</b> Если вам меньше 14, создать аккаунт нельзя.</p>' : ''}
       <div id="wlPanel">${step === 1 ? `<div class="social" id="socBox"></div>
         <a class="btn block" id="wlMail" href="${welcomeHash(mode, { mail: true })}">${ic.letter}${reg ? 'Зарегистрироваться по почте' : 'Войти через почту'}</a>` : ''}</div>
       <p class="wl-swap">${reg ? 'Уже есть аккаунт?' : 'Ещё нет аккаунта?'} <a id="wlSwap" href="${welcomeHash(reg ? 'login' : 'register')}">${reg ? 'Войти' : 'Зарегистрироваться'}</a></p>
-      <nav class="wl-links" aria-label="Документы и язык"><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/copyright" target="_blank" rel="noopener">Авторские права</a><a href="/account-deletion" target="_blank" rel="noopener">Удаление аккаунта</a><a href="/support" target="_blank" rel="noopener">Поддержка</a><a href="#/credits">Авторы фото</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
+      <nav class="wl-links" aria-label="Документы и язык"><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/support" target="_blank" rel="noopener">Поддержка</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
     </div>
   </section>`;
   if (step === 1) mountSocial($('#socBox'), { after: afterAuth, only: null });
@@ -1758,7 +1741,6 @@ async function pageWelcome(mode, { notice = '', mail = false } = {}) {
     renderAuthPanel($('#wlPanel'), mode);
     if (!isMobile()) $(reg ? '#au-mail' : '#au-user')?.focus({ preventScroll: true });
   }
-  bindWelcomeParallax($('.wl'));
   // вперёд — въезд справа, назад — слева
   if (was && was !== step && !reducedMotion()) {
     $('#wlPanel').animate([{ transform: `translateX(${step > was ? 28 : -28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -1814,21 +1796,21 @@ async function pageFeed(params) {
   const next = events.find((e) => e.date >= todayLocal());
   const label = FILTERS.find(([k]) => k === f)[1];
   const empty = {
-    following: ['Здесь будут работы тех, на кого вы подписаны', 'Найдите мастеров и подпишитесь.', '<a class="btn" href="#/people?kind=master">Найти мастеров</a>'],
-    near: ['В вашей стране пока нет публикаций', 'Станьте первым — покажите свой костюм.', '<button class="btn primary" data-act="create">Опубликовать</button>'],
+    following: ['Здесь будут работы тех, на кого вы подписаны', 'Подпишитесь на косплееров и мастеров — их публикации соберутся здесь.', '<a class="btn" href="#/people">Найти людей</a>'],
+    near: ['В вашей стране пока нет публикаций', 'Опубликуйте свою работу — она появится здесь.', '<button class="btn primary" data-act="create">Опубликовать</button>'],
     process: ['Пока нет пошаговых публикаций', 'Покажите, как вы делали свой костюм.', '<button class="btn primary" data-act="create-process">Показать процесс</button>'],
     video: ['Пока нет видео о создании костюмов', 'Снимите, как шьёте или красите, и покажите другим.', '<button class="btn primary" data-act="create-video">Опубликовать видео</button>'],
-  }[f] || [f ? `Пока нет работ в разделе «${label}»` : 'Пока нет публикаций', 'Станьте первым — покажите свой костюм.', '<button class="btn primary" data-act="create">Опубликовать</button>'];
+  }[f] || [f ? `Пока нет работ в разделе «${label}»` : 'Пока нет публикаций', 'Опубликуйте свою работу — она появится здесь.', '<button class="btn primary" data-act="create">Опубликовать</button>'];
   // Рекомендации стоят внутри ленты, после первых работ: первый экран остаётся за фотографиями
   const suggHtml = showSugg ? `<section class="sugg" id="sugg"><div class="sugg-h"><h2>На кого подписаться</h2>
-      <span class="row-acts"><button class="btn sm ghost" id="sgMore">Все</button><button class="iconbtn" id="sgHide" aria-label="Скрыть рекомендации">${ic.close}</button></span></div>
+      <span class="row-acts"><button class="btn sm ghost" id="sgMore">Показать всех</button><button class="iconbtn" id="sgHide" aria-label="Скрыть рекомендации">${ic.close}</button></span></div>
       <div class="sugg-row">${sugg.users.map(suggCard).join('')}</div></section>` : '';
   view().innerHTML = `
     <h1 class="sr-only">Лента работ</h1>
     ${wip}
     ${f ? '' : spotlight(contest.top, contest.month)}
     ${next ? `<a class="next-ev" href="#/events/${next.id}"><span class="k">Ближайшее мероприятие</span><span class="d"><b class="num">${+next.date.slice(8)}</b> ${MONTHS[+next.date.slice(5, 7) - 1]}</span><span class="t"><b>${esc(next.title)}</b><span>${[eventStatus(next, todayLocal()).text.toLowerCase(), esc(next.city), next.goingCount ? `идут ${next.goingCount}` : ''].filter(Boolean).join(', ')}</span></span>${ic.right}</a>` : ''}
-    <div class="filters">${textTabs('Фильтр работ', FILTERS.filter(([k]) => k !== 'near' || C.valid(state.me?.country)).map(([k, v]) => [`#/${k ? '?f=' + k : ''}`, k === 'near' ? C.name(state.me.country) : v, k === f]))}</div>
+    <div class="filters">${textTabs('Фильтр работ', FILTERS.filter(([k]) => (k !== 'near' || C.valid(state.me?.country)) && ((k !== 'process' && k !== 'video') || k === f)).map(([k, v]) => [`#/${k ? '?f=' + k : ''}`, k === 'near' ? C.name(state.me.country) : v, k === f]))}</div>
     ${posts.length ? `<div class="grid rhythm" id="cards">${posts.slice(0, 5).map(card).join('')}${suggHtml}${posts.slice(5).map(card).join('')}</div><div class="more" id="more"></div>`
       : `${suggHtml}<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p>${empty[2]}</div>`}`;
   $$('[data-story]').forEach((b) => (b.onclick = () => openStory(+b.dataset.story)));
@@ -1870,23 +1852,22 @@ async function pageCharFeed(id) {
   view().innerHTML = `<div class="page-head"><div class="who"><span class="cd-art sm" style="${CG.styleAttr(t)}">${charIcon(t)}</span>
       <div><h1>${nt(charName(t))}</h1><p class="muted">${nt(charWork(t))}, ${posts.length} ${plural(posts.length, 'косплей', 'косплея', 'косплеев')} на Cosplaygram</p></div></div>
     <button class="btn primary" data-act="create">${ic.plus}Показать свой косплей</button></div>
-    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>` : `<div class="empty"><h2>Пока никто не показал косплей ${nt(charName(t))}</h2><p>Станьте первым — ваше фото появится на карточке персонажа.</p></div>`}`;
+    ${posts.length ? `<div class="grid">${posts.map(card).join('')}</div>` : `<div class="empty"><h2>Пока никто не показал косплей ${nt(charName(t))}</h2><p>Опубликуйте свой — фото появится на карточке персонажа.</p></div>`}`;
   bindCards(view());
 }
 
 // Мастерская — как это сделано: фото по шагам и видео о создании костюмов.
-// Листы процесса идут в две колонки; пока публикаций мало, свободное место занимает приглашение показать свой процесс
+// Листы процесса идут в две колонки. Создать публикацию можно кнопками в шапке страницы — в одном месте
 async function pageProcess(params = new URLSearchParams()) {
   const f = ['steps', 'video'].includes(params.get('f')) ? params.get('f') : '';
   const { posts } = await api('/feed?kind=' + (f === 'steps' ? 'process' : f === 'video' ? 'video' : 'making'));
   const tab = (k, t) => ['#/process' + (k ? '?f=' + k : ''), t, k === f];
-  const invite = `<div class="proc-add"><h2>${posts.length ? 'Покажите свой процесс' : f === 'video' ? 'Пока нет видео о создании костюмов' : 'Пока нет публикаций о процессе'}</h2>
-    <p>${f === 'video' ? 'Снимите, как шьёте, клеите или красите. Ролик до трёх минут.' : 'Выкройка, примерка, покраска, готовый костюм: по фото на шаг и пара слов к каждому.'}</p>
-    <div class="row-acts">${f === 'video' ? '' : `<button class="btn" data-act="create-process">${ic.layers}Фото по шагам</button>`}${f === 'steps' ? '' : `<button class="btn" data-act="create-video">${ic.video}Видео</button>`}</div></div>`;
+  const invite = `<div class="empty"><h2>${f === 'video' ? 'Пока нет видео о создании костюмов' : 'Пока нет публикаций о процессе'}</h2>
+    <p>${f === 'video' ? 'Снимите, как шьёте, клеите или красите. Ролик до трёх минут' : 'Выкройка, примерка, покраска, готовый костюм: по фото на шаг и пара слов к каждому'}</p></div>`;
   view().innerHTML = `<div class="page-head"><div><h1>Мастерская</h1><p class="muted">Как сделаны костюмы: фото по шагам и видео от выкройки до готовой работы</p></div>
     <div class="head-acts"><button class="btn primary" data-act="create-process">${ic.plus}Фото по шагам</button><button class="btn" data-act="create-video">${ic.video}Видео</button></div></div>
     <div class="filters">${textTabs('Что показать', [tab('', 'Всё'), tab('steps', 'Фото по шагам'), tab('video', 'Видео')])}</div>
-    <div class="procs">${posts.map(procCard).join('')}${posts.length < 4 ? invite : ''}</div>`;
+    <div class="procs">${posts.map(procCard).join('') || invite}</div>`;
   bindCards(view());
 }
 
@@ -2061,7 +2042,7 @@ async function pageProfile(username) {
         <p class="pr-id">@${esc(u.username)} ${kindPill(u)} ${rolePill(u)} ${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span>' : ''}</p>
         ${rating.count ? `<p class="small">${stars(rating.avg)} <b>${String(rating.avg).replace('.', ',')}</b> <span class="muted">· ${rating.count} ${plural(rating.count, 'отзыв', 'отзыва', 'отзывов')}</span></p>` : ''}</div>
       <div class="prof-acts">${mine
-        ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a><button class="btn" data-act="picker">${ic.palette}Тема</button>${u.cover ? '' : coverActs.replace('btn sm cv-btn', 'btn')}<button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button>`
+        ? `<a class="btn" href="#/settings">${ic.edit}Настроить профиль</a>${u.cover ? '' : coverActs.replace('btn sm cv-btn', 'btn')}<button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button>`
         : `<button class="btn ${following ? '' : 'primary'}" id="fol">${following ? 'Вы подписаны' : 'Подписаться'}</button><a class="btn" href="#/messages/${encodeURIComponent(u.username)}">${ic.mail}Написать</a><button class="btn ic" id="shP" aria-label="Поделиться профилем">${ic.share}</button><button class="btn ghost ic" id="uMore" aria-label="Ещё: без звука, блокировка, жалоба">${ic.more}</button>`}</div>
     </header>
     <div class="prof-info">
@@ -2075,9 +2056,9 @@ async function pageProfile(username) {
       ${!u.ordersOpen ? '<p class="muted small" style="margin-bottom:8px">Сейчас не принимает заказы.</p>' : ''}
       ${services.length ? `<ul class="price-list">${services.map((x) => priceRow(x, !mine && u.ordersOpen)).join('')}</ul>` : u.ordersOpen ? '<p class="muted small">Цены по договорённости — опишите задачу в заявке.</p>' : ''}
       ${reviews.length ? `<h3 style="margin:16px 0 8px">Отзывы · ${reviews.length}</h3><div class="ach-list">${reviews.map((v) => `<div class="review">${who(v.author, ago(v.createdAt), 30)}${stars(v.rating)}${v.title ? `<span class="muted small">Заказ: ${esc(v.title)}</span>` : ''}${v.text ? `<p>${esc(v.text)}</p>` : ''}</div>`).join('')}</div>` : ''}</section>` : ''}
-    ${ach.length || mine ? `<section class="ach"><div class="ach-h"><h2>${ic.trophy}Достижения${ach.length ? ' · ' + ach.length : ''}</h2>${mine ? `<button class="btn sm" id="addAch">${ic.plus}Добавить</button>` : ''}</div>
+    ${ach.length || (mine && u.kind !== 'fan') ? `<section class="ach"><div class="ach-h"><h2>${ic.trophy}Достижения${ach.length ? ' · ' + ach.length : ''}</h2>${mine ? `<button class="btn sm" id="addAch">${ic.plus}Добавить</button>` : ''}</div>
       ${ach.length ? `<div class="ach-list">${ach.map((a) => `<div class="ach-item"><span class="ai">${(ACH[a.kind] || ACH.other)[0]}</span><span class="at"><b>${esc(a.title || (ACH[a.kind] || ACH.other)[1])}</b><span>${esc(a.event)}${a.year ? ' · ' + esc(a.year) : ''}</span>${a.verified ? `<span class="ok-v">${ic.check}Подтверждено итогами на Cosplaygram</span>` : ''}</span>${mine && !a.verified ? `<button class="iconbtn" data-dach="${a.id}" aria-label="Удалить достижение">${ic.trash}</button>` : ''}</div>`).join('')}</div>`
-        : '<p class="muted small">Добавьте призовые места, судейство и выступления на фестивалях: так вас быстрее найдут как мастера.</p>'}</section>` : ''}
+        : '<p class="muted small">Призовые места, судейство и выступления на фестивалях. Пока ничего не добавлено.</p>'}</section>` : ''}
     <div class="tabs-line" role="group" aria-label="Что показать"><button class="on" data-f="all" aria-pressed="true">Работы · ${posts.length}</button><button data-f="process" aria-pressed="false">Процесс · ${procN}</button>${mine ? '<button data-f="saved" aria-pressed="false">Сохранённое</button>' : ''}</div>
     <div class="works" id="pG"></div>`;
   if (mine) bindCover(() => pageProfile(username));
@@ -2129,11 +2110,11 @@ async function pageSaved() {
 /* ================= личные сообщения ================= */
 // Сообщения — один раздел для всего общения, как в Instagram: общие чаты (мир, своя страна, срочная помощь)
 // и личные переписки в одном списке. Две папки — «Чаты» и «Запросы»: в запросы попадают сообщения
-// от тех, кого вы ещё не приняли. Написать можно любому пользователю — кнопка «Новое сообщение».
+// от тех, кого вы ещё не приняли. Написать можно любому пользователю — кнопка «Написать».
 async function pageMessages(username, params = new URLSearchParams(), room = '') {
   let folder = params.get('f') === 'requests' && !room ? 'requests' : 'chats';
   view().innerHTML = `<h1 class="sr-only">${room ? 'Чат: ' + esc(roomName(room)) : 'Сообщения'}</h1><div class="msgr ${username || room ? 'in-thread' : ''}"><div class="convs" id="convs"><div class="skel" style="height:60px;margin:12px"></div></div>
-    <section class="thread" id="thr">${username || room ? '' : `<div class="empty" style="margin:auto"><h2>Выберите переписку</h2><p>Откройте общий чат или личный диалог слева. Чтобы написать любому пользователю, нажмите «Новое сообщение».</p><button type="button" class="btn primary" data-new-dm>${ic.edit}Новое сообщение</button></div>`}</section></div>`;
+    <section class="thread" id="thr">${username || room ? '' : `<div class="empty" style="margin:auto"><h2>Выберите переписку</h2><p>Откройте общий чат или личный диалог слева. Написать можно любому участнику — кнопка «Написать» над списком.</p></div>`}</section></div>`;
   let friendsHtml = '';
   const loadFriends = async () => {
     try {
@@ -2152,7 +2133,7 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
     if (!box) return;
     const chats = convs.filter((c) => !c.request), reqs = convs.filter((c) => c.request);
     const nReq = reqs.filter((c) => c.unreadRequest).length;
-    const head = `<div class="cv-top"><b>Сообщения</b><button type="button" class="btn sm primary" data-new-dm title="Написать любому пользователю">${ic.edit}Написать</button></div>`;
+    const head = `<div class="cv-top"><b>Сообщения</b><button type="button" class="btn sm primary" data-new-dm>${ic.edit}Написать</button></div>`;
     const tabs = head + `<div class="dm-tabs" role="tablist" aria-label="Папки сообщений">
       <button type="button" role="tab" data-folder="chats" aria-selected="${folder === 'chats'}">Чаты</button>
       <button type="button" role="tab" data-folder="requests" aria-selected="${folder === 'requests'}">Запросы${reqs.length ? ` <span class="${nReq ? 'rq-n new' : 'rq-n'}">${reqs.length}</span>` : ''}</button></div>`;
@@ -2161,7 +2142,7 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
         ${reqs.map(convHtml).join('') || '<div class="empty"><h2>Запросов нет</h2><p>Если вам напишет человек, с которым вы не подписаны друг на друга, сообщение появится здесь.</p></div>'}
         <a class="rq-set" href="#/safety">Кто может вам писать</a>`
       : friendsHtml + roomsHtml(room) + `<h2 class="cv-h">Личные</h2>` + (chats.map(convHtml).join('')
-        || `<div class="empty cv-empty"><p>Личных переписок пока нет. Напишите любому пользователю — не только косплеерам.</p><button type="button" class="btn sm" data-new-dm>${ic.edit}Новое сообщение</button></div>`);
+        || `<div class="empty cv-empty"><p>Личных переписок пока нет. Написать можно любому участнику — кнопка «Написать» над списком.</p></div>`);
     const keep = box.querySelector('.conv-scroll')?.scrollTop || 0;
     box.innerHTML = tabs + `<div class="conv-scroll">${body}</div>`;
     box.querySelector('.conv-scroll').scrollTop = keep;
@@ -3050,7 +3031,6 @@ function eventPoster(e, today) {
       <div class="acts">${goBtn(e, st)}
         ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
         ${st.past || e.resultsCount ? `<button class="btn sm ${st.past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
-        <a class="btn sm ghost ev-more" href="#/events/${e.id}">Подробнее</a>
         ${isMod(state.me) ? `<button class="btn sm ghost" data-major="${e.id}">${e.major ? 'Снять «крупный»' : 'Отметить крупным'}</button>` : ''}
         ${own ? `<button class="btn sm ghost" data-edite="${e.id}" aria-label="Изменить «${esc(e.title)}»">${ic.edit}</button><button class="btn sm ghost danger" data-dele="${e.id}" aria-label="Удалить мероприятие «${esc(e.title)}»">${ic.trash}</button>` : ''}</div>
     </div></article>`;
@@ -3453,7 +3433,7 @@ async function pageSettings() {
   let avatar = null;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Настройки</h1></div><a class="btn sm" href="${userLink(u)}">Мой профиль</a></div>
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
-      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Это тема сайта, в профиле её название не показывается. Выбирать персонажа необязательно — без него сайт в стиле Cosplaygram. Шапку профиля можно поставить свою: откройте <a href="${userLink(u)}">свой профиль</a> и нажмите «Поставить шапку».</p>
+      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Выбирать персонажа необязательно: без него остаётся стиль Cosplaygram.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Выбор темы</button>${isBaseTheme(t.id) ? '' : '<button class="btn ghost" id="clrChar">Убрать персонажа</button>'}<button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
       <div class="ach-list" id="myThemes" style="margin-top:12px"></div></section>
@@ -3513,7 +3493,7 @@ async function pageSettings() {
       <p class="muted" style="margin-bottom:10px">Что мы храним и кому передаём, описано в <a class="link" href="/privacy" target="_blank" rel="noopener">политике конфиденциальности</a>.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="/api/me/export" download>Скачать мои данные</a>
         <button type="button" class="btn ghost danger" id="delMe">${ic.trash}Удалить профиль</button></div>
-      <p class="muted" style="margin-top:12px">Документы: <a class="link" href="/terms" target="_blank" rel="noopener">правила пользования</a>, <a class="link" href="/rules" target="_blank" rel="noopener">правила сообщества</a>, <a class="link" href="/copyright" target="_blank" rel="noopener">жалобы на нарушение авторских прав</a>, <a class="link" href="/account-deletion" target="_blank" rel="noopener">удаление аккаунта и запросы о данных</a>, <a class="link" href="/support" target="_blank" rel="noopener">поддержка</a>.</p></section>
+      <p class="muted" style="margin-top:12px">Документы: <a class="link" href="/terms" target="_blank" rel="noopener">правила пользования</a>, <a class="link" href="/rules" target="_blank" rel="noopener">правила сообщества</a>, <a class="link" href="/copyright" target="_blank" rel="noopener">жалобы на нарушение авторских прав</a>, <a class="link" href="/account-deletion" target="_blank" rel="noopener">удаление аккаунта и запросы о данных</a>, <a class="link" href="/support" target="_blank" rel="noopener">поддержка</a>, <a class="link" href="#/credits">авторы фото персонажей</a>.</p></section>
     <section class="section"><button class="btn ghost danger" data-act="logout">${ic.logout}Выйти из аккаунта</button></section></div>`;
   bindEyes(view());
   $('#clrChar')?.addEventListener('click', async () => { await clearCharacter(); route(); });

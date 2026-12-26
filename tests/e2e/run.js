@@ -89,8 +89,8 @@ async function seed(api) {
     check(await p.locator('.wl-panel h1').innerText() === 'Cosplaygram' && (await p.locator('#wlSwap').innerText()) === 'Зарегистрироваться' && await p.locator('.wl [role=tab]').count() === 0, 'вход: логотип и название, регистрация — ссылкой внизу, вкладок нет');
     check(await p.locator('.header').isHidden() && await p.locator('#topNav a').count() === 0, 'гостю не видны шапка и разделы сайта');
     check(await p.locator('.wl-links a[href="/rules"]').count() === 1 && await p.locator('.wl-links a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
-    check(await p.locator('.wl-links a[href="#/credits"]').count() === 1, 'есть ссылка на авторов фото');
-    check(await p.locator('.wl-bg img').count() > 0 && await p.locator('.wl-bg img[src^="/img/"]').count() === 0, 'в фоне только свободные фото каталога, без фото участников');
+    check(await p.locator('.wl img').count() === 0 && await p.locator('.wl .logo-mark').count() === 0, 'на экране входа нет фотографий людей и маски');
+    check(await p.locator('.wl-bg .wl-piece').count() === 3, 'фон входа — лист выкроек из трёх деталей');
     check(await p.locator('#socBox').count() === 0, 'кнопки Google и Telegram не показываются, если вход через них не настроен');
     for (const h of ['#/forum', '#/people?kind=master', '#/events', '#/plans', '#/u/dana.cos', '#/messages', '#/chat']) {
       await p.goto(U + '/' + h);

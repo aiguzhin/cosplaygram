@@ -46,12 +46,25 @@
     const onAccent = best(acc);
     return { id, name, from, cat, mode, bg, surface, ink, muted, accent: acc, onAccent, accent2, font, pattern };
   }
+  // Цвет как текст: сдвигаем к белому (тёмная тема) или к чёрному (светлая), пока не станет читаться
+  // на всех трёх фонах темы — не меньше 4.5:1. Так у заливки и у текста одного цвета разные токены
+  function readable(color, grounds, dark) {
+    let c = color;
+    for (let i = 0; i < 24 && Math.min(...grounds.map((g) => contrast(c, g))) < 4.5; i++) c = mix(c, dark ? '#FFFFFF' : '#000000', 0.07);
+    return c;
+  }
+  // Цвета состояний одинаковы во всех темах: красный — ошибка и удаление, зелёный — «открыто» и «готово»,
+  // янтарный — «ждёт». Заливки рассчитаны под белый текст (≥ 4.5:1), для текста берётся версия под фон темы
+  const STATUS = { danger: '#C5283D', ok: '#1B7F47', warn: '#8A5A10' };
+  // те же три цвета как текст: на тёмном фоне берём светлые и чистые оттенки, на светлом — сами заливки
+  const STATUS_INK = { dark: { danger: '#FF6B7F', ok: '#4FC98A', warn: '#EDB04E' }, light: STATUS };
 
   const THEMES = [
-    // Классика — фотостудия при мастерской: нейтральный графит, на котором цвет дают фотографии, и жёлтая нить.
-    // Зелёный раскройный коврик остался на экране входа и в карточке стиля (--cover); светлая — бумага для выкроек
-    T('classic', 'Классика Cosplaygram', 'Жёлтая нить на графитовом фоне', '', 'dark', '#121413', '#F6BE3B', '#7DB79C', 'Dela Gothic One', 'mat'),
-    T('classic-light', 'Классика, светлая', 'Мастерская при дневном свете', '', 'light', '#F5F5F2', '#1B6A4C', '#B87A00', 'Dela Gothic One', 'mat'),
+    // Классика — лист выкроек: спокойный графит (в светлой теме — бумага), на котором цвет дают фотографии,
+    // и одна синяя линия — ультрамарин, как на листах с выкройками. Красный, зелёный и янтарный с тех же
+    // листов заняты состояниями (STATUS), поэтому акцентом не бывают
+    T('classic', 'Классика Cosplaygram', 'Синяя строчка на графите', '', 'dark', '#111214', '#4562F5', '#C5283D', 'Dela Gothic One', 'mat'),
+    T('classic-light', 'Классика, светлая', 'Синяя строчка на бумаге', '', 'light', '#F6F5F2', '#2743D6', '#C5283D', 'Dela Gothic One', 'mat'),
 
     // ---------- Аниме ----------
     T('chuya', 'Тюя Накахара', 'Великий из бродячих псов', 'anime', 'dark', '#120D0E', '#E2672E', '#8E1F2F', 'Cormorant Garamond', 'stripes'),
@@ -250,18 +263,26 @@
   // CSS-переменные темы; применяются к любому элементу (сайт целиком, карточка, обложка профиля).
   function vars(t) {
     const dark = t.mode === 'dark';
+    const surface2 = mix(t.surface, t.ink, dark ? 0.07 : 0.045);
+    const grounds = [t.bg, t.surface, surface2];
+    const ink = (c) => readable(c, grounds, dark);
     return {
       '--bg': t.bg,
       '--surface': t.surface,
-      '--surface-2': mix(t.surface, t.ink, dark ? 0.07 : 0.045),
+      '--surface-2': surface2,
       '--line': mix(t.bg, t.ink, dark ? 0.14 : 0.11),
-      '--cover': isClassic(t) ? (dark ? '#1B4637' : '#DCE9DF') : t.bg, // фон шапки профиля и карточки стиля
+      '--cover': isClassic(t) ? mix(t.bg, t.accent, dark ? 0.2 : 0.1) : t.bg, // фон карточки стиля
       '--ink': t.ink,
       '--muted': t.muted,
+      // акцент: --accent — заливка, --on-accent — текст на ней, --accent-ink — акцент как текст и иконка
       '--accent': t.accent,
       '--on-accent': t.onAccent,
-      '--accent-soft': hexA(t.accent, dark ? 0.16 : 0.11),
-      '--accent-2': t.accent2,
+      '--accent-ink': ink(t.accent),
+      '--accent-soft': hexA(t.accent, dark ? 0.2 : 0.1),
+      // состояния: заливка и её версия для текста на фоне темы
+      '--danger': STATUS.danger, '--danger-ink': ink(STATUS_INK[t.mode].danger),
+      '--ok': STATUS.ok, '--ok-ink': ink(STATUS_INK[t.mode].ok),
+      '--warn': STATUS.warn, '--warn-ink': ink(STATUS_INK[t.mode].warn),
       '--pattern': pattern(t),
       '--pieces': pieces(t, dark ? 0.5 : 0.6),
       '--font-display': `"${t.font}", Georgia, serif`,
