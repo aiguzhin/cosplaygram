@@ -385,6 +385,81 @@ async function seed(api) {
       await c.close();
     }
 
+    // ---- устойчивость: сбои связи, быстрые переходы, F5, черновики, двойное нажатие
+    {
+      const c = await ctxFor({ width: 390, height: 844 }, { serviceWorkers: 'block' });
+      const [n, ...v] = jars['dana.cos'].split('=');
+      await c.addCookies([{ name: n, value: v.join('='), url: U }]);
+      const p = await c.newPage();
+      const perr = [];
+      p.on('pageerror', (e) => perr.push(e.message));
+      await p.addInitScript(() => { try { localStorage.setItem('cg-onboard', '1'); } catch {} });
+      const h1 = async () => (await p.locator('#view h1').first().textContent()).trim();
+      await p.route('**/api/me', (r) => r.abort());
+      await p.goto(U + '/#/people');
+      await p.waitForSelector('#retry');
+      check(await p.locator('.wl').count() === 0 && (await p.evaluate(() => location.hash)) === '#/people', 'сервер не ответил: вошедшего не выгоняет на экран входа, адрес сохраняется');
+      await p.unroute('**/api/me');
+      await p.locator('#retry').click();
+      await p.waitForSelector('.person');
+      check(await h1() === 'Люди', '«Повторить» открывает страницу');
+      // ответ прошлой страницы не рисуется поверх новой
+      await p.route('**/api/events', async (r) => { await new Promise((x) => setTimeout(x, 1200)); r.continue().catch(() => {}); });
+      await p.evaluate(() => { location.hash = '#/events'; });
+      await p.waitForTimeout(500);
+      check(await p.locator('#view .sk').count() === 1, 'медленная страница показывает заготовку');
+      await p.evaluate(() => { location.hash = '#/forum'; });
+      await p.waitForTimeout(1800);
+      check(await h1() === 'Форум', 'быстрые переходы: остаётся последний выбранный раздел');
+      await p.unroute('**/api/events');
+      // ошибка сервера — не «пользователя нет»
+      await p.route('**/api/users/*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+      await p.evaluate(() => { location.hash = '#/u/timur.foto'; });
+      await p.waitForSelector('#retry');
+      check(!/нет/.test(await p.locator('#view h2').first().textContent()), 'ошибка сервера не выдаётся за удалённый профиль');
+      await p.unroute('**/api/users/*');
+      // прямой адрес без решётки
+      await p.goto(U + '/people');
+      await p.waitForSelector('.person');
+      check((await p.evaluate(() => location.hash)) === '#/people', 'адрес /people открывает каталог');
+      // прокрутка и черновик после F5
+      await p.setViewportSize({ width: 390, height: 420 });
+      await p.evaluate(() => scrollTo(0, 260));
+      await p.waitForTimeout(350);
+      const y0 = await p.evaluate(() => scrollY);
+      await p.reload();
+      await p.waitForSelector('.person');
+      await p.waitForTimeout(300);
+      check(y0 > 50 && Math.abs(await p.evaluate(() => scrollY) - y0) < 5, 'F5 возвращает на то же место страницы');
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.goto(U + '/#/messages/timur.foto');
+      await p.waitForSelector('.composer textarea');
+      await p.locator('.composer textarea').fill('Черновик');
+      await p.reload();
+      await p.waitForSelector('.composer textarea');
+      await p.waitForFunction(() => document.querySelector('.composer textarea').value === 'Черновик', null, { timeout: 5000 }).catch(() => {});
+      check(await p.locator('.composer textarea').inputValue() === 'Черновик', 'черновик сообщения переживает F5');
+      await p.locator('.composer .send-btn').click();
+      await p.waitForSelector('.msg.mine');
+      await p.reload();
+      await p.waitForSelector('.composer textarea');
+      await p.waitForTimeout(500);
+      check(await p.locator('.composer textarea').inputValue() === '', 'после отправки черновик стёрт');
+      // двойная отправка формы создаёт одну тему
+      await p.goto(U + '/#/forum');
+      await p.waitForSelector('#nt');
+      await p.locator('#nt').click();
+      await p.locator('#nt-t').fill('Двойное нажатие?');
+      await p.locator('#nt-b').fill('Проверка повторной отправки');
+      await p.evaluate(() => { const f = document.querySelector('#ntF'); f.requestSubmit(); f.requestSubmit(); });
+      await p.waitForFunction(() => /forum\/.+/.test(location.hash));
+      const same = (await api('dana.cos', '/forum')).json.threads.filter((t) => t.title === 'Двойное нажатие?');
+      check(same.length === 1, `двойная отправка создаёт одну тему (создано ${same.length})`);
+      for (let i = 0; i < 5; i++) { await p.reload(); await p.waitForSelector('#view article'); }
+      check(perr.length === 0, `сбои и перезагрузки без ошибок в консоли (${perr[0] || ''})`);
+      await c.close();
+    }
+
     // ---- данные: копия и удаление профиля (вымышленный участник во временной базе)
     const exp = await fetch(U + '/api/me/export', { headers: { cookie: jars['aru.wigs'] } });
     const data = await exp.json();

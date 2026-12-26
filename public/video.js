@@ -157,6 +157,7 @@ async function openVideoCreate() {
     b.innerHTML = ic.pause;
   };
 
+  const forget = S.keepForm(form, 'video', { lost: 'Видео нужно выбрать заново.' });
   form.onsubmit = async (e) => {
     e.preventDefault();
     err.hidden = true;
@@ -167,6 +168,8 @@ async function openVideoCreate() {
     listen?.pause();
     const prog = $('#vcProg', o);
     prog.hidden = false;
+    const guard = (ev) => { ev.preventDefault(); ev.returnValue = ''; }; // закрытие вкладки прервёт загрузку — браузер переспросит
+    addEventListener('beforeunload', guard);
     try {
       // обложка — выбранный кадр; ждём, пока плеер на него перемотается
       if (Math.abs(prev.currentTime - +at.value) > 0.2) await new Promise((r) => { prev.addEventListener('seeked', r, { once: true }); prev.currentTime = +at.value; });
@@ -181,6 +184,7 @@ async function openVideoCreate() {
         character: fd.character || '', fandom: fd.fandom || '', source: fd.source || '', charId: lookSel.value ? '' : form.dataset.charId || '',
         caption: fd.caption, tags: fd.tags, trackId: fd.trackId || '', sound: !!form.sound.checked,
       } });
+      forget();
       URL.revokeObjectURL(info.url);
       closeOverlay({ silent: true });
       toast('Видео опубликовано');
@@ -191,7 +195,7 @@ async function openVideoCreate() {
       prog.hidden = true;
       btn.disabled = false;
       fail(ex.message);
-    }
+    } finally { removeEventListener('beforeunload', guard); }
   };
 }
 
@@ -237,11 +241,11 @@ const viewsText = (n) => `${n} ${plural(n, 'просмотр', 'просмотр
 
 // Видео в карточке образа и ссылка из видео на образ
 function lookBlock(extra) {
-  if (extra?.look) return `<button type="button" class="look-link" data-open="${extra.look.id}">${extra.look.image ? `<img src="${esc(extra.look.image)}" alt="" loading="lazy">` : ''}
+  if (extra?.look) return `<button type="button" class="look-link" data-open="${extra.look.id}">${extra.look.image ? `<img src="${esc(S.thumb(extra.look.image, 160))}" alt="" loading="lazy" decoding="async">` : ''}
     <span><small class="muted">Образ — фото готового костюма</small><b class="notranslate" translate="no">${esc(extra.look.character || 'Без названия')}</b></span></button>`;
   if (extra?.videos?.length) return `<div><h3 class="h4" style="margin-bottom:8px">Видео о создании · ${extra.videos.length}</h3>
     <div class="look-videos">${extra.videos.map((v) => `<button class="tile vtile" data-open="${v.id}" aria-label="Видео: ${esc(v.caption.slice(0, 60) || v.character || 'процесс')}, ${mmss(v.video?.duration || 0)}">
-      <img src="${esc(v.slides[0]?.image)}" alt="" loading="lazy"><span class="vbadge">${ic.play}${mmss(v.video?.duration || 0)}</span></button>`).join('')}</div></div>`;
+      <img src="${esc(S.thumb(v.slides[0]?.image, 160))}" alt="" loading="lazy" decoding="async"><span class="vbadge">${ic.play}${mmss(v.video?.duration || 0)}</span></button>`).join('')}</div></div>`;
   return '';
 }
 const tagChips = (tags) => (tags?.length ? `<div class="chips wrap">${tags.map((t) => `<a class="chip tag" href="#/?tag=${encodeURIComponent(t)}">#${esc(t)}</a>`).join('')}</div>` : '');

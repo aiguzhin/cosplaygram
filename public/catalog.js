@@ -10,7 +10,6 @@ async function pagePlaces(params) {
   const setting = PLACE_SETTING[params.get('s')] ? params.get('s') : '';
   const access = PLACE_ACCESS[params.get('a')] ? params.get('a') : '';
   const stepFree = params.get('sf') === '1';
-  view().innerHTML = '<div class="narrow"><div class="page-head"><div><h1>Локации для съёмок</h1></div></div><p class="muted" role="status">Загружаем локации…</p></div>';
   let places;
   try { ({ places } = await api('/places')); }
   catch (e) { view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Локации не загрузились</h2><p>${esc(e.message)}</p><button class="btn" id="plRetry">Повторить</button></div></div>`; $('#plRetry').onclick = () => route(); return; }
@@ -48,7 +47,7 @@ async function pagePlaces(params) {
 }
 function placeCard(p) {
   const own = state.me && (state.me.id === p.authorId || isMod(state.me));
-  return `<article class="place">${p.image ? `<img class="pl-img" src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="pl-img pl-none" aria-hidden="true">${ic.pin}</span>`}
+  return `<article class="place">${p.image ? `<img class="pl-img" ${S.srcAttrs(p.image, '(max-width: 700px) 100vw, 360px', esc)} alt="" loading="lazy" decoding="async">` : `<span class="pl-img pl-none" aria-hidden="true">${ic.pin}</span>`}
     <div class="pl-body"><div class="ev-meta"><span class="etype">${PLACE_SETTING[p.setting]}</span><span class="pill ${p.access === 'free' ? 'ok-pill' : ''}">${PLACE_ACCESS[p.access]}${p.priceNote ? ': ' + esc(p.priceNote) : ''}</span>${p.stepFree ? '<span class="pill">Без ступенек</span>' : ''}</div>
       <h2 class="h3">${esc(p.name)}</h2>
       <p class="small muted">${[p.city, C.name(p.country)].filter(Boolean).map(esc).join(', ')}${p.address ? ' · ' + esc(p.address) : ''}</p>
@@ -78,6 +77,7 @@ function openPlaceForm(p = null) {
   const f = $('#plF', o), err = $('#plE', o);
   const syncPrice = () => { $('#plPriceBox', o).hidden = f.access.value === 'free'; };
   f.access.onchange = syncPrice; syncPrice();
+  const forget = p ? () => {} : S.keepForm(f, 'place', { lost: 'Фото нужно выбрать заново.' });
   // фото обрабатывается в фоне; при сохранении дожидаемся его
   let reading = Promise.resolve();
   $('#pl-i', o).onchange = (e) => {
@@ -96,6 +96,7 @@ function openPlaceForm(p = null) {
     $('#plB', o).disabled = true;
     try {
       await api(p ? '/places/' + p.id : '/places', { method: p ? 'PUT' : 'POST', body });
+      forget();
       closeOverlay({ silent: true });
       toast(p ? 'Сохранено' : 'Локация добавлена');
       route();
@@ -120,7 +121,6 @@ async function pageMarket(params) {
     dlv: MK_DELIVERY[params.get('dlv')] ? params.get('dlv') : '', min: Number(params.get('min')) || 0, max: Number(params.get('max')) || 0,
     avail: params.get('avail') !== '0', day: /^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '') ? params.get('day') : '', q: params.get('q') || '',
   };
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>${MK_KIND[kind]}</h1></div></div><p class="muted" role="status">Загружаем объявления…</p></div>`;
   let listings;
   try { ({ listings } = await api('/listings?kind=' + kind)); }
   catch (e) { view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Объявления не загрузились</h2><p>${esc(e.message)}</p><button class="btn" id="mkRetry">Повторить</button></div></div>`; $('#mkRetry').onclick = () => route(); return; }
@@ -174,7 +174,7 @@ async function pageMarket(params) {
 function mkCard(l, today) {
   const st = MK_STATUS[l.kind][l.status];
   const off = l.status !== 'active';
-  return `<a class="mk-card ${off ? 'is-off' : ''}" href="#/market/${l.id}"><span class="mk-img"><img src="${esc(l.images[0] || '')}" alt="" loading="lazy">${off ? `<span class="pill dark">${st}</span>` : ''}</span>
+  return `<a class="mk-card ${off ? 'is-off' : ''}" href="#/market/${l.id}"><span class="mk-img"><img ${S.srcAttrs(l.images[0], '(max-width: 700px) 50vw, 280px', esc)} alt="" loading="lazy" decoding="async">${off ? `<span class="pill dark">${st}</span>` : ''}</span>
     <b class="num mk-price-t">${money(l.price, l.currency)}${l.kind === 'rent' && l.price ? ' / день' : ''}</b>
     <span class="mk-t">${esc(l.title)}</span>
     <span class="small muted">${esc(l.city)} · ${MK_COND[l.condition] || ''}${l.kind === 'rent' ? (l.availableTo && l.availableTo < today ? ' · срок истёк' : l.availableFrom > today ? ` · с ${l.availableFrom.slice(8)}.${l.availableFrom.slice(5, 7)}` : '') : ''}</span></a>`;
@@ -182,7 +182,7 @@ function mkCard(l, today) {
 async function pageListing(id) {
   let l;
   try { ({ listing: l } = await api('/listings/' + id)); }
-  catch (e) { view().innerHTML = `<div class="narrow"><div class="empty"><h2>Объявление не найдено</h2><p>${esc(e.message)}</p><a class="btn" href="#/market">Все объявления</a></div></div>`; return; }
+  catch (e) { if (!isGone(e)) throw e; view().innerHTML = `<div class="narrow"><div class="empty"><h2>Объявление не найдено</h2><p>${esc(e.message)}</p><a class="btn" href="#/market">Все объявления</a></div></div>`; return; }
   const own = state.me && (state.me.id === l.authorId || isMod(state.me));
   const rent = l.kind === 'rent';
   const fmt = (d) => d.split('-').reverse().join('.');
@@ -243,6 +243,7 @@ function openListingForm(kind, l = null) {
     $('label[for=lsFile]', o).hidden = imgs.length >= 5;
   };
   draw();
+  const forget = l ? () => {} : S.keepForm(f, 'listing:' + kind, { lost: 'Фото нужно выбрать заново.' });
   $('#lsImgs', o).onclick = (e) => { const b = e.target.closest('[data-rmimg]'); if (b) { imgs.splice(+b.dataset.rmimg, 1); draw(); } };
   $('#lsFile', o).onchange = async (e) => {
     for (const file of [...e.target.files].slice(0, 5 - imgs.length)) { try { imgs.push(await readImage(file, 1440)); } catch (x) { toast(x.message); } }
@@ -264,6 +265,7 @@ function openListingForm(kind, l = null) {
     $('#lsB', o).disabled = true;
     try {
       const r = await api(l ? '/listings/' + l.id : '/listings', { method: l ? 'PUT' : 'POST', body });
+      forget();
       closeOverlay({ silent: true });
       toast(l ? 'Сохранено' : 'Объявление размещено');
       if (l) route(); else location.hash = '#/market/' + r.id;

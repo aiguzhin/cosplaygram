@@ -1,7 +1,11 @@
-// Cosplaygram service worker: сайт можно установить на телефон.
-// Всегда сначала сеть; кэш — только запасной вариант без интернета. Запросы к API и голосовые не кэшируются.
-const CACHE = 'cg-v58';
-const SHELL = ['/', '/styles.css?v=58', '/fonts/fonts.css?v=58', '/countries.js?v=58', '/i18n.js?v=58', '/themes.js?v=58', '/splash.js?v=58', '/splash/crown-still.webp?v=58', '/app.js?v=58', '/safety.js?v=58', '/video.js?v=58', '/catalog.js?v=58', '/favicon.svg?v=58', '/icon-192.png'];
+// Cosplaygram service worker: сайт можно установить на телефон, без интернета открывается оболочка, а не пустая страница.
+// Файлы с версией (?v=NN) и шрифты берём из кэша: они не меняются. Страницу — сначала из сети.
+// Запросы к API, фото участников, голосовые, видео и музыка не кэшируются.
+const CACHE = 'cg-v59';
+const SHELL = ['/', '/styles.css?v=59', '/fonts/fonts.css?v=59', '/themes.js?v=59', '/resilience.js?v=59', '/countries.js?v=59', '/i18n.js?v=59',
+  '/shared/urls.js?v=59', '/shared/names.js?v=59', '/shared/search.js?v=59', '/splash.js?v=59', '/splash/crown-still.webp?v=59', '/app.js?v=59', '/safety.js?v=59', '/video.js?v=59', '/catalog.js?v=59',
+  '/favicon.svg?v=59', '/icon-192.png', '/fonts/dela-gothic-one-cyrillic-400-normal.woff2', '/fonts/geologica-cyrillic-wght-normal.woff2'];
+const NAV_WAIT = 6000; // мс: если сеть есть, но почти не отвечает, показываем сохранённую оболочку
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -11,18 +15,29 @@ self.addEventListener('activate', (e) => {
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
+
+const save = (req, res) => { if (res.ok && !res.redirected) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); } return res; };
+
+// Страница приложения одна на все адреса. Сохраняем ту, что открыта по «/»: у /u/… и /p/… своё описание для соцсетей
+async function page(req, isApp) {
+  const shell = () => caches.match('/');
+  const net = fetch(req).then((res) => {
+    // сайт перезапускается (502–504): лучше открыть сохранённую оболочку, чем страницу ошибки сервера
+    if (res.status >= 502 && res.status <= 504) return shell().then((s) => s || res);
+    return isApp ? save('/', res) : res;
+  });
+  if (!isApp) return net.catch(() => shell().then((s) => s || Response.error()));
+  const late = new Promise((r) => setTimeout(r, NAV_WAIT)).then(shell).then((s) => s || net);
+  return Promise.race([net, late]).catch(() => shell().then((s) => s || Response.error()));
+}
+const cacheFirst = (req) => caches.match(req).then((hit) => hit || fetch(req).then((res) => save(req, res)));
+
 self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || /^\/(voice|video|track)\//.test(url.pathname)) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok && (SHELL.includes(url.pathname + url.search) || url.pathname.startsWith('/demo/'))) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('/')))
-  );
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || /^\/(api|voice|video|track|img)\//.test(url.pathname)) return;
+  if (req.mode === 'navigate') return e.respondWith(page(req, url.pathname === '/'));
+  // Версия в адресе должна совпадать с версией этого кэша: файлы новой версии сюда не попадают
+  if (SHELL.includes(url.pathname + url.search) || url.pathname.endsWith('.woff2')) return e.respondWith(cacheFirst(req));
+  if (url.pathname.startsWith('/demo/')) e.respondWith(fetch(req).then((res) => save(req, res)).catch(() => caches.match(req).then((r) => r || Response.error())));
 });

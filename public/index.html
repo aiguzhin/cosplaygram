@@ -11,20 +11,30 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Cosplaygram">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/favicon.svg?v=58" type="image/svg+xml">
-  <link rel="icon" href="/favicon-32.png?v=58" type="image/png" sizes="32x32">
-  <link rel="shortcut icon" href="/favicon.ico?v=58">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=58">
+  <link rel="icon" href="/favicon.svg?v=59" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png?v=59" type="image/png" sizes="32x32">
+  <link rel="shortcut icon" href="/favicon.ico?v=59">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=59">
   <link rel="preload" as="font" type="font/woff2" href="/fonts/dela-gothic-one-cyrillic-400-normal.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="/fonts/geologica-cyrillic-wght-normal.woff2" crossorigin>
-  <link rel="stylesheet" href="/fonts/fonts.css?v=58">
-  <link rel="stylesheet" href="/styles.css?v=58">
-  <script src="/countries.js?v=58"></script>
-  <script src="/i18n.js?v=58"></script>
-  <script src="/themes.js?v=58"></script>
-  <script src="/shared/urls.js?v=58"></script>
-  <script src="/shared/names.js?v=58"></script>
-  <script src="/shared/search.js?v=58"></script>
+  <link rel="stylesheet" href="/fonts/fonts.css?v=59">
+  <link rel="stylesheet" href="/styles.css?v=59">
+  <script>
+    // Скрипт или стили не загрузились (обрыв сети): вместо пустой страницы — понятное сообщение
+    addEventListener('error', function (e) {
+      var t = e.target, u = t && (t.src || t.href) || '';
+      if (t && /^(SCRIPT|LINK)$/.test(t.tagName) && u.indexOf(location.origin) === 0 && /\.(js|css)/.test(u)) window.cgBroken && cgBroken();
+    }, true);
+    function cgBroken() {
+      var v = document.getElementById('view');
+      if (!v) return void document.addEventListener('DOMContentLoaded', cgBroken);
+      if (window.CGReady || document.getElementById('cgReload')) return;
+      v.innerHTML = '<div class="empty" role="alert" style="padding:24px"><h2>Сайт загрузился не полностью</h2><p>Похоже, прервалось соединение. Проверьте интернет и обновите страницу.</p><button class="btn" id="cgReload">Обновить</button></div>';
+      document.getElementById('cgReload').onclick = function () { location.reload(); };
+    }
+  </script>
+  <script src="/themes.js?v=59"></script>
+  <script src="/resilience.js?v=59"></script>
 </head>
 <body>
   <button class="skip" type="button" id="skipMain">К содержимому</button>
@@ -40,6 +50,14 @@
   </header>
 
   <main class="main" id="view" tabindex="-1"></main>
+  <script>
+    // Первый кадр до ответа сервера: у вошедшего сразу стоят колонка разделов и заготовка страницы
+    if (window.CGStable && CGStable.signedHint()) {
+      document.body.classList.add('signed');
+      document.getElementById('view').innerHTML = CGStable.skeleton((location.hash.slice(2).split(/[/?]/)[0]) || location.pathname.split('/')[1] || '');
+    }
+  </script>
+  <noscript><p style="padding:24px">Для работы Cosplaygram нужен JavaScript. Включите его в настройках браузера.</p></noscript>
 
   <nav class="bottombar" id="bottomNav" aria-label="Разделы" hidden></nav>
 
@@ -47,10 +65,15 @@
   <div class="overlay" id="overlay" hidden></div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="/splash.js?v=58"></script>
-  <script src="/app.js?v=58"></script>
-  <script src="/safety.js?v=58"></script>
-  <script src="/video.js?v=58"></script>
-  <script src="/catalog.js?v=58"></script>
+  <script src="/countries.js?v=59"></script>
+  <script src="/i18n.js?v=59"></script>
+  <script src="/shared/urls.js?v=59"></script>
+  <script src="/shared/names.js?v=59"></script>
+  <script src="/shared/search.js?v=59"></script>
+  <script src="/splash.js?v=59"></script>
+  <script src="/app.js?v=59"></script>
+  <script src="/safety.js?v=59"></script>
+  <script src="/video.js?v=59"></script>
+  <script src="/catalog.js?v=59"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ const { connect, pgPool, copyAll } = require('./db');
 const storage = require('./storage');
 const COUNTRIES = require('./public/countries');
 const installSafety = require('./safety');
+const thumbs = require('./thumbs');
 const installMedia = require('./media');
 const installCatalog = require('./catalog');
 
@@ -356,17 +357,33 @@ async function main() {
     res.setHeader('Referrer-Policy', 'same-origin');
     next();
   });
+  // Файлы с версией (?v=NN) и шрифты не меняются — браузер хранит их год; страницы и service worker проверяет каждый раз
   app.use(express.static(path.join(__dirname, 'public'), {
     maxAge: '1h',
-    setHeaders: (res, file) => { if (/\.(html|webmanifest)$|sw\.js$/.test(file)) res.setHeader('Cache-Control', 'no-cache'); },
+    setHeaders: (res, file) => {
+      if (/\.(html|webmanifest)$|sw\.js$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+      else if (/^\d+$/.test(res.req.query.v || '') || file.endsWith('.woff2')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
   }));
 
   // Загруженные участниками фото видны только вошедшим (cookie сеанса отправляется вместе с <img>)
   app.get('/img/:id', wrap(async (req, res) => {
     const sid = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
     if (!sid || !(await one('SELECT 1 FROM sessions WHERE sid = $1', [sid[1]]))) return res.status(401).end();
-    const r = await one('SELECT mime, data, url FROM images WHERE id = $1', [req.params.id]);
+    // ?w=160|480|960 — уменьшенная копия для карточек и аватаров; запись в базе проверяется всегда,
+    // поэтому удалённое фото не открывается и в уменьшенном виде
+    const w = thumbs.WIDTHS.includes(Number(req.query.w)) ? Number(req.query.w) : 0;
+    const small = w ? thumbs.get(req.params.id, w) : null;
+    const r = await one(`SELECT mime, url${small ? '' : ', data'} FROM images WHERE id = $1`, [req.params.id]);
     if (!r) return res.status(404).end();
+    if (w && !r.url) {
+      const out = small || await thumbs.make(req.params.id, w, r.mime, r.data);
+      if (out) {
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+        return res.end(out);
+      }
+    }
     if (r.url) { res.setHeader('Cache-Control', 'private, max-age=86400'); return res.redirect(301, r.url); }
     res.setHeader('Content-Type', r.mime);
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
@@ -1951,6 +1968,8 @@ async function main() {
     const urls = [o + '/', o + '/rules', o + '/terms', o + '/privacy', o + '/copyright', o + '/account-deletion', o + '/support'];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${escH(u)}</loc></url>`).join('')}</urlset>`);
   }));
+  // Нет такого файла — честный 404, а не страница сайта под видом скрипта или стилей
+  app.get(/^\/(?!u\/).*\.(js|css|map|json|woff2?|png|jpe?g|webp|svg|ico|gif)$/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.status(404).type('text').send('Файл не найден'); });
   app.get(/^\/(?!api\/|img\/|chars\/).*/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public', 'index.html')); });
 
   app.use((err, _req, res, _next) => {

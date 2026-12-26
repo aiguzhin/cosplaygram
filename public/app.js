@@ -7,23 +7,58 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const view = () => $('#view');
 const isMobile = () => matchMedia('(max-width: 860px)').matches;
-const state = { me: null, unread: 0, unreadDm: 0, groups: [], timers: {}, installEvt: null, observer: null, cleanup: null };
+const state = { me: null, meUnknown: true, more: null, unread: 0, unreadDm: 0, groups: [], timers: {}, installEvt: null, observer: null, cleanup: null };
 
-async function api(path, opts = {}) {
+const S = window.CGStable;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const NO_NET = 'Нет соединения с интернетом. Проверьте сеть и попробуйте ещё раз.';
+// Переход между разделами. У каждого свой номер: ответы на запросы прошлой страницы отменяются
+// и не могут перерисовать новую
+let nav = { id: 0, ctl: new AbortController() };
+const inflight = new Map();
+/* Запрос к серверу.
+   Чтение (GET): до двух повторов при обрыве и во время обновления сайта (502–504), одинаковые запросы объединяются,
+   при уходе со страницы отменяется (keep: true — не отменять: профиль, темы, счётчики).
+   Запись: без повторов; одинаковая отправка, пока первая ещё идёт (двойное нажатие), не уходит второй раз. */
+function api(path, opts = {}) {
+  const method = opts.method || (opts.body ? 'POST' : 'GET');
+  const get = method === 'GET';
+  const body = opts.body ? JSON.stringify(opts.body) : undefined;
+  if (!get && !body) return request(path, method, body, opts);
+  const key = [method, path, body || '', get && !opts.keep ? nav.id : ''].join(' ');
+  const same = inflight.get(key);
+  if (same) return same;
+  const run = request(path, method, body, opts).finally(() => { if (inflight.get(key) === run) inflight.delete(key); });
+  inflight.set(key, run);
+  return run;
+}
+async function request(path, method, body, opts) {
+  const get = method === 'GET';
+  const leave = get && !opts.keep ? nav.ctl.signal : null;
   let res;
-  try {
-    res = await fetch('/api' + path, {
-      method: opts.method || (opts.body ? 'POST' : 'GET'),
-      headers: opts.body ? { 'Content-Type': 'application/json' } : {},
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-      credentials: 'same-origin',
-    });
-  } catch {
-    throw new Error('Нет соединения с интернетом. Проверьте сеть и попробуйте ещё раз.');
+  for (let attempt = 0; ; attempt++) {
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    leave?.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(stop, get ? 25000 : 180000);
+    let failed = false;
+    try {
+      res = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body, credentials: 'same-origin', signal: ctl.signal });
+    } catch { failed = true; }
+    clearTimeout(timer);
+    leave?.removeEventListener('abort', stop);
+    if (leave?.aborted) { inflight.forEach((v, k) => { if (k.startsWith('GET ' + path + ' ')) inflight.delete(k); }); return new Promise(() => {}); } // человек уже на другой странице
+    if (!failed && ![502, 503, 504].includes(res.status)) break;
+    if (get && attempt < 2 && navigator.onLine !== false) { await sleep(attempt ? 1500 : 500); if (!leave?.aborted) continue; return new Promise(() => {}); }
+    const e = new Error(failed ? NO_NET : 'Сайт обновляется. Попробуйте ещё раз через минуту.');
+    e.status = failed ? 0 : res.status;
+    throw e;
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !state.me && !['/login', '/register', '/me'].includes(path) && !path.startsWith('/auth/')) setTimeout(() => openAuth('register'), 0);
-  if (res.status === 401 && state.me && !['/login', '/register', '/me/password'].includes(path) && !path.startsWith('/auth/')) {
+  if (leave?.aborted) return new Promise(() => {});
+  const quiet = opts.quiet || path.startsWith('/auth/');
+  if (res.status === 401 && !state.me && !['/login', '/register', '/me'].includes(path) && !quiet) setTimeout(() => openAuth('register'), 0);
+  if (res.status === 401 && state.me && !['/login', '/register', '/me/password'].includes(path) && !quiet) {
     state.me = null;
     toast('Сессия закончилась. Войдите снова.');
     setTimeout(route, 0);
@@ -35,6 +70,9 @@ async function api(path, opts = {}) {
   }
   return data;
 }
+// Сервер ответил, что записи нет или она закрыта. Обрыв сети и ошибка сервера — не «не найдено»
+const isGone = (e) => [400, 403, 404, 410].includes(e?.status);
+const errorBox = (e, id = 'retry') => `<div class="empty" role="alert"><h2>Не удалось загрузить</h2><p>${esc(e.message)}</p><button class="btn" id="${id}">Повторить</button></div>`;
 
 function toast(msg) {
   const t = $('#toast');
@@ -205,7 +243,7 @@ function ava(u, size = 36) {
   if (!u) return `<span class="ava" style="--s:${size}px"></span>`;
   const t = u.theme ? CG.get(u.theme) : null;
   const st = t ? `--a:${t.accent};--o:${t.onAccent}` : `--a:${LEGACY[u.color] || '#4F63E8'};--o:#fff`;
-  const inner = u.avatar ? `<img src="${esc(u.avatar)}" alt="" loading="lazy">` : esc((u.name || u.username || '?').trim().charAt(0).toUpperCase() || '?');
+  const inner = u.avatar ? `<img src="${esc(S.thumb(u.avatar, 160))}" alt="" loading="lazy" decoding="async">` : esc((u.name || u.username || '?').trim().charAt(0).toUpperCase() || '?');
   return `<span class="ava" style="--s:${size}px;${st}">${inner}</span>`;
 }
 const userLink = (u) => `#/u/${encodeURIComponent(u?.username || '')}`;
@@ -251,7 +289,7 @@ const charData = { site: {}, commons: {}, art: new Set(), artCredits: {}, loaded
 async function loadChars(force) {
   if (charData.loaded && !force) return charData;
   const [site, commons, art, artCredits] = await Promise.all([
-    state.me ? api('/characters').then((r) => r.characters).catch(() => null) : null, // гостю данные участников не нужны
+    state.me ? api('/characters', { keep: true }).then((r) => r.characters).catch(() => null) : null, // гостю данные участников не нужны
     fetch('/chars/credits.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     fetch('/chars/art.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
     fetch('/chars/art-credits.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
@@ -273,7 +311,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=58" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=59" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -506,11 +544,11 @@ async function saveTheme(id, silent) {
 
 /* ================= свой персонаж: тема из фото своего косплея ================= */
 async function loadThemes() {
-  if (!state.me) return; // свои темы участников — только после входа
-  try { for (const d of (await api('/themes')).themes) CG.add(d); } catch {}
+  if (!state.me && !(state.meUnknown && S.signedHint())) return; // свои темы участников — только после входа
+  try { for (const d of (await api('/themes', { keep: true, quiet: true })).themes) CG.add(d); } catch {}
 }
 async function ensureTheme(id) {
-  if (/^my-[a-z0-9]+$/.test(id || '') && !CG.has(id)) { try { CG.add((await api('/themes/' + id)).theme); } catch {} }
+  if (/^my-[a-z0-9]+$/.test(id || '') && !CG.has(id)) { try { CG.add((await api('/themes/' + id, { keep: true })).theme); } catch {} }
 }
 // Цвета из фото: самые заметные и непохожие друг на друга
 function photoPalette(src) {
@@ -676,7 +714,7 @@ function openOverlay(html, { onClose, full } = {}) {
   document.body.style.overflow = 'hidden';
   overlayCb = onClose || null;
   o.onclick = (e) => { if (e.target === o || e.target.closest('[data-close]')) closeOverlay(); };
-  if (!wasOpen) history.pushState({ cgOverlay: 1 }, '');
+  if (!wasOpen) history.pushState({ cgOverlay: 1, ...S.historyKey() }, '');
   requestAnimationFrame(() => { if (!o.hidden && !o.contains(document.activeElement)) focusIntoOverlay(o); });
   return o;
 }
@@ -733,31 +771,37 @@ const NAV = [
 const curKey = () => { const k = (location.hash.slice(2).split(/[/?]/)[0]) || ''; return k === 'chat' ? 'messages' : k; };
 const badge = (n) => (n ? `<span class="badge num">${n > 99 ? '99+' : n}</span>` : '');
 
+// Не трогаем разметку, если она не изменилась: аватар и иконки не мигают при каждом переходе
+function setHtml(el, html) { if (el.cgHtml !== html) { el.innerHTML = html; el.cgHtml = html; } }
 function renderChrome() {
   const k = curKey();
   const me = state.me;
-  document.body.classList.toggle('signed', !!me);
+  // пока сервер не ответил, а в прошлый раз человек входил — разделы уже на месте, вместо профиля заготовка
+  const wait = !me && state.meUnknown && S.signedHint();
+  if (!state.meUnknown) S.setSignedHint(!!me);
+  S.setOwner(me?.id);
+  document.body.classList.toggle('signed', !!me || wait);
   // гостю разделы не показываем: всё внутри сайта — после входа
-  $('#topNav').innerHTML = me
+  $('#topNav').innerHTML = me || wait
     ? NAV.map((n, i) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}${n.own && !NAV[i - 1].own ? ' own-first' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
       + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}Опубликовать</button>`
     : '';
-  $('#headerActions').innerHTML = me
+  setHtml($('#headerActions'), wait ? '<span class="me-btn" aria-hidden="true"><i class="skel" style="width:32px;height:32px"></i></span>' : me
     ? `<a class="iconbtn" href="#/search" aria-label="Поиск">${ic.search}</a>
        <a class="iconbtn desk-only" href="#/messages" aria-label="Сообщения">${ic.mail}${badge(state.unreadDm)}</a>
        <a class="iconbtn" href="#/notifications" aria-label="Уведомления">${ic.bell}${badge(state.unread)}</a>
        <button class="iconbtn plus desk-only" data-act="create" aria-label="Опубликовать">${ic.plus}</button>
        <button class="me-btn" id="meBtn" aria-haspopup="true" aria-label="Меню профиля: ${esc(me.name)}">${ava(me, 32)}<span class="me-t"><b>${esc(me.name)}</b><span>@${esc(me.username)}</span></span><span class="me-more">${ic.more}</span></button>`
-    : `<button class="iconbtn lang-btn" data-act="lang" aria-label="Язык: ${esc(CGLang.name(CGLang.current()))}">${ic.globe}<span class="lang-code notranslate" translate="no">${CGLang.current().split('-')[0].toUpperCase()}</span></button><button class="btn ghost sm" data-act="login">Войти</button><button class="btn primary sm hide-xs" data-act="register">Регистрация</button>`;
+    : `<button class="iconbtn lang-btn" data-act="lang" aria-label="Язык: ${esc(CGLang.name(CGLang.current()))}">${ic.globe}<span class="lang-code notranslate" translate="no">${CGLang.current().split('-')[0].toUpperCase()}</span></button><button class="btn ghost sm" data-act="login">Войти</button><button class="btn primary sm hide-xs" data-act="register">Регистрация</button>`);
   const bn = $('#bottomNav');
-  bn.hidden = !me;
-  bn.innerHTML = !me ? '' : `
+  bn.hidden = !me && !wait;
+  setHtml(bn, !me && !wait ? '' : `
     <a href="#/" class="${k === '' ? 'active' : ''}"${k === '' ? ' aria-current="page"' : ''}>${ic.home}<span>Главная</span></a>
     <a href="#/process" class="${k === 'process' ? 'active' : ''}"${k === 'process' ? ' aria-current="page"' : ''}>${ic.needle}<span>Мастерская</span></a>
     <button class="create" data-act="create"><span class="pl">${ic.plus}</span><span>Создать</span></button>
     <a href="#/events" class="${k === 'events' ? 'active' : ''}"${k === 'events' ? ' aria-current="page"' : ''}>${ic.calendar}<span>Мероприятия</span></a>
-    <a href="#/messages" class="${k === 'messages' ? 'active' : ''}"${k === 'messages' ? ' aria-current="page"' : ''}>${ic.mail}<span>Сообщения</span>${badge(state.unreadDm)}</a>`;
-  if (me) moveMark($('#topNav'), 'nav');
+    <a href="#/messages" class="${k === 'messages' ? 'active' : ''}"${k === 'messages' ? ' aria-current="page"' : ''}>${ic.mail}<span>Сообщения</span>${badge(state.unreadDm)}</a>`);
+  if (me || wait) moveMark($('#topNav'), 'nav');
   const mb = $('#meBtn');
   if (mb) mb.onclick = (e) => { e.stopPropagation(); if ($('#menuRoot').innerHTML) closeMenu(); else openMenu(); };
 }
@@ -938,7 +982,7 @@ function afterAuth() {
   const a = state.authAfter, next = state.authNext;
   state.authAfter = null;
   state.authNext = '';
-  if (a) { location.hash = next || '#/'; setTimeout(a, 300); } else if (next) location.hash = next; else { history.replaceState(null, '', '#/'); route(); }
+  if (a) { location.hash = next || '#/'; setTimeout(a, 300); } else if (next) location.hash = next; else { history.replaceState(history.state, '', '#/'); route(); }
 }
 // Форма входа или регистрации на втором шаге. Регистрация короткая: остальное — в настройках.
 function renderAuthPanel(panel, mode) {
@@ -999,7 +1043,7 @@ function renderAuthPanel(panel, mode) {
 /* ----- вход через Google и Telegram ----- */
 const PROV = { google: 'Google', telegram: 'Telegram' };
 let providersP = null;
-const getProviders = () => (providersP ||= api('/auth/providers').catch(() => { providersP = null; return {}; }));
+const getProviders = () => (providersP ||= api('/auth/providers', { keep: true }).catch(() => { providersP = null; return {}; }));
 const loadScript = (src) => new Promise((ok, fail) => {
   const s = document.createElement('script');
   s.src = src; s.async = true; s.onload = ok;
@@ -1192,6 +1236,7 @@ const suggHidden = () => { try { return Date.now() - Number(localStorage.getItem
 
 async function logout() {
   await api('/logout', { method: 'POST' }).catch(() => {});
+  S.wipe();
   state.me = null;
   state.unread = state.unreadDm = 0;
   toast('Вы вышли из аккаунта');
@@ -1200,17 +1245,18 @@ async function logout() {
 
 async function refreshMe() {
   try {
-    const r = await api('/me');
+    const r = await api('/me', { keep: true });
     state.me = r.user;
+    state.meUnknown = false;
     state.unread = r.unread || 0;
     state.unreadDm = r.unreadDm || 0;
     state.requests = r.requests || 0;
-  } catch {}
+  } catch (e) { state.meError = e; } // связи нет: это не «гость», вход не показываем
   renderChrome();
 }
 async function refreshBadges() {
   try {
-    const r = await api('/me');
+    const r = await api('/me', { keep: true });
     const changed = r.unread !== state.unread || r.unreadDm !== state.unreadDm || (r.requests || 0) !== state.requests;
     state.unread = r.unread || 0;
     state.unreadDm = r.unreadDm || 0;
@@ -1238,12 +1284,15 @@ function photoTags(p) {
 }
 const openLabel = (p) => `${p.video ? `Видео ${mmss(p.video.duration)}` : p.kind === 'process' ? 'Процесс' : 'Открыть'}: ${esc(p.character || 'публикация')}`;
 const authorLink = (a, size = 20) => `<a class="au" href="${userLink(a)}">${ava(a, size)}<span>${esc(a.username)}</span></a>`;
-function card(p) {
+// сколько места фото занимает на экране — по этому браузер выбирает размер файла
+const PIC = '(max-width: 560px) 50vw, (max-width: 1240px) 33vw, 300px';
+function card(p, i) {
+  const big = i % 9 === 0;
   const a = p.author || {};
   const src = sourceLine(p);
   return `<article class="card" data-post="${p.id}">
     <button class="card-img" data-open="${p.id}" aria-label="${openLabel(p)}">
-      <img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${photoTags(p)}
+      <img ${S.srcAttrs(p.slides[0]?.image, big ? '(max-width: 560px) 100vw, (max-width: 1240px) 66vw, 600px' : PIC, esc)} alt="" ${i < 3 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">${photoTags(p)}
     </button>
     <div class="card-h"><h2 class="card-t notranslate" translate="no">${esc(p.character || 'Без названия')}</h2>${likeBtn(p)}</div>
     ${src ? `<p class="card-f">${src}</p>` : ''}
@@ -1251,10 +1300,10 @@ function card(p) {
   </article>`;
 }
 // Плитка без подписи: поиск и сохранённое
-const tile = (p) => `<button class="tile" data-open="${p.id}" aria-label="${openLabel(p)}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="ptag tr"><span class="num">${p.slides.length}</span></span>` : ''}</button>`;
+const tile = (p) => `<button class="tile" data-open="${p.id}" aria-label="${openLabel(p)}"><img ${S.srcAttrs(p.slides[0]?.image, PIC, esc)} alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : p.slides.length > 1 ? `<span class="ptag tr"><span class="num">${p.slides.length}</span></span>` : ''}</button>`;
 // Работа в портфолио профиля: фото и подпись под ним; автор известен, поэтому его здесь нет
 const workTile = (p) => `<article class="work" data-post="${p.id}">
-  <button class="card-img" data-open="${p.id}" aria-label="${openLabel(p)}"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${photoTags(p)}</button>
+  <button class="card-img" data-open="${p.id}" aria-label="${openLabel(p)}"><img ${S.srcAttrs(p.slides[0]?.image, PIC, esc)} alt="" loading="lazy" decoding="async">${photoTags(p)}</button>
   <h3 class="work-t notranslate" translate="no">${esc(p.character || 'Без названия')}</h3>
   <p class="card-f">${[sourceLine(p), p.hours ? `<span class="num nb">${p.hours} ч</span>` : ''].filter(Boolean).join(' · ')}</p>
 </article>`;
@@ -1267,12 +1316,12 @@ function procCard(p) {
     : `${ic.layers}<span class="num">${n > 1 ? `Фото по шагам, ${n} ${plural(n, 'шаг', 'шага', 'шагов')}` : 'Фото процесса'}</span>`;
   const meta = [sourceLine(p), hoursText(p.hours)].filter(Boolean).join(' · ');
   return `<article class="proc" data-post="${p.id}">
-    <button class="card-img" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img src="${esc(p.slides[0]?.image)}" alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : ''}</button>
+    <button class="card-img" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img ${S.srcAttrs(p.slides[0]?.image, PIC, esc)} alt="" loading="lazy" decoding="async">${p.video ? `<span class="vbadge">${ic.play}<span class="num">${mmss(p.video.duration)}</span></span>` : ''}</button>
     <div class="proc-b">
       <p class="proc-k">${kind}</p>
       <h2 class="proc-t notranslate" translate="no"><button type="button" data-open="${p.id}">${esc(p.character || 'Без названия')}</button></h2>
       ${meta ? `<p class="card-f">${meta}</p>` : ''}
-      ${steps.length ? `<ol class="proc-steps">${steps.map((x, i) => `<li><img src="${esc(x.image)}" alt="" loading="lazy" decoding="async"><span>${x.caption ? esc(x.caption) : `Шаг ${i + 1}`}</span></li>`).join('')}</ol>
+      ${steps.length ? `<ol class="proc-steps">${steps.map((x, i) => `<li><img src="${esc(S.thumb(x.image, 160))}" alt="" loading="lazy" decoding="async"><span>${x.caption ? esc(x.caption) : `Шаг ${i + 1}`}</span></li>`).join('')}</ol>
         ${n > steps.length ? `<p class="proc-more small muted">и ещё <span class="num">${n - steps.length}</span> ${plural(n - steps.length, 'шаг', 'шага', 'шагов')}</p>` : ''}`
         : p.caption ? `<p class="proc-cap ugc notranslate" translate="no">${esc(p.caption)}</p>` : ''}
       <div class="card-m">${authorLink(a, 24)}${likeBtn(p)}</div>
@@ -1286,17 +1335,29 @@ function rollNumber(el, n) {
   el.textContent = n;
   if (!reducedMotion()) el.animate([{ transform: `translateY(${up ? 60 : -60}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
-async function toggleLike(id) {
-  const r = await api(`/posts/${id}/like`, { method: 'POST' });
+const liking = new Set();
+function drawLike(id, liked, count) {
   $$(`[data-like="${id}"]`).forEach((x) => {
-    x.classList.toggle('on', r.liked);
-    x.setAttribute('aria-pressed', String(r.liked));
-    x.classList.remove('pop'); void x.offsetWidth; if (r.liked) x.classList.add('pop');
+    if (x.classList.contains('on') !== liked) { x.classList.remove('pop'); void x.offsetWidth; if (liked) x.classList.add('pop'); }
+    x.classList.toggle('on', liked);
+    x.setAttribute('aria-pressed', String(liked));
     const lbl = $('.vt', x);
-    if (lbl) lbl.textContent = r.liked ? 'Голос учтён' : 'Голосовать';
+    if (lbl) lbl.textContent = liked ? 'Голос учтён' : 'Голосовать';
   });
-  $$(`[data-likes="${id}"]`).forEach((x) => rollNumber(x, r.likeCount));
-  return r;
+  $$(`[data-likes="${id}"]`).forEach((x) => { if (+x.textContent !== count) rollNumber(x, count); });
+}
+// Отметка меняется сразу, сервер подтверждает. Не получилось — возвращаем как было
+async function toggleLike(id) {
+  if (liking.has(id)) return;
+  liking.add(id);
+  const b = $(`[data-like="${id}"]`), n = $(`[data-likes="${id}"]`);
+  const was = !!b?.classList.contains('on'), count = +(n?.textContent || 0);
+  if (b) drawLike(id, !was, Math.max(0, count + (was ? -1 : 1)));
+  try {
+    const r = await api(`/posts/${id}/like`, { method: 'POST' });
+    drawLike(id, r.liked, r.likeCount);
+    return r;
+  } catch (e) { if (b) drawLike(id, was, count); throw e; } finally { liking.delete(id); }
 }
 function bindCards(root) {
   $$('[data-open]', root).forEach((b) => (b.onclick = () => openPost(b.dataset.open)));
@@ -1422,6 +1483,7 @@ function bindDetail(root, p) {
     closeOverlay({ silent: true });
     if (curKey() === 'p') location.hash = '#/'; else route();
   }, 'Нажмите ещё раз, чтобы удалить публикацию'));
+  const forgetC = S.keepText($('#cForm input', root), 'comment:' + p.id);
   $('#cForm', root).onsubmit = (e) => {
     e.preventDefault();
     requireAuth(async () => {
@@ -1431,6 +1493,7 @@ function bindDetail(root, p) {
       try {
         const { comment } = await api(`/posts/${p.id}/comments`, { body: { text } });
         inp.value = '';
+        forgetC();
         $('#noC', root)?.remove();
         $('#cmts', root).insertAdjacentHTML('beforeend', commentHtml(comment, p));
         bindDelComments(root);
@@ -1460,7 +1523,7 @@ async function openPost(id) {
 async function pagePost(id) {
   let p, extra;
   try { ({ post: p, ...extra } = await api('/posts/' + id)); }
-  catch { view().innerHTML = '<div class="empty"><h2>Публикация не найдена</h2><p>Возможно, автор её удалил.</p><a class="btn" href="#/">В ленту</a></div>'; return; }
+  catch (e) { if (!isGone(e)) throw e; view().innerHTML = '<div class="empty"><h2>Публикация не найдена</h2><p>Возможно, автор её удалил.</p><a class="btn" href="#/">В ленту</a></div>'; return; }
   view().innerHTML = `<div class="page-detail">${detailHtml(p, true, extra)}</div>`;
   state.cleanup = bindDetail(view(), p);
 }
@@ -1590,6 +1653,7 @@ function openCreate(kind = 'costume') {
         toast('Опубликовано');
         loadChars(true);
       }
+      forget();
       closeOverlay({ silent: true });
       const target = kind === 'process' ? '#/process' : '#/';
       if ((location.hash || '#/') === target) route(); else location.hash = target;
@@ -1601,6 +1665,7 @@ function openCreate(kind = 'costume') {
     }
   };
   setKind(kind);
+  const forget = S.keepForm($('#crF', o), 'create', { lost: 'Фото нужно выбрать заново.' });
 }
 
 function openEdit(p) {
@@ -1641,7 +1706,7 @@ async function wipRow() {
   return `<div class="wip" aria-label="Истории участников">
     <button class="wip-item add" data-act="create-story" aria-label="Добавить работу в процессе"><span class="ring"><span class="add">${ic.plus}</span></span><span class="n">Добавить</span></button>
     ${groups.map((g, i) => `<button class="wip-item ${seen[g.author.id] === g.items.at(-1).id ? 'seen' : ''}" data-story="${i}" aria-label="Работа в процессе: ${esc(g.author.username)}">
-      <span class="ring"><img src="${esc(g.items.at(-1).image)}" alt="" loading="lazy"></span><span class="n">${esc(g.author.username)}</span></button>`).join('')}</div>`;
+      <span class="ring"><img src="${esc(S.thumb(g.items.at(-1).image, 160))}" alt="" loading="lazy" decoding="async"></span><span class="n">${esc(g.author.username)}</span></button>`).join('')}</div>`;
 }
 function openStory(gi, ii = 0) {
   const g = state.groups[gi];
@@ -1742,7 +1807,7 @@ function spotlight(top, month) {
   const p = top[0];
   if (!p) return '';
   return `<section class="month" aria-label="Костюм месяца">
-    <button class="mo-pic" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img src="${esc(p.slides[0]?.image)}" alt=""></button>
+    <button class="mo-pic" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img src="${esc(S.thumb(p.slides[0]?.image, 480))}" alt=""></button>
     <div class="mo-body">
       <p class="mo-kick">Костюм месяца, ${esc(monthLabel(month).toLowerCase())}</p>
       <h2 class="mo-name notranslate" translate="no"><button type="button" data-open="${p.id}">${esc(p.character)}</button></h2>
@@ -1750,7 +1815,7 @@ function spotlight(top, month) {
       <div class="mo-acts"><button class="btn primary sm like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}">${ic.heart}<span class="vt">${p.liked ? 'Голос учтён' : 'Голосовать'}</span></button>
         <span class="votes muted">${votes(p.score)}</span></div>
     </div>
-    ${top.length > 1 ? `<ol class="mo-rank" start="2" aria-label="Следующие места">${top.slice(1).map((x, i) => `<li><button data-open="${x.id}"><span class="pl num">${i + 2}</span><img src="${esc(x.slides[0]?.image)}" alt="" loading="lazy"><span class="t notranslate" translate="no">${esc(x.character)}</span><span class="v num" aria-label="${x.score} ${plural(x.score, 'голос', 'голоса', 'голосов')}">${x.score}</span></button></li>`).join('')}</ol>` : ''}
+    ${top.length > 1 ? `<ol class="mo-rank" start="2" aria-label="Следующие места">${top.slice(1).map((x, i) => `<li><button data-open="${x.id}"><span class="pl num">${i + 2}</span><img src="${esc(S.thumb(x.slides[0]?.image, 160))}" alt="" loading="lazy" decoding="async"><span class="t notranslate" translate="no">${esc(x.character)}</span><span class="v num" aria-label="${x.score} ${plural(x.score, 'голос', 'голоса', 'голосов')}">${x.score}</span></button></li>`).join('')}</ol>` : ''}
     </section>`;
 }
 
@@ -1759,9 +1824,8 @@ async function pageFeed(params) {
   if (charF) return pageCharFeed(charF);
   if (params.get('tag')) return pageTagFeed(params.get('tag'));
   const f = FILTERS.some(([k]) => k === params.get('f')) ? params.get('f') : '';
-  view().innerHTML = '<div class="skel" style="height:90px;margin-bottom:20px"></div><div class="skel" style="height:260px"></div>';
   const [wip, { posts }, contest, { events }, sugg] = await Promise.all([
-    wipRow(), api(feedQuery(f)), f ? { top: [] } : api('/contest'), f ? { events: [] } : api('/events'),
+    wipRow().catch(() => ''), api(feedQuery(f)), f ? { top: [] } : api('/contest').catch(() => ({ top: [] })), f ? { events: [] } : api('/events').catch(() => ({ events: [] })),
     state.me && !f && !suggHidden() ? api('/suggestions?limit=10').catch(() => ({ users: [] })) : { users: [] },
   ]);
   const showSugg = sugg.users.length > 0 && sugg.following < 30;
@@ -1783,7 +1847,7 @@ async function pageFeed(params) {
     ${f ? '' : spotlight(contest.top, contest.month)}
     ${next ? `<a class="next-ev" href="#/events/${next.id}"><span class="k">Ближайшее мероприятие</span><span class="d"><b class="num">${+next.date.slice(8)}</b> ${MONTHS[+next.date.slice(5, 7) - 1]}</span><span class="t"><b>${esc(next.title)}</b><span>${[eventStatus(next, todayLocal()).text.toLowerCase(), esc(next.city), next.goingCount ? `идут ${next.goingCount}` : ''].filter(Boolean).join(', ')}</span></span>${ic.right}</a>` : ''}
     <div class="filters">${textTabs('Фильтр работ', FILTERS.filter(([k]) => (k !== 'near' || C.valid(state.me?.country)) && ((k !== 'process' && k !== 'video') || k === f)).map(([k, v]) => [`#/${k ? '?f=' + k : ''}`, k === 'near' ? C.name(state.me.country) : v, k === f]))}</div>
-    ${posts.length ? `<div class="grid rhythm" id="cards">${posts.slice(0, 5).map(card).join('')}${suggHtml}${posts.slice(5).map(card).join('')}</div><div class="more" id="more"></div>`
+    ${posts.length ? `<div class="grid rhythm" id="cards">${posts.slice(0, 5).map(card).join('')}${suggHtml}${posts.slice(5).map((p, i) => card(p, i + 5)).join('')}</div><div class="more" id="more"></div>`
       : `${suggHtml}<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p>${empty[2]}</div>`}`;
   $$('[data-story]').forEach((b) => (b.onclick = () => openStory(+b.dataset.story)));
   bindCards(view());
@@ -1798,21 +1862,25 @@ function infinite(posts, f) {
   const more = $('#more');
   let busy = false, done = false;
   const load = async () => {
-    if (busy || done) return;
+    if (busy || done) return false;
     busy = true;
+    let ok = true;
     more.innerHTML = '<span class="muted small">Загружаем…</span>';
     try {
       const r = await api(feedQuery(f, posts.at(-1).createdAt));
+      const from = posts.length;
       posts.push(...r.posts);
       const wrap = document.createElement('div');
-      wrap.innerHTML = r.posts.map(card).join('');
+      wrap.innerHTML = r.posts.map((p, i) => card(p, from + i)).join('');
       bindCards(wrap);
       $('#cards').append(...wrap.children);
       if (r.posts.length < 20) { done = true; more.innerHTML = '<span class="muted small">Вы посмотрели всё</span>'; state.observer?.disconnect(); }
       else more.innerHTML = '';
-    } catch { more.innerHTML = '<button class="btn" id="moreB">Показать ещё</button>'; $('#moreB').onclick = load; }
+    } catch { ok = false; more.innerHTML = '<button class="btn" id="moreB">Показать ещё</button>'; $('#moreB').onclick = load; }
     busy = false;
+    return ok;
   };
+  state.more = load;
   state.observer = new IntersectionObserver((en) => en[0].isIntersecting && load(), { rootMargin: '600px' });
   state.observer.observe(more);
 }
@@ -1855,7 +1923,7 @@ const personItem = (u) => {
       <span class="meta kind-meta">${kindOf(u).icon}${kindOf(u).name}, @${esc(u.username)}</span>
       ${u.specialty || place(u) ? `<span class="meta">${[esc(u.specialty), place(u) ? `<span class="nb">${place(u)}</span>` : ''].filter(Boolean).join(' · ')}</span>` : ''}
       ${u.ordersOpen || facts ? `<span class="meta ps-f">${u.ordersOpen ? '<span class="pill accent">Принимает заказы</span>' : ''}${facts ? `<span>${facts}</span>` : ''}</span>` : ''}</span>
-    ${works.length ? `<span class="pf-strip" aria-label="Работы: ${u.works || works.length}">${works.map((w) => `<img src="${esc(w.image)}" alt="${esc(w.character || 'Работа')}" loading="lazy" decoding="async">`).join('')}${(u.works || 0) > works.length ? `<span class="pf-more num">+${u.works - works.length}</span>` : ''}</span>` : ''}</a>`;
+    ${works.length ? `<span class="pf-strip" aria-label="Работы: ${u.works || works.length}">${works.map((w) => `<img src="${esc(S.thumb(w.image, 160))}" alt="${esc(w.character || 'Работа')}" loading="lazy" decoding="async">`).join('')}${(u.works || 0) > works.length ? `<span class="pf-more num">+${u.works - works.length}</span>` : ''}</span>` : ''}</a>`;
 };
 
 async function pageSearch(params) {
@@ -1879,7 +1947,6 @@ async function pagePeople(params) {
   const kind = KINDS[params.get('kind')] ? params.get('kind') : '';
   // у мастеров и фотографов: только с ценами / с портфолио и сортировка по цене
   const withPrice = params.get('price') === '1', withPf = params.get('pf') === '1', sort = params.get('sort') === 'price' ? 'price' : '';
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>${kind ? KINDS[kind].many : 'Люди'}</h1></div></div><p class="muted" role="status">Загружаем каталог…</p></div>`;
   let users;
   try {
     ({ users } = await api('/users' + (kind ? '?kind=' + kind : '')));
@@ -1981,7 +2048,7 @@ function priceRow(x, canOrder) {
 async function pageProfile(username) {
   let d;
   try { d = await api('/users/' + encodeURIComponent(username)); }
-  catch { view().innerHTML = '<div class="empty"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p><a class="btn" href="#/people">Все люди</a></div>'; return; }
+  catch (e) { if (!isGone(e)) throw e; view().innerHTML = '<div class="empty"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p><a class="btn" href="#/people">Все люди</a></div>'; return; }
   const { user: u, posts, stats } = d;
   const ach = d.achievements || [];
   const services = d.services || [], reviews = d.reviews || [], rating = d.rating || { count: 0 };
@@ -2033,7 +2100,7 @@ async function pageProfile(username) {
         : '<p class="muted small">Призовые места, судейство и выступления на фестивалях. Пока ничего не добавлено.</p>'}</section>` : ''}
     <div class="tabs-line" role="group" aria-label="Что показать"><button class="on" data-f="all" aria-pressed="true">Работы · ${posts.length}</button><button data-f="process" aria-pressed="false">Процесс · ${procN}</button>${mine ? '<button data-f="saved" aria-pressed="false">Сохранённое</button>' : ''}</div>
     <div class="works" id="pG"></div>`;
-  if (mine) bindCover(() => pageProfile(username));
+  if (mine) bindCover(() => { if (curKey() === 'u') route(); });
   // Портфолио: первая работа крупнее, когда работ достаточно, чтобы сетка не развалилась. Сохранённое — чужие работы, поэтому с авторами
   const emptyText = (f) => (f === 'saved' ? ['Пока ничего не сохранено', 'Нажмите на закладку в публикации, и она появится здесь', '']
     : f === 'process' ? (mine ? ['Покажите, как вы делаете костюмы', 'Фото по шагам или короткое видео о работе', `<button class="btn" data-act="create-process">${ic.layers}Фото по шагам</button><button class="btn" data-act="create-video">${ic.video}Видео</button>`] : ['Публикаций о процессе пока нет', '', ''])
@@ -2096,8 +2163,10 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
           : '<p class="muted fr-empty">Подпишитесь на других пользователей. Когда они подпишутся в ответ, они появятся здесь и им можно будет сразу написать.</p>'}</div>`;
     } catch {}
   };
-  await loadFriends();
-  let convs = [];
+  // запросы не ждут друг друга; данные собеседника берём сразу, пока грузится список
+  const infoP = username && !room ? api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`) : null;
+  infoP?.catch(() => {});
+  let convs = [], shown = '';
   const convHtml = (c) => `<a class="conv ${c.user.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(c.user.username)}${c.request ? '?f=requests' : ''}">${ava(c.user, 44)}
     <span class="t"><b>${esc(c.user.name)}${c.muted ? ` <span class="muted" aria-label="без звука">${ic.bell}</span>` : ''}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${(c.unread || c.unreadRequest) && c.user.username !== username ? `<span class="dotn">${c.unread || c.unreadRequest}</span>` : ''}</a>`;
   const drawConvs = () => {
@@ -2120,7 +2189,17 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
     box.querySelector('.conv-scroll').scrollTop = keep;
   };
   const loadConvs = async () => {
-    try { ({ conversations: convs } = await api('/dm')); drawConvs(); } catch {}
+    if (shown && document.hidden) return;
+    try {
+      ({ conversations: convs } = await api('/dm'));
+      // список перерисовываем, только если в нём что-то изменилось (время «5 мин назад» обновляем раз в минуту)
+      const now = JSON.stringify(convs) + Math.floor(Date.now() / 60000);
+      if (now !== shown) { shown = now; drawConvs(); }
+    } catch (e) {
+      if (shown || !$('#convs')) return;
+      $('#convs').innerHTML = `<div class="cv-top"><b>Сообщения</b></div><div class="conv-scroll">${errorBox(e, 'cvRetry')}</div>`;
+      $('#cvRetry').onclick = () => route();
+    }
   };
   $('.msgr').addEventListener('click', (e) => { if (e.target.closest('[data-new-dm]')) openNewMessage(); });
   $('#convs').addEventListener('change', (e) => { if (e.target.id === 'roomPick' && e.target.value) location.hash = '#/chat?r=' + e.target.value; });
@@ -2128,7 +2207,7 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
     const t = e.target.closest('[data-folder]');
     if (!t || t.dataset.folder === folder) return;
     folder = t.dataset.folder;
-    history.replaceState(null, '', '#/messages' + (folder === 'requests' ? '?f=requests' : ''));
+    history.replaceState(history.state, '', '#/messages' + (folder === 'requests' ? '?f=requests' : ''));
     if (username) location.hash = '#/messages' + (folder === 'requests' ? '?f=requests' : '');
     else drawConvs();
   });
@@ -2138,14 +2217,16 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
     const other = $('#convs').querySelector(`[data-folder="${t.dataset.folder === 'chats' ? 'requests' : 'chats'}"]`);
     other.focus(); other.click();
   });
-  await loadConvs();
+  await Promise.all([loadFriends(), loadConvs()]).then(() => { if (shown) drawConvs(); });
   state.timers.convs = setInterval(loadConvs, 12000);
   $('#convs .conv.on')?.scrollIntoView({ block: 'nearest' });
   if (room) return openRoom(room);
   if (!username) return;
   let other, info;
-  try { info = await api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`); other = info.user; }
-  catch { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p></div>'; return; }
+  try { info = await infoP; other = info.user; }
+  catch (e) {
+    if (!isGone(e)) { $('#thr').innerHTML = `<div style="margin:auto">${errorBox(e, 'thRetry')}</div>`; $('#thRetry').onclick = () => route(); return; }
+    $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p></div>'; return; }
   if (other.id === state.me.id) { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Это вы</h2><p>Себе написать нельзя.</p></div>'; return; }
   if (info.request && folder !== 'requests') { folder = 'requests'; drawConvs(); }
   const rel = info.relation || {};
@@ -2190,7 +2271,7 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
       await api(`/dm/${encodeURIComponent(other.username)}/accept`, { method: 'POST' });
       toast('Запрос принят — переписка в «Чатах»');
       refreshBadges();
-      history.replaceState(null, '', `#/messages/${encodeURIComponent(other.username)}`);
+      history.replaceState(history.state, '', `#/messages/${encodeURIComponent(other.username)}`);
       route();
     } catch (err) { toast(err.message); }
   }));
@@ -2204,8 +2285,10 @@ async function pageMessages(username, params = new URLSearchParams(), room = '')
       return r;
     },
     mineOf: (m) => m.mine,
-    after: () => { refreshBadges(); loadConvs(); },
+    // при открытии счётчики меняются, только если в переписке было непрочитанное
+    after: (first) => { if (first && !convs.find((c) => c.user.username === username)?.unread) return; refreshBadges(); loadConvs(); },
     thr: $('#thr'),
+    draft: 'dm:' + username,
   });
   if (!isMobile() && !$('#mf').hidden) $('#mt').focus({ preventScroll: true });
 }
@@ -2349,6 +2432,7 @@ function openReactPick(msgEl, byKeyboard = false) {
   bar.innerHTML = `<div class="rp-scroll">${quick.map((e) => `<button type="button" role="menuitem" class="${e === cur ? 'on' : ''}" data-pick="${esc(e)}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}
     <button type="button" role="menuitem" class="rp-more" data-more aria-label="Все эмодзи"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>${messageActionsHtml(msgEl)}`;
   document.body.append(bar);
+  bar.dataset.at = Date.now();
   const r = msgEl.querySelector('.bubble').getBoundingClientRect();
   const w = bar.offsetWidth, h = bar.offsetHeight;
   let x = msgEl.classList.contains('mine') ? r.right - w : r.left;
@@ -2398,7 +2482,8 @@ function bindReacts(ml) {
   ml.addEventListener('pointercancel', cancel);
   ml.addEventListener('pointermove', (e) => { if (Math.abs(e.movementY) > 4 || Math.abs(e.movementX) > 4) cancel(); });
   ml.addEventListener('contextmenu', (e) => { if (e.target.closest('.bubble') && e.pointerType !== 'mouse' && longFired) e.preventDefault(); });
-  ml.addEventListener('scroll', closeReactPick, { passive: true });
+  // список ещё доезжает по инерции, когда панель уже открыли, — не закрываем её в тот же миг
+  ml.addEventListener('scroll', () => { const bar = $('.react-pick'); if (bar && Date.now() - bar.dataset.at > 250) closeReactPick(); }, { passive: true });
 }
 
 // Общая лента сообщений для личных и чата: опрос раз в 3 секунды, отправка по Enter
@@ -2601,7 +2686,7 @@ function markSeen(ml, seenAt) {
   cur?.remove();
   if (want) want.insertAdjacentHTML('afterend', '<div class="seen">Просмотрено</div>');
 }
-async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
+async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr, draft }) {
   const ml = $('#ml');
   ml.dataset.kind = kind;
   let last = 0, lastDay = '', firstAfter = true;
@@ -2627,8 +2712,12 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
     ml.dataset.init = 1;
     return true;
   };
+  const quiet = () => `<div class="empty" id="mEmpty" style="margin:auto"><p>${$('#mf')?.hidden || !state.me ? 'Сообщений пока нет.' : 'Здесь пока тихо. Напишите сообщение или запишите голосовое — кнопка справа внизу.'}</p></div>`;
+  let busy = false, loaded = false;
   const poll = async () => {
-    if (!document.body.contains(ml)) return;
+    // прошлый запрос ещё идёт или вкладка не видна — лишний не отправляем
+    if (busy || !document.body.contains(ml) || (loaded && document.hidden)) return;
+    busy = true;
     try {
       const r = await load(last);
       const got = add(r.messages);
@@ -2637,20 +2726,19 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
       if (r.reactions) drawReacts(ml, r.reactions);
       if (r.theme && thr && JSON.stringify(r.theme) !== thr.dataset.themeState) applyChatTheme(thr, r.theme);
       if ('seenAt' in r) markSeen(ml, r.seenAt);
-      if ((got || firstAfter) && after) after();
+      if (!loaded) { loaded = true; if (!last && $('#mEmpty')) ml.innerHTML = quiet(); }
+      if ((got || firstAfter) && after) after(firstAfter);
       firstAfter = false;
-    } catch {}
+    } catch {} finally { busy = false; }
   };
-  bindReacts(ml);
-  await poll();
-  if (!last) ml.innerHTML = `<div class="empty" id="mEmpty" style="margin:auto"><p>${$('#mf')?.hidden || !state.me ? 'Сообщений пока нет.' : 'Здесь пока тихо. Напишите сообщение или запишите голосовое — кнопка справа внизу.'}</p></div>`;
-  clearInterval(state.timers.thread);
-  state.timers.thread = setInterval(poll, 3000);
+  // поле ввода работает сразу, не дожидаясь истории: ранний текст не теряется
   const ta = $('#mt');
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
   ta.addEventListener('input', grow);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#mf').requestSubmit(); } });
   const sync = () => $('#mf').classList.toggle('has-text', !!ta.value.trim());
+  const forget = draft ? S.keepText(ta, draft) : () => {};
+  if (ta.value) { grow(); sync(); }
   $('#mf').onsubmit = async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
@@ -2659,15 +2747,22 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr }) {
     grow(); sync();
     try {
       const r = await send({ text });
-      add([r.message]);
+      if (!ta.value) forget();
+      if (loaded) add([r.message]); // история ещё грузится — сообщение придёт вместе с ней
       ml.scrollTop = ml.scrollHeight;
-    } catch (err) { ta.value = text; sync(); toast(err.message); }
+    } catch (err) { ta.value = text + (ta.value ? '\n' + ta.value : ''); grow(); sync(); toast(err.message); }
   };
   if (state.me) bindVoiceRecorder($('#mf'), async (body) => {
     const r = await send(body);
-    add([r.message]);
+    if (loaded) add([r.message]); // история ещё грузится — сообщение придёт вместе с ней
     ml.scrollTop = ml.scrollHeight;
   });
+  bindReacts(ml);
+  await poll();
+  if (!last && loaded) ml.innerHTML = quiet();
+  if (!loaded) ml.innerHTML = '<div class="empty" id="mEmpty" role="status" style="margin:auto"><p>Сообщения не загрузились. Пробуем ещё раз…</p></div>';
+  clearInterval(state.timers.thread);
+  state.timers.thread = setInterval(poll, 3000);
 }
 
 /* ================= чат ================= */
@@ -2701,6 +2796,7 @@ async function openRoom(room) {
     mineOf: (m) => state.me && m.authorId === state.me.id,
     authorOf: (m) => (state.me && m.authorId === state.me.id ? null : m.author),
     thr: $('#thr'),
+    draft: 'room:' + room,
   });
   $('#rMore').onclick = () => {
     const o = openOverlay(sheet(roomName(room), `<div class="act-list">
@@ -2760,7 +2856,7 @@ async function pageNotifications() {
       if (SYS_NOTES[n.type]) return `<a class="item sys-note" href="${n.type.startsWith('sec_link') || n.type === 'sec_unlinked' ? '#/settings' : '#/safety'}"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.shield}</span>
         <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>Cosplaygram</b> ${SYS_NOTES[n.type]}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
       const inner = `${ava(n.actor, 42)}<span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.actor?.name)}</b> ${NTEXT[n.type] || ''}${n.threadTitle ? ` «${esc(n.threadTitle)}»` : ''}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span>
-        ${n.postImage ? `<img class="thumb" src="${esc(n.postImage)}" alt="">` : '<span></span>'}`;
+        ${n.postImage ? `<img class="thumb" src="${esc(S.thumb(n.postImage, 160))}" alt="" loading="lazy" decoding="async">` : '<span></span>'}`;
       return n.postId ? `<button class="item" data-open="${n.postId}">${inner}</button>` : `<a class="item" href="${n.type === 'review' ? userLink(state.me) : n.type.startsWith('order') ? '#/orders' : n.threadId ? '#/forum/' + n.threadId : userLink(n.actor)}">${inner}</a>`;
     }).join('') || '<div class="empty"><h2>Пока тихо</h2><p>Здесь появятся отметки, комментарии, подписки и ответы на форуме.</p></div>'}</div></div>`;
   bindCards(view());
@@ -2815,10 +2911,12 @@ function openNewThread(preset = {}) {
     <div class="field"><label for="nt-t">Вопрос</label><input class="input" id="nt-t" name="title" required maxlength="140" placeholder="Где купить worbla в моём городе?" value="${esc(preset.title || '')}"></div>
     <div class="field"><label for="nt-b">Подробности</label><textarea class="input" id="nt-b" name="body" required maxlength="4000" placeholder="Что ищете, сроки, бюджет"></textarea></div>
     <p class="error" id="ntE" role="alert" hidden></p><button class="btn primary lg block">Создать тему</button></form>`));
+  const forget = preset.title ? () => {} : S.keepForm($('#ntF', o), 'thread');
   $('#ntF', o).onsubmit = async (e) => {
     e.preventDefault();
     try {
       const { thread } = await api('/forum', { body: Object.fromEntries(new FormData(e.target)) });
+      forget();
       closeOverlay({ silent: true });
       location.hash = '#/forum/' + thread.id;
     } catch (err) { const p = $('#ntE', o); p.textContent = err.message; p.hidden = false; }
@@ -2827,7 +2925,7 @@ function openNewThread(preset = {}) {
 async function pageThread(id) {
   let t;
   try { ({ thread: t } = await api('/forum/' + id)); }
-  catch { view().innerHTML = '<div class="empty"><h2>Тема не найдена</h2><a class="btn" href="#/forum">Ко всем темам</a></div>'; return; }
+  catch (e) { if (!isGone(e)) throw e; view().innerHTML = '<div class="empty"><h2>Тема не найдена</h2><a class="btn" href="#/forum">Ко всем темам</a></div>'; return; }
   const own = state.me && (state.me.id === t.authorId || isMod(state.me));
   view().innerHTML = `<article class="narrow">
     <a href="#/forum" class="btn ghost sm" style="margin:0 0 10px -8px">${ic.back}Все темы</a>
@@ -2844,12 +2942,13 @@ async function pageThread(id) {
       <button class="btn primary" style="align-self:flex-start">Ответить</button></form></article>`;
   bindReports(view());
   $('#shT').onclick = () => share(`#/forum/${t.id}`, t.title);
+  const forget = S.keepText($('#r-t'), 'reply:' + id);
   $('#rF').onsubmit = (e) => {
     e.preventDefault();
     const text = $('#r-t').value.trim();
     if (!text) return toast('Напишите ответ');
     requireAuth(async () => {
-      try { await api(`/forum/${id}/replies`, { body: { text } }); await pageThread(id); window.scrollTo(0, document.body.scrollHeight); } catch (err) { toast(err.message); }
+      try { await api(`/forum/${id}/replies`, { body: { text } }); forget(); if (curKey() !== 'forum' || !location.hash.includes(id)) return; await route(); window.scrollTo(0, document.body.scrollHeight); } catch (err) { toast(err.message); }
     });
   };
   $('#dT')?.addEventListener('click', confirmTwice(async () => {
@@ -2991,7 +3090,7 @@ function eventPoster(e, today) {
   const tm = timeText(e);
   const pills = `${e.status === 'open' && !st.past ? '<span class="pill ok-pill">Регистрация открыта</span>' : e.status === 'closed' && !st.past ? '<span class="pill">Регистрация закрыта</span>' : ''}${e.rulesMode !== 'fixed' ? `<span class="pill">${RULES[e.rulesMode][0]}</span>` : ''}${e.major ? '<span class="pill major-pill">Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}`;
   return `<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''} ${st.off ? 'is-off' : ''} ${e.cover ? 'has-cover' : ''}" aria-label="${esc(e.title)}, ${esc(whenText(e))}, ${st.text}">
-    ${e.cover ? `<a class="ev-cover" href="#/events/${e.id}" tabindex="-1" aria-hidden="true"><img src="${esc(e.cover)}" alt="" loading="lazy" decoding="async"></a>` : ''}
+    ${e.cover ? `<a class="ev-cover" href="#/events/${e.id}" tabindex="-1" aria-hidden="true"><img ${S.srcAttrs(e.cover, '(max-width: 719px) 100vw, 280px', esc)} alt="" loading="lazy" decoding="async"></a>` : ''}
     <div class="ev-main">${eventStub(e, st)}
       <div class="ev-body">
         <h3><a class="ev-title" href="#/events/${e.id}">${esc(e.title)}</a></h3>
@@ -3018,7 +3117,7 @@ async function pageEvents(params) {
   try {
     ({ events } = await api('/events'));
   } catch (err) {
-    view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Не удалось загрузить мероприятия</h2><p>${esc(err.message)}. Проверьте интернет и попробуйте ещё раз.</p><button class="btn" id="evRetry">Повторить</button></div></div>`;
+    view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Не удалось загрузить мероприятия</h2><p>${esc(err.message)}</p><button class="btn" id="evRetry">Повторить</button></div></div>`;
     $('#evRetry').onclick = () => route();
     return;
   }
@@ -3071,7 +3170,7 @@ async function pageEvents(params) {
 async function pageEvent(id) {
   let e;
   try { ({ event: e } = await api('/events/' + id)); }
-  catch (err) { view().innerHTML = `<div class="narrow"><div class="empty"><h2>Мероприятие не найдено</h2><p>${esc(err.message)}</p><a class="btn" href="#/events">Все мероприятия</a></div></div>`; return; }
+  catch (err) { if (!isGone(err)) throw err; view().innerHTML = `<div class="narrow"><div class="empty"><h2>Мероприятие не найдено</h2><p>${esc(err.message)}</p><a class="btn" href="#/events">Все мероприятия</a></div></div>`; return; }
   const today = todayLocal(), st = eventStatus(e, today);
   const own = state.me && (state.me.id === e.authorId || isMod(state.me));
   const where = [e.place, e.city, C.name(e.country)].filter(Boolean).join(', ');
@@ -3205,6 +3304,7 @@ function openEventForm(e = null) {
   // продолжительность нужна, только если не указано окончание
   const syncDur = () => { $('#neDurRow', o).hidden = !!f.endTime.value; };
   f.endTime.oninput = syncDur; syncDur();
+  const forget = edit ? () => {} : S.keepForm(f, 'event', { lost: 'Обложку, программу и варианты дат добавьте заново.' });
   $('#neAddOpt', o).onclick = () => {
     if ($$('[data-opt]', o).length >= 6) return toast('Не больше 6 вариантов');
     $('#neOpts', o).insertAdjacentHTML('beforeend', `<input class="input" type="date" data-opt ${min} aria-label="Возможная дата">`);
@@ -3257,6 +3357,7 @@ function openEventForm(e = null) {
     btn.disabled = true;
     try {
       const r = edit ? await api('/events/' + e.id, { method: 'PUT', body }) : await api('/events', { body });
+      forget();
       closeOverlay({ silent: true });
       toast(edit ? 'Изменения сохранены' : 'Мероприятие добавлено');
       if (edit) route(); else location.hash = '#/events/' + r.id;
@@ -3276,10 +3377,12 @@ function openOrder(u, services, serviceId) {
         <div class="field"><label for="or-dl">Нужно к</label><input class="input" id="or-dl" name="deadline" type="date" min="${todayLocal()}"></div></div>
       <p class="error" id="orE" role="alert" hidden></p><button class="btn primary lg block">Отправить заявку</button></form>`));
   $('#or-s', o)?.addEventListener('change', (e) => { const x = services.find((y) => y.id === e.target.value); if (x && !$('#or-t', o).value) $('#or-t', o).value = x.title; });
+  const forget = S.keepForm($('#ordF', o), 'order:' + u.username);
   $('#ordF', o).onsubmit = async (e) => {
     e.preventDefault();
     try {
       await api(`/users/${encodeURIComponent(u.username)}/orders`, { body: Object.fromEntries(new FormData(e.target)) });
+      forget();
       closeOverlay({ silent: true }); toast('Заявка отправлена мастеру'); location.hash = '#/orders?t=out';
     } catch (err) { const p = $('#orE', o); p.textContent = err.message; p.hidden = false; }
   };
@@ -3405,7 +3508,7 @@ async function pageSettings() {
   let avatar = null;
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Настройки</h1></div><a class="btn sm" href="${userLink(u)}">Мой профиль</a></div>
     <section class="section"><h2 style="margin-bottom:12px">Персонаж</h2>
-      <div class="cur-char">${charCard(t, true)}<div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Выбирать персонажа необязательно: без него остаётся стиль Cosplaygram.</p>
+      <div class="cur-char"><div inert>${charCard(t, true)}</div><div class="stack" style="gap:8px"><p class="muted">Сайт оформлен в стиле <b style="color:var(--ink)">${nt(charName(t))}</b>. Выбирать персонажа необязательно: без него остаётся стиль Cosplaygram.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="picker">${ic.palette}Выбор темы</button>${isBaseTheme(t.id) ? '' : '<button class="btn ghost" id="clrChar">Убрать персонажа</button>'}<button class="btn" data-act="mychar">${ic.plus}Свой персонаж</button></div>
         <p class="hint">Есть косплей на персонажа, которого нет в каталоге? Сделайте свою тему из фото — с вашими цветами и вашим фото на обложке.</p></div></div>
       <div class="ach-list" id="myThemes" style="margin-top:12px"></div></section>
@@ -3766,8 +3869,41 @@ function afterRender(page) {
   }
   if (state.refocus) { $(`select[data-nav][aria-label="${state.refocus}"]`)?.focus({ preventScroll: true }); state.refocus = ''; }
 }
-addEventListener('resize', () => { if (state.me) { moveMark($('#topNav'), 'nav'); moveMark($('.ttabs', view()), 'tabs:' + (curKey() || 'feed')); moveMark($('.tabs-line', view()), 'profile'); } });
+// размер окна меняется десятки раз в секунду — пересчитываем отметки не чаще одного раза за кадр
+let resizing = 0;
+addEventListener('resize', () => { if (!resizing) resizing = requestAnimationFrame(() => { resizing = 0; onResize(); }); });
+const onResize = () => { if (state.me) { moveMark($('#topNav'), 'nav'); moveMark($('.ttabs', view()), 'tabs:' + (curKey() || 'feed')); moveMark($('.tabs-line', view()), 'profile'); } };
+/* Переход на страницу из адреса.
+   - прошлая страница больше ничего не может нарисовать (её запросы отменены);
+   - если новая не готова за 0,18 с, на её месте появляется заготовка с той же раскладкой;
+   - после F5 и «Назад» возвращается прокрутка, новый раздел открывается сверху. */
 async function route() {
+  nav.ctl.abort();
+  const my = nav = { id: nav.id + 1, ctl: new AbortController() };
+  const y = S.enter();
+  state.more = null;
+  const box = view();
+  const page = curKey();
+  const firstLoad = !box.firstElementChild || !!$(':scope > .sk', box);
+  // первая же отрисовка новой страницы: сразу к началу, пока кадр не показан
+  let drawn = false;
+  const seen = new MutationObserver(() => { seen.disconnect(); drawn = true; if (!y) scrollTo(0, 0); });
+  if (firstLoad && !box.firstElementChild && state.me) box.innerHTML = S.skeleton(page);
+  const wait = firstLoad ? 0 : setTimeout(() => { if (!drawn && my === nav) box.innerHTML = S.skeleton(page); }, 180);
+  seen.observe(box, { childList: true });
+  box.setAttribute('aria-busy', 'true');
+  const more = () => (state.more ? state.more() : false);
+  try { await draw(); } catch (e) {
+    if (my !== nav) return;
+    console.error(e);
+    box.innerHTML = errorBox(e.status !== undefined ? e : new Error('Страница не открылась. Нажмите «Повторить» или обновите сайт.'));
+    $('#retry').onclick = () => route();
+  } finally { clearTimeout(wait); seen.disconnect(); }
+  if (my !== nav) return;
+  box.removeAttribute('aria-busy');
+  await S.settle(y, more);
+}
+async function draw() {
   clearInterval(state.timers.thread);
   clearInterval(state.timers.convs);
   state.observer?.disconnect();
@@ -3780,16 +3916,21 @@ async function route() {
   const parts = path.split('/').filter(Boolean);
   renderChrome();
   renderMtNotice();
-  window.scrollTo(0, 0);
   document.body.classList.remove('welcome');
   // Авторы фото — открыто всем: этого требуют лицензии Wikimedia Commons
   if (parts[0] === 'credits') { await pageCredits(); document.title = 'Авторы фото — Cosplaygram'; return; }
   // Гость видит только стартовый экран. Любая внутренняя ссылка ведёт на экран входа,
   // а после входа человек возвращается туда, куда шёл
+  // Сервер не ответил, вошёл человек или нет: не выгоняем его на экран входа, а предлагаем повторить
+  if (!state.me && state.meUnknown) {
+    view().innerHTML = errorBox(state.meError || new Error(NO_NET));
+    $('#retry').onclick = () => boot();
+    return;
+  }
   if (!state.me) {
     const auth = parts[0] === 'login' || parts[0] === 'register';
     const next = auth ? safeNext(params.get('next')) : parts[0] ? location.hash : '';
-    if (!auth && next) history.replaceState(null, '', '#/login?next=' + encodeURIComponent(next));
+    if (!auth && next) history.replaceState(history.state, '', '#/login?next=' + encodeURIComponent(next));
     state.authNext = next;
     document.body.classList.add('welcome');
     await pageWelcome(parts[0] === 'register' ? 'register' : 'login',
@@ -3807,14 +3948,8 @@ async function route() {
     places: () => pagePlaces(params), market: () => (parts[1] ? pageListing(parts[1]) : pageMarket(params)), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
   };
   const fn = pages[parts[0] || ''];
-  try {
-    if (fn) await fn();
-    if (fn) afterRender(parts[0] || 'feed');
-    else view().innerHTML = '<div class="empty"><h2>Такой страницы нет</h2><a class="btn" href="#/">В ленту</a></div>';
-  } catch (e) {
-    view().innerHTML = `<div class="empty"><h2>Не удалось загрузить</h2><p>${esc(e.message)}</p><button class="btn" id="retry">Повторить</button></div>`;
-    $('#retry').onclick = route;
-  }
+  if (fn) { await fn(); afterRender(parts[0] || 'feed'); }
+  else view().innerHTML = '<div class="empty"><h2>Такой страницы нет</h2><p>Проверьте адрес или вернитесь в ленту.</p><a class="btn" href="#/">В ленту</a></div>';
   const titles = { places: 'Локации для съёмок', market: params.get('k') === 'rent' ? 'Прокат' : 'Барахолка', orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Сообщения', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
   document.title = parts[0] ? `${titles[parts[0]] || ''} — Cosplaygram` : 'Cosplaygram';
 }
@@ -3824,6 +3959,13 @@ async function route() {
 document.addEventListener('error', (e) => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || img.dataset.failed) return;
+  // фото участника: через секунду пробуем ещё раз исходный файл, и только потом показываем «не загрузилось»
+  const src = img.getAttribute('src') || '';
+  if (src.startsWith('/img/') && !img.dataset.again) {
+    img.dataset.again = '1';
+    setTimeout(() => { img.removeAttribute('srcset'); img.src = src.split('?')[0] + '?r=1'; }, 1200);
+    return;
+  }
   img.dataset.failed = '1';
   const art = img.closest('.char .art, .cd-art');
   if (art) {
@@ -3835,17 +3977,33 @@ document.addEventListener('error', (e) => {
   img.title = 'Не удалось загрузить фото';
 }, true);
 
-window.addEventListener('hashchange', route);
-(async () => {
-  const pm = /^\/(u|p|e)\/([^/?#]+)\/?$/.exec(location.pathname);
-  if (pm) history.replaceState(null, '', '/#/' + (pm[1] === 'e' ? 'events?open=' + pm[2] : `${pm[1]}/${pm[2]}`));
-  await refreshMe();
-  await loadThemes();
+window.addEventListener('hashchange', () => route());
+// Связь вернулась, а на экране сообщение об ошибке — загружаем страницу сами
+addEventListener('online', () => { if (state.meUnknown) boot(); else if ($('#retry')) route(); else refreshBadges(); });
+addEventListener('offline', () => toast('Нет соединения с интернетом'));
+// Вкладку снова открыли: сразу обновляем счётчики
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me) refreshBadges(); });
+
+// /people, /u/ник, /events/… без решётки — те же страницы: адрес из строки браузера приводим к внутреннему
+function normalizePath() {
+  const path = location.pathname.replace(/\/+$/, '');
+  if (!path || path === '/index.html' || location.hash.startsWith('#/')) return;
+  const e = /^\/e\/([^/]+)$/.exec(path);
+  history.replaceState(history.state, '', '/#' + (e ? '/events?open=' + e[1] : path + location.search));
+}
+async function boot() {
+  state.meUnknown = true;
+  renderChrome();
+  if (S.signedHint()) { if (!view().firstElementChild) view().innerHTML = S.skeleton(curKey()); } else getProviders();
+  await Promise.all([refreshMe(), loadThemes()]);
   if (state.me?.theme) { await ensureTheme(state.me.theme); CG.apply(state.me.theme); CG.store(state.me.theme); rememberCustom(state.me.theme); }
   await route();
-  if (state.me && !state.me.theme) {
-    saveTheme(CG.stored() || 'classic', true);
-  }
+  if (state.me && !state.me.theme) saveTheme(CG.stored() || 'classic', true);
+}
+(async () => {
+  normalizePath();
+  await boot();
+  window.CGReady = true;
   setInterval(async () => {
     if (!state.me || document.hidden) return;
     const before = state.unread + state.unreadDm;

@@ -847,6 +847,29 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .sh-body .empty { border: 0; padding: 16px 0; }
 .skel { border-radius: var(--r); background: var(--surface); animation: skel 1.4s ease-in-out infinite; }
 @keyframes skel { 50% { opacity: .55; } }
+/* Заготовки страниц (resilience.js): те же сетки, что у готовой страницы, поэтому контент встаёт на своё место */
+.sk i { display: block; max-width: 100%; }
+.sk .sk-gap { margin-top: 10px; }
+.sk .skel.card-img, .sk .skel.tile { width: 100%; border-radius: var(--r-photo); }
+.sk-tabs { display: flex; gap: 24px; overflow: hidden; padding: 14px 0; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.sk-tabs i { flex: none; }
+.sk-month, .sk-prof, .sk-proc, .sk-row { display: flex; gap: 20px; }
+.sk-month { padding: 20px 0; }
+.sk-prof { align-items: center; padding: 8px 0 24px; }
+.sk-rank { display: flex; gap: 8px; overflow: hidden; margin-bottom: 10px; }
+.sk-rank i { flex: none; }
+.sk-next { display: flex; align-items: center; min-height: 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sk-next + .sk-tabs { padding: 16px 0; }
+.sk-proc { padding: 4px 0 24px; }
+.sk-row { gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.sk-row > i, .sk-month > i, .sk-prof > i, .sk-proc > i { flex: none; }
+.sk-row > div, .sk-month > div, .sk-prof > div, .sk-proc > div, .sk .page-head > div { flex: 1; min-width: 0; }
+.sk-pad { padding: 12px; }
+.sk-post { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 24px; }
+.sk-post > .skel { aspect-ratio: 4 / 5; max-height: 80dvh; width: 100%; }
+@media (max-width: 860px) { .sk-post { grid-template-columns: minmax(0, 1fr); } .sk-proc > i { max-width: 110px; } }
+.sk-acts { margin: 12px 0; }
+.draft-note { margin: 0; }
 .toast {
   pointer-events: none;
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 80; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
@@ -1241,7 +1264,6 @@ button.cd-tile { cursor: pointer; }
 .prof.locked { margin-top: 24px; padding-top: 0; }
 .empty > svg { width: 32px; height: 32px; color: var(--muted); }
 .safety .section h2 { font-size: 1.15rem; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .item.plain { grid-template-columns: minmax(0, 1fr) auto; }
 .rq { padding-inline: 12px; }
 .act > svg { width: 20px; height: 20px; }
@@ -1294,7 +1316,7 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 .wl { display: grid; grid-template-columns: minmax(0, 360px); justify-content: center; align-content: center; gap: 20px; min-height: 100vh; min-height: 100dvh; padding: 24px 20px; }
 
 /* заставка: корона (splash.js). Картинка видна сразу, холст с кадрами ложится поверх неё после загрузки */
-.wl-splash { justify-self: center; align-self: center; width: clamp(150px, 34dvh, 320px); aspect-ratio: 440 / 378; background: url("/splash/crown-still.webp?v=58") center / contain no-repeat; }
+.wl-splash { justify-self: center; align-self: center; width: clamp(150px, 34dvh, 320px); aspect-ratio: 440 / 378; background: url("/splash/crown-still.webp?v=59") center / contain no-repeat; }
 .wl-splash canvas { display: block; width: 100%; height: 100%; opacity: 0; cursor: grab; touch-action: pan-y; }
 .wl-splash canvas:active { cursor: grabbing; }
 .wl-splash.ready { background: none; }
