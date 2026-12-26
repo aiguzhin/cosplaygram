@@ -273,7 +273,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=57" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=58" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -1024,17 +1024,17 @@ const TG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="current
 // Полная «G» по фирменному стилю Google (в самой кнопке Google она рисуется обрезанной)
 const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 // Внизу настоящая кнопка Google, она принимает нажатие; сверху наше оформление, сквозь которое клик проходит
-const G_BTN = `<div class="soc-btn" data-g><div class="g-real notranslate" translate="no"></div><span class="g-face" aria-hidden="true">${G_ICON}<span>Войти через Google</span></span></div>`;
+const googleBtn = (verb) => `<div class="soc-btn" data-g><div class="g-real notranslate" translate="no"></div><span class="g-face" aria-hidden="true">${G_ICON}<span>${verb} через Google</span></span></div>`;
 
 // Кнопки Google и Telegram в контейнере box. link — привязка к уже открытому профилю (в настройках)
-async function mountSocial(box, { after = null, link = false, only = null } = {}) {
+async function mountSocial(box, { after = null, link = false, only = null, verb = 'Войти' } = {}) {
   const pv = await getProviders();
   const want = (k) => pv[k] && (!only || only.includes(k));
   if (!box?.isConnected || (!want('google') && !want('telegram'))) return false;
   social.after = after;
   box.hidden = false;
   const w = Math.max(220, Math.min(400, box.clientWidth || 320));
-  box.innerHTML = `${want('google') ? G_BTN : ''}${want('telegram') ? `<button type="button" class="tg-btn notranslate" translate="no" data-tg style="width:${w}px">${TG_ICON}<span>Войти через Telegram</span></button>` : ''}`;
+  box.innerHTML = `${want('google') ? googleBtn(verb) : ''}${want('telegram') ? `<button type="button" class="tg-btn notranslate" translate="no" data-tg style="width:${w}px">${TG_ICON}<span>${verb} через Telegram</span></button>` : ''}`;
   if (want('telegram')) {
     // своя кнопка вместо виджета Telegram: открывает то же окно входа, но без чёрной рамки вокруг
     const b = $('[data-tg]', box);
@@ -1674,36 +1674,8 @@ function openStory(gi, ii = 0) {
 }
 
 /* ================= стартовый экран ================= */
-// Экран входа для гостя. Слева (на телефоне сверху) — раскройный коврик с выкройками и фото косплееров,
-// справа (на телефоне снизу, под большим пальцем) — вход: сначала кнопки сервисов, почта — на втором шаге.
-// Фото — свободные снимки с Wikimedia Commons из каталога персонажей, авторы названы на странице «Авторы фото».
-// Работ, профилей и сообщений участников тут нет.
-// Экран входа — лист выкроек: три детали разными линиями и одна строчка. Без фотографий людей
-const WL_PIECE = `<svg viewBox="0 0 320 380" aria-hidden="true" focusable="false">
-  <path class="cut" d="M60 30 C 92 44, 128 46, 150 34 L 168 30 C 172 78, 196 104, 238 112 L 262 118 C 254 190, 258 262, 272 346 L 70 352 C 74 286, 62 214, 46 150 C 40 112, 46 70, 60 30 Z"/>
-  <path class="seam" d="M72 46 C 100 58, 128 60, 150 50 L 158 48 C 164 92, 190 120, 232 128 L 248 132 C 242 198, 246 262, 256 334 L 84 338 C 88 280, 78 214, 62 152 C 56 116, 62 80, 72 46 Z"/>
-  <path class="mark" d="M150 352 L 164 230 L 178 352 M120 120 V 300 M112 132 L120 120 L128 132 M112 288 L120 300 L128 288"/>
-</svg>`;
-const WL_SLEEVE = `<svg viewBox="0 0 300 260" aria-hidden="true" focusable="false">
-  <path class="cut" d="M20 200 C 40 120, 90 40, 150 30 C 210 40, 260 120, 280 200 L 240 232 L 60 232 Z"/>
-  <path class="seam" d="M40 196 C 58 128, 100 56, 150 46 C 200 56, 242 128, 260 196 L 232 218 L 68 218 Z"/>
-  <path class="mark" d="M150 70 V 200 M142 82 L150 70 L158 82 M142 188 L150 200 L158 188"/>
-</svg>`;
-// Игла с ниткой один раз прошивает коврик по кривой (меньше 5 секунд) и оставляет строчку.
-// SVG на весь экран (масштабируется вместе с окном). Без анимации, если человек просил меньше движения.
-const WL_PANEL = `<svg viewBox="0 0 280 370" aria-hidden="true" focusable="false">
-  <path class="cut" d="M66 22 H 206 C 214 122, 236 232, 268 332 C 196 354, 84 354, 12 332 C 44 232, 58 122, 66 22 Z"/>
-  <path class="seam" d="M80 38 H 192 C 200 128, 220 228, 248 320 C 186 338, 94 338, 32 320 C 60 228, 72 128, 80 38 Z"/>
-  <path class="mark" d="M136 80 V 290 M128 92 L136 80 L144 92 M128 278 L136 290 L144 278"/>
-</svg>`;
-const WL_STITCH = (moving) => `<svg class="wl-stitch" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-  <defs><mask id="wlRev"><path d="M -60 560 C 170 460, 320 650, 560 610 S 880 470, 1040 590 S 1300 330, 1520 220" fill="none" stroke="#fff" stroke-width="14" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="${moving ? 1000 : 0}">
-    ${moving ? '<animate attributeName="stroke-dashoffset" values="1000;0" dur="4.6s" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .2 1" fill="freeze"/>' : ''}</path></mask></defs>
-  <path id="wlThread" class="thread" mask="url(#wlRev)" d="M -60 560 C 170 460, 320 650, 560 610 S 880 470, 1040 590 S 1300 330, 1520 220"/>
-  ${moving ? `<g class="needle"><g transform="scale(1.7)"><path d="M -58 -1.6 L -4 -1.6 L 6 0 L -4 1.6 L -58 1.6 Z"/><rect x="-54" y="-1" width="9" height="2" rx="1" class="eye"/></g>
-    <animateMotion dur="4.6s" rotate="auto" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines=".4 0 .2 1" fill="freeze"><mpath href="#wlThread"/></animateMotion>
-    <animate attributeName="opacity" values="1;1;0" keyTimes="0;.94;1" dur="4.7s" fill="freeze"/></g>` : ''}
-</svg>`;
+// Экран входа для гостя: сверху заставка (splash.js), под ней вход — сначала кнопки сервисов,
+// почта на втором шаге. На телефоне кнопки внизу, под большим пальцем. Фотографий людей и масок нет.
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const welcomeHash = (mode, { mail = false } = {}) => {
   const q = new URLSearchParams();
@@ -1718,31 +1690,31 @@ async function pageWelcome(mode, { notice = '', mail = false } = {}) {
   const social = !!(pv.google || pv.telegram);
   const step = social && !mail ? 1 : 2;
   const was = Number($('.wl')?.dataset.step || 0);
+  const splashFrom = $('.wl-splash')?.getBoundingClientRect();
   view().innerHTML = `<section class="wl" data-step="${step}">
-    <div class="wl-bg" aria-hidden="true">
-      <span class="wl-piece a">${WL_PIECE}</span><span class="wl-piece b">${WL_SLEEVE}</span><span class="wl-piece c">${WL_PANEL}</span>
-      ${WL_STITCH(!reducedMotion())}
-    </div>
-    <div class="wl-lead"><p class="wl-head">Костюмы от выкройки до сцены</p>
-      <p class="wl-tag">Сообщество косплееров, мастеров и фотографов: работы, заказы, чаты и фестивали.</p></div>
+    ${CGSplash.html()}
     <div class="wl-panel">
       <div class="wl-brand"><h1 class="notranslate" translate="no">Cosplaygram</h1></div>
       ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}
       ${step === 2 && social ? `<a class="wl-back" href="${welcomeHash(mode)}">${ic.back}Другие способы</a>` : ''}
       ${reg ? '<p class="wl-age"><b>Регистрация с 14 лет.</b> Если вам меньше 14, создать аккаунт нельзя.</p>' : ''}
       <div id="wlPanel">${step === 1 ? `<div class="social" id="socBox"></div>
-        <a class="btn block" id="wlMail" href="${welcomeHash(mode, { mail: true })}">${ic.letter}${reg ? 'Зарегистрироваться по почте' : 'Войти через почту'}</a>` : ''}</div>
+        <a class="btn block" id="wlMail" href="${welcomeHash(mode, { mail: true })}">${ic.letter}${reg ? 'Зарегистрироваться по почте' : 'Войти по почте'}</a>` : ''}</div>
       <p class="wl-swap">${reg ? 'Уже есть аккаунт?' : 'Ещё нет аккаунта?'} <a id="wlSwap" href="${welcomeHash(reg ? 'login' : 'register')}">${reg ? 'Войти' : 'Зарегистрироваться'}</a></p>
       <nav class="wl-links" aria-label="Документы и язык"><a href="/privacy" target="_blank" rel="noopener">Конфиденциальность</a><a href="/terms" target="_blank" rel="noopener">Условия</a><a href="/rules" target="_blank" rel="noopener">Правила сообщества</a><a href="/support" target="_blank" rel="noopener">Поддержка</a><button type="button" class="link-btn" data-act="lang">Язык: ${esc(CGLang.name(CGLang.current()))}</button></nav>
     </div>
   </section>`;
-  if (step === 1) mountSocial($('#socBox'), { after: afterAuth, only: null });
+  const splash = $('.wl-splash');
+  state.cleanup = CGSplash.mount(splash, { spin: step === 1 });
+  if (step === 1) mountSocial($('#socBox'), { after: afterAuth, verb: reg ? 'Зарегистрироваться' : 'Войти' });
   else {
     renderAuthPanel($('#wlPanel'), mode);
     if (!isMobile()) $(reg ? '#au-mail' : '#au-user')?.focus({ preventScroll: true });
   }
-  // вперёд — въезд справа, назад — слева
+  // вперёд — въезд справа, назад — слева; заставка переезжает на новое место, а не появляется заново
   if (was && was !== step && !reducedMotion()) {
+    const to = splash.getBoundingClientRect();
+    if (splashFrom?.width && to.width) splash.animate([{ transformOrigin: '0 0', transform: `translate(${splashFrom.left - to.left}px, ${splashFrom.top - to.top}px) scale(${splashFrom.width / to.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
     $('#wlPanel').animate([{ transform: `translateX(${step > was ? 28 : -28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
 }

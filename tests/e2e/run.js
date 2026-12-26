@@ -90,7 +90,8 @@ async function seed(api) {
     check(await p.locator('.header').isHidden() && await p.locator('#topNav a').count() === 0, 'гостю не видны шапка и разделы сайта');
     check(await p.locator('.wl-links a[href="/rules"]').count() === 1 && await p.locator('.wl-links a[href="/privacy"]').count() === 1, 'ссылки на правила и политику');
     check(await p.locator('.wl img').count() === 0 && await p.locator('.wl .logo-mark').count() === 0, 'на экране входа нет фотографий людей и маски');
-    check(await p.locator('.wl-bg .wl-piece').count() === 3, 'фон входа — лист выкроек из трёх деталей');
+    await p.waitForSelector('.wl-splash.ready');
+    check(await p.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(23, 25, 27)', 'экран входа тёмный');
     check(await p.locator('#socBox').count() === 0, 'кнопки Google и Telegram не показываются, если вход через них не настроен');
     for (const h of ['#/forum', '#/people?kind=master', '#/events', '#/plans', '#/u/dana.cos', '#/messages', '#/chat']) {
       await p.goto(U + '/' + h);
@@ -314,6 +315,10 @@ async function seed(api) {
     await p.waitForSelector('#wlMail');
     check(await p.locator('[data-tg]').isVisible() && await p.locator('#authForm').count() === 0, 'первый шаг входа: кнопка сервиса, полей почты нет');
     check(await p.evaluate(() => document.querySelector('#wlMail').getBoundingClientRect().top > innerHeight / 2), 'кнопки входа в нижней половине экрана');
+    await p.waitForSelector('.wl-splash.ready');
+    const frame = () => p.evaluate(() => document.querySelector('.wl-splash canvas').toDataURL().length + document.querySelector('.wl-splash canvas').toDataURL().slice(-4000, -3900));
+    const f1 = await frame(); await p.waitForTimeout(400);
+    check(await frame() !== f1, 'корона на входе вращается');
     await p.click('#wlMail');
     await p.waitForSelector('#authForm');
     check(await p.locator('#au-pass').isVisible(), 'второй шаг: почта и пароль');
