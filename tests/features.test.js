@@ -159,6 +159,61 @@ test('локации: проверки, фильтры по данным, пра
   assert.equal((await api('dina', '/places/' + p.id, null, 'DELETE')).status, 403);
 });
 
+test('фотостудия: фото залов, теги, Instagram; чужие фото не подставить, убранные фото стираются', async () => {
+  const studio = { name: 'Студия проверки', city: 'Алматы', setting: 'studio', bookingUrl: '@test.studio', tags: ['#Готика', 'готика', ' Неон  зал ', 'x'], photos: [{ image: PNG, caption: 'Зал 1' }, { image: PNG, caption: 'Зал 2' }] };
+  assert.match((await api('bota.photo', '/places', { ...studio, photos: [] })).json.error, /фото зала/);
+  assert.match((await api('bota.photo', '/places', { ...studio, bookingUrl: '' })).json.error, /Instagram/);
+  assert.equal((await api('bota.photo', '/places', { ...studio, bookingUrl: 'https://www.instagram.com/p/Cabc/' })).status, 400, 'ссылка на публикацию — не профиль');
+  assert.equal((await api('bota.photo', '/places', { ...studio, photos: Array(13).fill({ image: PNG }) })).status, 400, 'не больше 12 фото');
+  const made = await api('bota.photo', '/places', studio);
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  const p = (await api('dina', '/places/' + made.json.id)).json.place;
+  assert.deepEqual(p.tags, ['готика', 'неон зал']);
+  assert.equal(p.bookingUrl, 'https://www.instagram.com/test.studio');
+  assert.equal(p.access, 'paid');
+  assert.deepEqual(p.photos.map((x) => x.caption), ['Зал 1', 'Зал 2']);
+  // чужое фото по адресу не подставить
+  const other = await api('dina', '/places', { ...studio, name: 'Другая' });
+  const foreign = (await api('dina', '/places/' + other.json.id)).json.place.photos[0].image;
+  assert.equal((await api('bota.photo', '/places/' + p.id, { ...p, photos: [{ image: foreign }] }, 'PUT')).status, 400);
+  // порядок меняется, первое фото — обложка; убранное фото стирается
+  const swap = await api('bota.photo', '/places/' + p.id, { ...p, photos: [p.photos[1]] }, 'PUT');
+  assert.equal(swap.status, 200, JSON.stringify(swap.json));
+  const after = (await api('dina', '/places/' + p.id)).json.place;
+  assert.equal(after.image, p.photos[1].image);
+  assert.equal(after.photos.length, 1);
+  assert.equal((await fetch(U + p.photos[0].image, { headers: { cookie: jars['dina'] } })).status, 404);
+  assert.equal((await api('bota.photo', '/places', { ...studio, name: 'Без протокола', bookingUrl: 'example.kz/zapis' })).status, 200, 'ссылка на сайт вместо Instagram');
+  assert.equal((await api('bota.photo', '/places', { name: 'Старый тип', city: 'Алматы', setting: 'indoor', description: 'Описание места длиннее двадцати знаков' })).status, 200);
+  assert.ok(!(await api('dina', '/places')).json.places.some((x) => x.setting === 'indoor'), 'типа «в помещении» больше нет');
+});
+
+test('мероприятие: уведомление, когда открылись заявки и появилось расписание', async () => {
+  const base = { title: 'Фест с новостями', type: 'festival', date: '2099-04-17', apply: 'soon', tickets: 'soon' };
+  const { id } = (await api('bota.photo', '/events', base)).json;
+  assert.equal((await api('dina', `/events/${id}/watch`, { on: true })).json.watching, true);
+  assert.equal((await api('dina', `/events/${id}/watch`, { on: true })).json.watching, true, 'повтор не ломает подписку');
+  await api('ali.cos', `/events/${id}/watch`, { on: true });
+  await api('ali.cos', `/events/${id}/watch`, { on: false });
+  assert.equal((await api('bota.photo', '/events/' + id)).json.event.watchCount, 1);
+  assert.equal((await api('dina', '/events/' + id)).json.event.watchCount, 0, 'число ждущих видит только автор');
+  const news = async (who) => (await api(who, '/notifications')).json.items.filter((n) => n.type === 'event' && n.eventId === id);
+  await api('bota.photo', '/events/' + id, { ...base, note: 'Поправили описание' }, 'PUT');
+  assert.equal((await news('dina')).length, 0, 'обычная правка не присылает уведомление');
+  await api('bota.photo', '/events/' + id, { ...base, apply: 'open', applyUrl: 'https://example.kz/f?utm_source=ig' }, 'PUT');
+  assert.equal((await api('dina', '/events/' + id)).json.event.applyUrl, 'https://example.kz/f');
+  await api('bota.photo', '/events/' + id, { ...base, apply: 'open', schedule: [{ time: '12:00', title: 'Дефиле' }], startTime: '11:00' }, 'PUT');
+  const got = await news('dina');
+  assert.equal(got.length, 1, 'непрочитанное уведомление дополняется, а не дублируется');
+  assert.deepEqual(got[0].note.split(','), ['apply', 'time', 'schedule']);
+  assert.equal((await news('ali.cos')).length, 0, 'отписавшемуся не приходит');
+  // страница, открытая до обновления сайта, не присылает заявки — они остаются
+  await api('bota.photo', '/events/' + id, { title: base.title, type: 'festival', date: base.date }, 'PUT');
+  assert.equal((await api('dina', '/events/' + id)).json.event.apply, 'open');
+  await api('bota.photo', '/events/' + id, null, 'DELETE');
+  assert.equal((await news('dina')).length, 0, 'уведомление об удалённом мероприятии убрано');
+});
+
 test('прокат и барахолка: поля по типу, проверки, статусы', async () => {
   const sale = { kind: 'sale', title: 'Парик Фрирен', city: 'Астана', price: 12000, condition: 'like_new', delivery: ['meet', 'post'], images: [PNG], category: 'wig' };
   assert.equal((await api('ali.cos', '/listings', { ...sale, images: [] })).status, 400, 'нужно фото');

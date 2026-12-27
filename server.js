@@ -23,6 +23,7 @@ const SOURCES = ['anime', 'manga', 'book', 'film', 'game', 'original'];
 const EVENT_TYPES = ['festival', 'contest', 'battle', 'shoot', 'event', 'party', 'meetup', 'workshop'];
 const EVENT_RULES = ['fixed', 'may_change', 'preliminary'];
 const EVENT_STATUSES = ['', 'open', 'closed', 'postponed', 'cancelled'];
+const EVENT_STATES = ['', 'soon', 'open', 'closed']; // заявки и билеты
 const SOCIALS = ['instagram', 'tiktok', 'telegram', 'vk', 'youtube'];
 const ACH_KINDS = ['place', 'jury', 'guest', 'organizer', 'other'];
 const CURRENCIES = ['KZT', 'RUB', 'UZS', 'KGS', 'USD', 'EUR'];
@@ -297,8 +298,8 @@ async function main() {
     if (type === 'like' || type === 'follow')
       await q('DELETE FROM notifications WHERE user_id = $1 AND actor_id = $2 AND type = $3 AND post_id IS NOT DISTINCT FROM $4', [userId, actorId, type, extra.postId || null]);
     await q(
-      'INSERT INTO notifications (id, user_id, actor_id, type, post_id, thread_id, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [newId(), userId, actorId, type, extra.postId || null, extra.threadId || null, now()]
+      'INSERT INTO notifications (id, user_id, actor_id, type, post_id, thread_id, event_id, note, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [newId(), userId, actorId, type, extra.postId || null, extra.threadId || null, extra.eventId || null, extra.note || '', now()]
     );
   }
 
@@ -1273,6 +1274,8 @@ async function main() {
   const EVENT_SQL = `SELECT e.*, (SELECT count(*)::int FROM event_going g WHERE g.event_id = e.id) AS going_count,
        (SELECT count(*)::int FROM event_results x WHERE x.event_id = e.id) AS results_count,
        EXISTS (SELECT 1 FROM event_going g WHERE g.event_id = e.id AND g.user_id = $1) AS going,
+       EXISTS (SELECT 1 FROM event_watch w WHERE w.event_id = e.id AND w.user_id = $1) AS watching,
+       (SELECT count(*)::int FROM event_watch w WHERE w.event_id = e.id AND e.author_id = $1) AS watch_count,
        u.username AS author_username
      FROM events e LEFT JOIN users u ON u.id = e.author_id`;
   const jsonArr = (t) => { try { const a = JSON.parse(t || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
@@ -1287,6 +1290,8 @@ async function main() {
     startTime: e.start_time, endTime: e.end_time, durationMin: e.duration_min, rulesMode: e.rules_mode || 'fixed',
     rulesUrl: stripTracking(e.rules_url), schedule: jsonArr(e.schedule), conditions: e.conditions, capacity: e.capacity, status: e.status || '',
     cover: imgUrl(e.cover_id),
+    apply: e.apply_state, applyUrl: stripTracking(e.apply_url), tickets: e.tickets_state, ticketsUrl: stripTracking(e.tickets_url),
+    watching: e.watching, watchCount: e.watch_count, // сколько человек ждут новостей — видит только автор
   });
   app.get('/api/events', wrap(async (req, res) => {
     const rows = await q(`${EVENT_SQL} ORDER BY e.date`, [req.user?.id || '']);
@@ -1314,6 +1319,35 @@ async function main() {
     const { n } = await one('SELECT count(*)::int AS n FROM event_going WHERE event_id = $1', [req.params.id]);
     res.json({ going: !del.length, goingCount: n, capacity: e.capacity });
   }));
+  // «Сообщить, когда откроют»: уведомим, когда автор мероприятия откроет заявки или билеты, объявит время или расписание
+  app.post('/api/events/:id/watch', auth, wrap(async (req, res) => {
+    if (!(await one('SELECT 1 AS ok FROM events WHERE id = $1', [req.params.id]))) throw new HttpError(404, 'Мероприятие не найдено');
+    const on = req.body.on !== false;
+    if (on) await q('INSERT INTO event_watch (event_id, user_id, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [req.params.id, req.user.id, now()]);
+    else await q('DELETE FROM event_watch WHERE event_id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    res.json({ watching: on });
+  }));
+  // Что нового появилось после правки: коды для уведомления
+  function eventNews(old, v) {
+    const news = [];
+    if (v.status !== old.status && ['cancelled', 'postponed'].includes(v.status)) return [v.status];
+    if (v.apply_state === 'open' && old.apply_state !== 'open') news.push('apply');
+    if (v.tickets_state === 'open' && old.tickets_state !== 'open') news.push('tickets');
+    if (v.status === 'open' && old.status !== 'open') news.push('reg');
+    if (v.date !== old.date || v.date_end !== old.date_end || v.date_mode !== old.date_mode) news.push('date');
+    if (v.start_time && !old.start_time) news.push('time');
+    if (v.schedule !== '[]' && jsonArr(old.schedule).length === 0) news.push('schedule');
+    return news;
+  }
+  async function tellWatchers(eventId, actorId, news) {
+    if (!news.length) return;
+    for (const { user_id: uid } of await q('SELECT user_id FROM event_watch WHERE event_id = $1 AND user_id <> $2', [eventId, actorId])) {
+      // непрочитанное уведомление об этом же мероприятии дополняем, а не присылаем второе
+      const fresh = await one("SELECT id, note FROM notifications WHERE user_id = $1 AND event_id = $2 AND type = 'event' AND read = FALSE", [uid, eventId]);
+      if (fresh) await q('UPDATE notifications SET note = $2, created_at = $3 WHERE id = $1', [fresh.id, [...new Set([...fresh.note.split(','), ...news])].filter(Boolean).join(','), now()]);
+      else await notify(uid, actorId, 'event', { eventId, note: news.join(',') });
+    }
+  }
   // Новая картинка приходит как data:…; адрес уже сохранённой обложки (/img/…) в запросе правки — не замена
   const isNewImage = (v) => typeof v === 'string' && v.startsWith('data:');
   // Поля формы мероприятия — одна проверка для создания и редактирования
@@ -1350,6 +1384,9 @@ async function main() {
     if (b.link && !link) throw new HttpError(400, 'Ссылка на сайт мероприятия должна начинаться с https://');
     const rulesUrl = b.rulesUrl ? safeHttpUrl(clean(b.rulesUrl, 600)) : '';
     if (b.rulesUrl && !rulesUrl) throw new HttpError(400, 'Ссылка на правила должна начинаться с https://');
+    // ссылка нужна только открытым заявкам и билетам, но храним её и до открытия
+    const page = (k, what) => { const u = b[k] ? stripTracking(clean(b[k], 600)) : ''; if (b[k] && !u) throw new HttpError(400, `Ссылка на ${what} должна начинаться с https://`); return u; };
+    const applyUrl = page('applyUrl', 'заявку'), ticketsUrl = page('ticketsUrl', 'билеты');
     const capacity = b.capacity === '' || b.capacity == null ? 0 : Math.round(Number(b.capacity));
     if (!Number.isFinite(capacity) || capacity < 0 || capacity > 100000) throw new HttpError(400, 'Лимит участников — число от 1 до 100 000 или пусто');
     return {
@@ -1357,6 +1394,8 @@ async function main() {
       type: EVENT_TYPES.includes(b.type) ? b.type : 'festival', city: clean(b.city, 40), place: clean(b.place, 120), link, note: clean(b.note, 300),
       rules_mode: EVENT_RULES.includes(b.rulesMode) ? b.rulesMode : 'fixed', rules_url: rulesUrl, schedule: JSON.stringify(schedule),
       conditions: clean(b.conditions, 1500), capacity, status: EVENT_STATUSES.includes(b.status) ? b.status : '',
+      apply_state: EVENT_STATES.includes(b.apply) ? b.apply : '', apply_url: applyUrl,
+      tickets_state: EVENT_STATES.includes(b.tickets) ? b.tickets : '', tickets_url: ticketsUrl,
     };
   }
   app.post('/api/events', auth, wrap(async (req, res) => {
@@ -1373,10 +1412,12 @@ async function main() {
   }));
   // Изменить может автор мероприятия или модератор. Записавшиеся остаются; если новый лимит меньше — новых не берём
   app.put('/api/events/:id', auth, wrap(async (req, res) => {
-    const e = await one('SELECT author_id, cover_id FROM events WHERE id = $1', [req.params.id]);
+    const e = await one('SELECT * FROM events WHERE id = $1', [req.params.id]);
     if (!e) throw new HttpError(404, 'Мероприятие не найдено');
     if (e.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Изменить можно только своё мероприятие');
     const v = eventInput(req.body);
+    // страница, открытая до обновления сайта, не присылает заявки и билеты — не стираем их
+    if (!('apply' in req.body)) for (const k of ['apply_state', 'apply_url', 'tickets_state', 'tickets_url']) delete v[k];
     // обложка: новая картинка заменяет прежнюю, coverRemove убирает; иначе остаётся как была
     const cover = isNewImage(req.body.cover) ? { cover_id: await saveImage(req.body.cover, req.user.id) } : req.body.coverRemove ? { cover_id: '' } : {};
     const cols = { ...v, ...cover, updated_at: now(), ...('country' in req.body ? { country: COUNTRIES.valid(req.body.country) } : {}), ...(isAdmin(req) && 'major' in req.body ? { major: !!req.body.major } : {}) };
@@ -1384,6 +1425,8 @@ async function main() {
     await q(`UPDATE events SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => cols[k])]);
     if ('cover_id' in cover && e.cover_id && !e.cover_id.startsWith('/')) await q('DELETE FROM images WHERE id = $1', [e.cover_id]);
     const row = await one(`${EVENT_SQL} WHERE e.id = $2`, [req.user.id, req.params.id]);
+    // о прошедшем мероприятии сообщать уже не о чем (сутки запаса — на разницу часовых поясов)
+    if (Date.parse(eventView(row).lastDate) > now() - 2 * 864e5) await tellWatchers(row.id, req.user.id, eventNews(e, { ...e, ...cols }));
     res.json({ event: eventView(row) });
   }));
   app.post('/api/admin/events/:id/major', auth, admin, wrap(async (req, res) => {
@@ -1427,6 +1470,7 @@ async function main() {
     if (!e) throw new HttpError(404, 'Мероприятие не найдено');
     if (e.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Удалить можно только своё мероприятие');
     await q('DELETE FROM events WHERE id = $1', [req.params.id]);
+    await q('DELETE FROM notifications WHERE event_id = $1', [req.params.id]);
     if (e.cover_id && !e.cover_id.startsWith('/')) await q('DELETE FROM images WHERE id = $1', [e.cover_id]);
     res.json({ ok: true });
   }));
@@ -1787,17 +1831,18 @@ async function main() {
   // ----- уведомления -----
   app.get('/api/notifications', auth, wrap(async (req, res) => {
     const rows = await q(
-      `SELECT n.*, ${authorCols()}, t.title AS thread_title,
+      `SELECT n.*, ${authorCols()}, t.title AS thread_title, e.title AS event_title,
          (SELECT pi.image_id FROM post_images pi WHERE pi.post_id = n.post_id AND pi.idx = 0) AS post_image
        FROM notifications n JOIN users u ON u.id = n.actor_id
        LEFT JOIN threads t ON t.id = n.thread_id
+       LEFT JOIN events e ON e.id = n.event_id
        WHERE n.user_id = $1 ORDER BY n.created_at DESC LIMIT 60`,
       [req.user.id]
     );
     res.json({
       items: rows.map((n) => ({
         id: n.id, type: n.type, read: n.read, createdAt: n.created_at, postId: n.post_id, threadId: n.thread_id,
-        threadTitle: n.thread_title, postImage: imgUrl(n.post_image), actor: userView(n, 'a_'),
+        threadTitle: n.thread_title, eventId: n.event_id, eventTitle: n.event_title, note: n.note, postImage: imgUrl(n.post_image), actor: userView(n, 'a_'),
       })),
     });
   }));

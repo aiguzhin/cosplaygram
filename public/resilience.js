@@ -25,6 +25,7 @@ window.CGStable = (() => {
     p: () => `<div class="sk-post"><i class="skel"></i><div>${bar('60%', 40)}${bar('80%', 20, 'sk-gap')}${bar('50%', 14, 'sk-gap')}</div></div>`,
     saved: () => `${head}<div class="tiles">${times(8, '<i class="skel tile"></i>')}</div>`,
     market: () => `${head}${tabs}<div class="tiles">${times(8, '<i class="skel tile"></i>')}</div>`,
+    places: () => `${head}${tabs}<div class="places">${times(6, `<div><i class="skel pl-img"></i>${bar('60%', 18, 'sk-gap')}${bar('40%', 14, 'sk-gap')}</div>`)}</div>`,
     messages: () => `<div class="msgr"><div class="convs"><div class="sk-pad">${times(6, row)}</div></div><section class="thread"></section></div>`,
     people: () => `${head}${tabs}<div class="sk-acts">${bar('100%', 44)}</div><div>${times(7, row)}</div>`,
     notifications: () => `${bar('min(220px,60%)', 32)}<div class="sk-acts">${times(8, row)}</div>`,

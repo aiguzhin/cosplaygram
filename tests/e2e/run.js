@@ -460,6 +460,54 @@ async function seed(api) {
       await c.close();
     }
 
+    // ---- фотостудии: форма с фото залов, поиск по тегу, запись; подписка на мероприятие
+    {
+      const c = await ctxFor({ width: 390, height: 844 }, { serviceWorkers: 'block' });
+      const [n, ...v] = jars['dana.cos'].split('=');
+      await c.addCookies([{ name: n, value: v.join('='), url: U }]);
+      const p = await c.newPage();
+      const perr = [];
+      p.on('pageerror', (e) => perr.push(e.message));
+      await p.addInitScript(() => { try { localStorage.setItem('cg-onboard', '1'); } catch {} });
+      await p.goto(U + '/#/places');
+      await p.waitForSelector('#plAdd');
+      check((await p.locator('.filters a').allTextContents()).join('|') === 'Все|Фотостудии|На улице', 'разделы локаций: без «В помещении»');
+      await p.locator('#plAdd').click();
+      const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.locator('[data-ppadd]').click()]);
+      const dir = path.join(__dirname, '../../public/chars');
+      await fc.setFiles(fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).slice(0, 3).map((f) => path.join(dir, f)));
+      await p.waitForFunction(() => document.querySelectorAll('.pp-item img').length === 3);
+      check(true, 'за один раз выбираются несколько фото');
+      await p.locator('[data-ppcap="0"]').fill('Готический зал');
+      await p.locator('#pl-n').fill('Проверочная студия');
+      await p.locator('#pl-c').fill('Алматы');
+      await p.locator('#pl-b').fill('@proverka.studio');
+      await p.locator('[data-tag="готика"]').click();
+      await p.locator('#plB').click();
+      await p.waitForSelector('.pl-gal');
+      check(await p.locator('.pl-gal img').count() === 3 && await p.locator('.pl-acts a.primary').getAttribute('href') === 'https://www.instagram.com/proverka.studio', 'страница студии: залы и запись в Instagram');
+      await p.locator('.pl-gal button').first().click();
+      check(/Готический зал/.test(await p.locator('.pv-cap').textContent()), 'фото открывается во весь экран с названием зала');
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(200);
+      await p.goto(U + '/#/places?t=' + encodeURIComponent('готика'));
+      await p.waitForSelector('.place');
+      check(await p.locator('.place').count() === 1, 'студия находится по тегу');
+      await p.locator('#plQ').fill('пляж');
+      check(await p.locator('.place').count() === 0, 'поиск отсеивает неподходящее');
+      check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'локации: нет боковой прокрутки');
+      const ev = (await api('timur.foto', '/events', { title: 'Фест без заявок', type: 'festival', date: '2099-05-01', apply: 'soon' })).json;
+      await p.goto(U + '/#/events/' + ev.id);
+      await p.locator('[data-watch]').click();
+      await p.waitForSelector('[data-watch][aria-pressed="true"]');
+      await api('timur.foto', '/events/' + ev.id, { title: 'Фест без заявок', type: 'festival', date: '2099-05-01', apply: 'open' }, 'PUT');
+      await p.goto(U + '/#/notifications');
+      await p.waitForSelector('.item');
+      check(/Фест без заявок.*открылся приём заявок/s.test(await p.locator('.item').first().textContent()), 'приходит уведомление об открытии заявок');
+      check(perr.length === 0, `студии и подписка без ошибок в консоли (${perr[0] || ''})`);
+      await c.close();
+    }
+
     // ---- данные: копия и удаление профиля (вымышленный участник во временной базе)
     const exp = await fetch(U + '/api/me/export', { headers: { cookie: jars['aru.wigs'] } });
     const data = await exp.json();

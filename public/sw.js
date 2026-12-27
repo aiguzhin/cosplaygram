@@ -1,10 +1,10 @@
 // Cosplaygram service worker: сайт можно установить на телефон, без интернета открывается оболочка, а не пустая страница.
 // Файлы с версией (?v=NN) и шрифты берём из кэша: они не меняются. Страницу — сначала из сети.
 // Запросы к API, фото участников, голосовые, видео и музыка не кэшируются.
-const CACHE = 'cg-v59';
-const SHELL = ['/', '/styles.css?v=59', '/fonts/fonts.css?v=59', '/themes.js?v=59', '/resilience.js?v=59', '/countries.js?v=59', '/i18n.js?v=59',
-  '/shared/urls.js?v=59', '/shared/names.js?v=59', '/shared/search.js?v=59', '/splash.js?v=59', '/splash/crown-still.webp?v=59', '/app.js?v=59', '/safety.js?v=59', '/video.js?v=59', '/catalog.js?v=59',
-  '/favicon.svg?v=59', '/icon-192.png', '/fonts/dela-gothic-one-cyrillic-400-normal.woff2', '/fonts/geologica-cyrillic-wght-normal.woff2'];
+const CACHE = 'cg-v60';
+const SHELL = ['/', '/styles.css?v=60', '/fonts/fonts.css?v=60', '/themes.js?v=60', '/resilience.js?v=60', '/countries.js?v=60', '/i18n.js?v=60',
+  '/shared/urls.js?v=60', '/shared/names.js?v=60', '/shared/search.js?v=60', '/splash.js?v=60', '/splash/crown-still.webp?v=60', '/app.js?v=60', '/safety.js?v=60', '/video.js?v=60', '/catalog.js?v=60',
+  '/favicon.svg?v=60', '/icon-192.png', '/fonts/dela-gothic-one-cyrillic-400-normal.woff2', '/fonts/geologica-cyrillic-wght-normal.woff2'];
 const NAV_WAIT = 6000; // мс: если сеть есть, но почти не отвечает, показываем сохранённую оболочку
 
 self.addEventListener('install', (e) => {

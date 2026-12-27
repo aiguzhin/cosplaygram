@@ -221,6 +221,8 @@ const ic = {
   eyeOff: I('<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   send: I('<path d="M4 12h15M13 6l6 6-6 6"/>'),
   tag: I('<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.3 6.3a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/>'),
+  ticket: I('<path d="M4 6h16v3.5a2.5 2.5 0 0 0 0 5V18H4v-3.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 6v12" stroke-dasharray="2 2.4"/>'),
+  form: I('<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 11h6.5M9 15h4"/>'),
   clock: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   video: I('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/>'),
   mic: I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/>'),
@@ -311,7 +313,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=59" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=60" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -2855,10 +2857,13 @@ async function pageNotifications() {
       // уведомления от Cosplaygram: безопасность аккаунта и решения модераторов
       if (SYS_NOTES[n.type]) return `<a class="item sys-note" href="${n.type.startsWith('sec_link') || n.type === 'sec_unlinked' ? '#/settings' : '#/safety'}"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.shield}</span>
         <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>Cosplaygram</b> ${SYS_NOTES[n.type]}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
+      // новости мероприятия, за которым человек попросил следить
+      if (n.type === 'event') return `<a class="item" href="${n.eventTitle ? '#/events/' + n.eventId : '#/events'}"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.calendar}</span>
+        <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.eventTitle || 'Мероприятие')}</b>: ${eventNewsText(n.note) || 'есть изменения'}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
       const inner = `${ava(n.actor, 42)}<span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.actor?.name)}</b> ${NTEXT[n.type] || ''}${n.threadTitle ? ` «${esc(n.threadTitle)}»` : ''}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span>
         ${n.postImage ? `<img class="thumb" src="${esc(S.thumb(n.postImage, 160))}" alt="" loading="lazy" decoding="async">` : '<span></span>'}`;
       return n.postId ? `<button class="item" data-open="${n.postId}">${inner}</button>` : `<a class="item" href="${n.type === 'review' ? userLink(state.me) : n.type.startsWith('order') ? '#/orders' : n.threadId ? '#/forum/' + n.threadId : userLink(n.actor)}">${inner}</a>`;
-    }).join('') || '<div class="empty"><h2>Пока тихо</h2><p>Здесь появятся отметки, комментарии, подписки и ответы на форуме.</p></div>'}</div></div>`;
+    }).join('') || '<div class="empty"><h2>Пока тихо</h2><p>Здесь появятся отметки, комментарии, подписки, ответы на форуме и новости мероприятий, за которыми вы следите.</p></div>'}</div></div>`;
   bindCards(view());
   if (state.unread) { await api('/notifications/read', { method: 'POST' }).catch(() => {}); state.unread = 0; renderChrome(); }
 }
@@ -2962,6 +2967,31 @@ async function pageThread(id) {
 const TYPES = { festival: 'Фестиваль', contest: 'Соревнование', battle: 'Баттл', shoot: 'Съёмка', event: 'Ивент', party: 'Вечеринка', meetup: 'Сходка', workshop: 'Мастер-класс' };
 const RULES = { fixed: ['Правила окончательные', 'Регламент утверждён и меняться не будет.'], may_change: ['Возможны изменения', 'Организатор может поменять детали — следите за обновлениями.'],
   preliminary: ['Предварительная программа', 'Программа ещё уточняется.'] };
+// Заявки участников и билеты: что известно на сейчас
+const APPLY = { '': 'Не указано', soon: 'Ещё не открыты', open: 'Открыты', closed: 'Закрыты' };
+const TICKETS = { '': 'Не указано', soon: 'Ещё не продаются', open: 'В продаже', closed: 'Распроданы' };
+// Чего посетители ещё ждут от мероприятия. По этому списку решаем, предлагать ли уведомление
+function eventWaits(e, st) {
+  if (st.past || e.status === 'cancelled') return [];
+  const is = (...t) => t.includes(e.type);
+  return [
+    (e.apply === 'soon' || (!e.apply && is('festival', 'contest', 'battle'))) && 'заявки',
+    (e.tickets === 'soon' || (!e.tickets && is('festival', 'party'))) && 'билеты',
+    !e.startTime && 'время',
+    !e.schedule.length && is('festival', 'contest', 'battle', 'event', 'workshop') && 'расписание',
+  ].filter(Boolean);
+}
+const watchText = (on, waits) => (on ? ic.check + 'Сообщим об изменениях' : ic.bell + (waits.some((w) => w === 'заявки' || w === 'билеты') ? 'Сообщить, когда откроют' : 'Сообщить об изменениях'));
+const watchBtn = (e, st) => {
+  const waits = eventWaits(e, st);
+  // автору не нужно: он меняет мероприятие сам
+  if (e.authorId && e.authorId === state.me?.id) return '';
+  if (!waits.length && (!e.watching || st.past)) return '';
+  return `<button class="btn sm ${e.watching ? 'on' : ''}" data-watch="${e.id}" aria-pressed="${!!e.watching}">${watchText(e.watching, waits)}</button>`;
+};
+// Что изменилось — для уведомления: «открылся приём заявок, появилось расписание»
+const EV_NEWS = { apply: 'открылся приём заявок', tickets: 'билеты поступили в продажу', reg: 'открылась регистрация', date: 'изменилась дата', time: 'объявлено время', schedule: 'появилось расписание', postponed: 'мероприятие перенесено', cancelled: 'мероприятие отменено' };
+const eventNewsText = (note) => String(note || '').split(',').map((k) => EV_NEWS[k]).filter(Boolean).join(', ');
 const EV_STATUS = { '': 'По датам (автоматически)', open: 'Регистрация открыта', closed: 'Регистрация закрыта', postponed: 'Перенесено', cancelled: 'Отменено' };
 const PLACES = ['Гран-при', '1 место', '2 место', '3 место', 'Спецприз', 'Победитель'];
 function downloadIcs(e) {
@@ -3065,6 +3095,16 @@ function bindEventActions(root, events, after = () => route()) {
       if (r.going) toast(e.capacity ? 'Вы записаны. Добавьте мероприятие в календарь, чтобы не забыть' : 'Вы идёте. Добавьте мероприятие в календарь, чтобы не забыть');
     } catch (x) { toast(x.message); }
   })));
+  $$('[data-watch]', root).forEach((b) => (b.onclick = () => requireAuth(async () => {
+    const e = events.find((x) => x.id === b.dataset.watch);
+    try {
+      e.watching = (await api(`/events/${e.id}/watch`, { body: { on: !e.watching } })).watching;
+      b.classList.toggle('on', e.watching);
+      b.setAttribute('aria-pressed', String(e.watching));
+      b.innerHTML = watchText(e.watching, eventWaits(e, eventStatus(e, todayLocal())));
+      toast(e.watching ? 'Пришлём уведомление на сайте' : 'Больше не сообщаем об этом мероприятии');
+    } catch (x) { toast(x.message); }
+  })));
   $$('[data-results]', root).forEach((b) => (b.onclick = () => { const e = events.find((x) => x.id === b.dataset.results); openResults(e, !!state.me && (state.me.id === e.authorId || isMod(state.me))); }));
   $$('[data-major]', root).forEach((b) => (b.onclick = async () => { await api(`/admin/events/${b.dataset.major}/major`, { method: 'POST' }); after(); }));
   $$('[data-edite]', root).forEach((b) => (b.onclick = () => openEventForm(events.find((x) => x.id === b.dataset.edite))));
@@ -3088,7 +3128,7 @@ function eventPoster(e, today) {
   const st = eventStatus(e, today);
   const where = [e.place, e.city, C.name(e.country)].filter(Boolean).join(', ');
   const tm = timeText(e);
-  const pills = `${e.status === 'open' && !st.past ? '<span class="pill ok-pill">Регистрация открыта</span>' : e.status === 'closed' && !st.past ? '<span class="pill">Регистрация закрыта</span>' : ''}${e.rulesMode !== 'fixed' ? `<span class="pill">${RULES[e.rulesMode][0]}</span>` : ''}${e.major ? '<span class="pill major-pill">Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}`;
+  const pills = `${e.apply === 'open' && !st.past ? '<span class="pill ok-pill">Приём заявок открыт</span>' : ''}${e.tickets === 'open' && !st.past ? '<span class="pill ok-pill">Билеты в продаже</span>' : ''}${e.status === 'open' && !st.past ? '<span class="pill ok-pill">Регистрация открыта</span>' : e.status === 'closed' && !st.past ? '<span class="pill">Регистрация закрыта</span>' : ''}${e.rulesMode !== 'fixed' ? `<span class="pill">${RULES[e.rulesMode][0]}</span>` : ''}${e.major ? '<span class="pill major-pill">Крупный фестиваль</span>' : ''}${e.demo ? '<span class="pill">Пример</span>' : ''}`;
   return `<article class="ev ${e.major ? 'major' : ''} ${st.past ? 'is-past' : ''} ${st.off ? 'is-off' : ''} ${e.cover ? 'has-cover' : ''}" aria-label="${esc(e.title)}, ${esc(whenText(e))}, ${st.text}">
     ${e.cover ? `<a class="ev-cover" href="#/events/${e.id}" tabindex="-1" aria-hidden="true"><img ${S.srcAttrs(e.cover, '(max-width: 719px) 100vw, 280px', esc)} alt="" loading="lazy" decoding="async"></a>` : ''}
     <div class="ev-main">${eventStub(e, st)}
@@ -3099,7 +3139,7 @@ function eventPoster(e, today) {
         ${e.note ? `<p class="small ev-note">${linkifyNote(e.note)}</p>` : ''}
         ${pills ? `<p class="ev-pills">${pills}</p>` : ''}
         ${e.capacity && !st.past ? `<p class="small ev-seats" data-seats="${e.id}">${seatsText(e)}</p>` : ''}</div>
-      <div class="acts">${goBtn(e, st)}
+      <div class="acts">${goBtn(e, st)}${watchBtn(e, st)}
         ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
         ${st.past || e.resultsCount ? `<button class="btn sm ${st.past ? 'primary' : ''}" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
         ${isMod(state.me) ? `<button class="btn sm ghost" data-major="${e.id}">${e.major ? 'Снять «крупный»' : 'Отметить крупным'}</button>` : ''}
@@ -3177,6 +3217,9 @@ async function pageEvent(id) {
   const tm = timeText(e);
   const byDay = e.schedule.some((x) => x.day);
   const sched = e.schedule.map((x) => `<li><span class="num">${esc(x.time || '—')}</span><span>${byDay && x.day ? `<small class="muted">${esc(shortDate(x.day))}</small>` : ''}${esc(x.title)}</span></li>`).join('');
+  const waits = eventWaits(e, st), soon = (w) => waits.includes(w), none = '<dd class="is-none">Пока не объявлено</dd>';
+  const stateFact = (name, dict, value, url, action, waiting) => (!value ? (waiting ? `<div><dt>${name}</dt>${none}</div>` : '')
+    : `<div><dt>${name}</dt><dd>${dict[value]}${value === 'open' && url && !st.past ? `<small><a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow">${action}: ${esc(CGUrls.displayHost(url))}</a></small>` : ''}</dd></div>`);
   view().innerHTML = `<div class="narrow ev-page"><a class="btn ghost sm ev-back" href="#/events">${ic.back}Все мероприятия</a>
     ${e.cover ? `<img class="ev-hero" src="${esc(e.cover)}" alt="Обложка: ${esc(e.title)}">` : ''}
     ${eventStub(e, st)}
@@ -3184,16 +3227,20 @@ async function pageEvent(id) {
     ${e.major ? '<p class="ev-pills"><span class="pill major-pill">Крупный фестиваль</span></p>' : ''}
     <dl class="ev-facts">
       <div><dt>${ic.calendar}Когда</dt><dd>${esc(whenText(e))}${e.dateMode === 'options' ? '<small>Организатор выберет одну из дат и сообщит</small>' : ''}</dd></div>
-      ${tm ? `<div><dt>${ic.clock}Время</dt><dd>${esc(tm)}<small>Местное время площадки</small></dd></div>` : ''}
+      ${tm ? `<div><dt>${ic.clock}Время</dt><dd>${esc(tm)}<small>Местное время площадки</small></dd></div>` : soon('время') ? `<div><dt>${ic.clock}Время</dt>${none}</div>` : ''}
       ${where ? `<div><dt>${ic.pin}Где</dt><dd>${flag(e.country) ? flag(e.country) + ' ' : ''}${esc(where)}</dd></div>` : ''}
       <div><dt>${ic.users}Участники</dt><dd><span data-seats="${e.id}">${e.capacity ? seatsText(e) : `Записались ${e.goingCount}`}</span>${e.capacity ? '' : '<small>Без лимита мест</small>'}</dd></div>
+      ${stateFact(ic.form + 'Заявки на участие', APPLY, e.apply, e.applyUrl, 'Подать заявку', soon('заявки'))}
+      ${stateFact(ic.ticket + 'Билеты', TICKETS, e.tickets, e.ticketsUrl, 'Купить билет', soon('билеты'))}
+      ${soon('расписание') ? `<div><dt>${ic.calendar}Расписание</dt>${none}</div>` : ''}
     </dl>
-    <div class="acts" style="margin:14px 0 20px">${goBtn(e, st)}
+    <div class="acts" style="margin:14px 0 20px">${goBtn(e, st)}${watchBtn(e, st)}
       ${st.past || st.off ? '' : `<button class="btn sm ghost" data-ics="${e.id}">${ic.calendar}В календарь</button>`}
       ${e.link ? `<a class="btn sm ghost" href="${esc(e.link)}" target="_blank" rel="noopener noreferrer nofollow">${ic.link}Сайт мероприятия</a>` : ''}
       ${st.past || e.resultsCount ? `<button class="btn sm" data-results="${e.id}">${ic.trophy}Итоги${e.resultsCount ? ' · ' + e.resultsCount : ''}</button>` : ''}
       <button class="btn sm ghost" id="evShare">${ic.share}Поделиться</button>
       ${own ? `<button class="btn sm ghost" data-edite="${e.id}">${ic.edit}Изменить</button><button class="btn sm ghost danger" data-dele="${e.id}">${ic.trash}Удалить</button>` : ''}</div>
+    ${own && e.watchCount && waits.length ? `<p class="notice">${e.watchCount} ${plural(e.watchCount, 'человек ждёт', 'человека ждут', 'человек ждут')} новостей. Откроете заявки или билеты, добавите время или расписание — нажмите «Изменить» и отметьте это, уведомления уйдут сами.</p>` : ''}
     ${e.status === 'cancelled' ? '<p class="notice">Организатор отменил мероприятие.</p>' : e.status === 'postponed' ? '<p class="notice">Организатор перенёс мероприятие. Новая дата появится здесь.</p>' : ''}
     ${e.note ? `<section class="ev-sec"><h2 class="h4">О мероприятии</h2><p>${linkifyNote(e.note)}</p></section>` : ''}
     ${e.schedule.length ? `<section class="ev-sec"><h2 class="h4">Расписание${e.rulesMode === 'preliminary' ? ' <span class="pill">предварительное</span>' : ''}</h2><ol class="ev-sched">${sched}</ol></section>` : ''}
@@ -3284,13 +3331,18 @@ function openEventForm(e = null) {
       <div id="neSched">${v.schedule.map(schedRow).join('')}</div>
       <button type="button" class="btn sm ghost" id="neAddSched">${ic.plus}Пункт расписания</button></fieldset>
 
+    <fieldset class="field ne-group"><legend class="label">Заявки и билеты</legend>
+      ${[['apply', 'Заявки на участие', APPLY, 'Ссылка на заявку'], ['tickets', 'Билеты', TICKETS, 'Ссылка на билеты']].map(([k, t, dict, l]) => `<div class="row"><div class="field"><label for="ne-${k}">${t}</label><select class="input" id="ne-${k}" name="${k}">${Object.entries(dict).map(([x, n]) => `<option value="${x}" ${x === (v[k] || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="field" data-stlink="${k}"><label for="ne-${k}u">${l}</label><input class="input" id="ne-${k}u" name="${k}Url" type="url" inputmode="url" placeholder="https://" value="${esc(v[k + 'Url'] || '')}"></div></div>`).join('')}
+      <span class="hint">Отметите «Открыты» или «В продаже» — все, кто нажал «Сообщить, когда откроют», получат уведомление</span></fieldset>
+
     <div class="field"><label for="ne-cond">Условия участия <span class="muted">(необязательно)</span></label><textarea class="input" id="ne-cond" name="conditions" maxlength="1500" placeholder="Взнос, возраст, требования к костюму, что взять с собой">${esc(v.conditions || '')}</textarea></div>
     <div class="row"><div class="field"><label for="ne-ru">Регламент</label><select class="input" id="ne-ru" name="rulesMode">${Object.entries(RULES).map(([k, [t]]) => `<option value="${k}" ${k === v.rulesMode ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="field"><label for="ne-cap">Лимит участников</label><input class="input num" id="ne-cap" type="number" min="1" max="100000" inputmode="numeric" name="capacity" placeholder="Без лимита" value="${v.capacity || ''}"></div></div>
     <div class="field"><label for="ne-rl">Ссылка на подробные правила <span class="muted">(необязательно)</span></label><input class="input" id="ne-rl" name="rulesUrl" type="url" inputmode="url" placeholder="https://" value="${esc(v.rulesUrl || '')}"></div>
     <div class="field"><label for="ne-l">Сайт мероприятия или страница организатора <span class="muted">(необязательно)</span></label><input class="input" id="ne-l" name="link" type="url" inputmode="url" placeholder="https://" value="${esc(v.link || '')}"></div>
     <div class="field"><label for="ne-sts">Статус</label><select class="input" id="ne-sts" name="status">${Object.entries(EV_STATUS).map(([k, t]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <span class="hint">«Регистрация закрыта» и «Отменено» не дают новым участникам нажать «Пойду». Уже записавшиеся остаются.</span></div>
+      <span class="hint">Относится к кнопке «Пойду»: «Регистрация закрыта» и «Отменено» не дают нажать её новым участникам. Уже записавшиеся остаются.</span></div>
     ${isMod(state.me) ? `<label class="check"><input type="checkbox" name="major" value="1" ${v.major ? 'checked' : ''}> Крупный фестиваль</label>` : ''}
     <p class="error" id="neE" role="alert" hidden></p><button class="btn primary lg block" id="neB">${edit ? 'Сохранить изменения' : 'Добавить мероприятие'}</button></form>`));
   const f = $('#neF', o), err = $('#neE', o);
@@ -3304,6 +3356,9 @@ function openEventForm(e = null) {
   // продолжительность нужна, только если не указано окончание
   const syncDur = () => { $('#neDurRow', o).hidden = !!f.endTime.value; };
   f.endTime.oninput = syncDur; syncDur();
+  // ссылка нужна, когда заявки или билеты уже открыты или вот-вот откроются
+  const syncLinks = () => $$('[data-stlink]', o).forEach((x) => { x.hidden = !['soon', 'open'].includes(f[x.dataset.stlink].value); });
+  f.apply.onchange = f.tickets.onchange = syncLinks; syncLinks();
   const forget = edit ? () => {} : S.keepForm(f, 'event', { lost: 'Обложку, программу и варианты дат добавьте заново.' });
   $('#neAddOpt', o).onclick = () => {
     if ($$('[data-opt]', o).length >= 6) return toast('Не больше 6 вариантов');
@@ -3352,7 +3407,7 @@ function openEventForm(e = null) {
     if (!edit && (body.dateMode === 'options' ? body.dateOptions.every((d) => d < todayLocal()) : body.date < todayLocal())) return fail('Дата уже прошла. Выберите сегодняшнюю или будущую');
     if (body.endTime && !body.startTime) return fail('Укажите и время начала');
     if (body.startTime && body.endTime && body.endTime <= body.startTime && body.dateMode !== 'range') return fail('Время окончания должно быть позже начала');
-    for (const k of ['link', 'rulesUrl']) if (body[k] && !/^https?:\/\//.test(body[k])) body[k] = 'https://' + body[k];
+    for (const k of ['link', 'rulesUrl', 'applyUrl', 'ticketsUrl']) if (body[k] && !/^https?:\/\//.test(body[k])) body[k] = 'https://' + body[k];
     const btn = $('#neB', o);
     btn.disabled = true;
     try {
@@ -3945,7 +4000,7 @@ async function draw() {
     u: () => pageProfile(decodeURIComponent(parts[1] || '')), p: () => pagePost(parts[1]), saved: pageSaved, settings: pageSettings,
     notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : '', params),
     forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => (parts[1] ? pageEvent(parts[1]) : pageEvents(params)), e: () => pageEvent(parts[1]),
-    places: () => pagePlaces(params), market: () => (parts[1] ? pageListing(parts[1]) : pageMarket(params)), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
+    places: () => (parts[1] ? pagePlace(parts[1]) : pagePlaces(params)), market: () => (parts[1] ? pageListing(parts[1]) : pageMarket(params)), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
   };
   const fn = pages[parts[0] || ''];
   if (fn) { await fn(); afterRender(parts[0] || 'feed'); }

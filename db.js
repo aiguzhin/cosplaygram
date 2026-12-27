@@ -461,9 +461,24 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS conditions TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS capacity INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
+-- Заявки участников и билеты: '' — не указано, soon — ещё не открыты, open — открыты, closed — закрыты (распроданы)
+ALTER TABLE events ADD COLUMN IF NOT EXISTS apply_state TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS apply_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS tickets_state TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS tickets_url TEXT NOT NULL DEFAULT '';
+-- Кто попросил сообщить, когда откроются заявки и билеты, объявят время и расписание
+CREATE TABLE IF NOT EXISTS event_watch (
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (event_id, user_id)
+);
+-- Уведомление о мероприятии: event_id — какое, note — что изменилось (коды через запятую)
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS event_id TEXT;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
 -- ===== Локации для съёмок =====
 -- access: free — свободный вход, paid — платно, permission — по договорённости или с разрешения
--- setting: outdoor — на улице, indoor — в помещении, studio — фотостудия
+-- setting: outdoor — на улице, studio — фотостудия
 CREATE TABLE IF NOT EXISTS places (
   id TEXT PRIMARY KEY,
   author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -483,6 +498,13 @@ CREATE TABLE IF NOT EXISTS places (
   updated_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS places_city ON places(country, city);
+-- Фото залов и видов: [{ id, caption }], первое — обложка (она же в image_id). Теги — для поиска по настроению.
+-- booking_url — Instagram студии или её страница записи
+ALTER TABLE places ADD COLUMN IF NOT EXISTS photos TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE places ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE places ADD COLUMN IF NOT EXISTS booking_url TEXT NOT NULL DEFAULT '';
+-- Типа «в помещении» больше нет: закрытые площадки — это фотостудии
+UPDATE places SET setting = 'studio' WHERE setting = 'indoor';
 -- ===== Прокат и барахолка =====
 -- kind: sale — продажа (состояние; статус «продано»), rent — прокат (цена за день, залог, даты доступности; статус «сдан»)
 CREATE TABLE IF NOT EXISTS listings (
@@ -555,7 +577,7 @@ async function connect() {
 
 // Перенос всех данных из старой базы в новую (по порядку, чтобы не сломать связи между таблицами)
 const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
-  'threads', 'replies', 'events', 'event_going', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
+  'threads', 'replies', 'events', 'event_going', 'event_watch', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
   'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks', 'places', 'listings'];
 async function copyAll(src, dst, log = console.log) {

@@ -1,106 +1,261 @@
 /* Cosplaygram — каталоги: локации для съёмок, прокат и барахолка.
    Пользуется общими помощниками из app.js: api, $, $$, esc, ic, sheet, openOverlay, closeOverlay, toast, route, readImage… */
 
+/* ================= фото в формах ================= */
+// Плитки выбранных фото: добавить сразу несколько (кнопкой или перетаскиванием), убрать, сделать обложкой, подписать.
+// list — массив { image, caption }, который меняется на месте; ready() дожидается обработки выбранных файлов
+function photoPicker(box, list, { max = 12, caption = null, side = 1440 } = {}) {
+  box.classList.add('pp');
+  let reading = Promise.resolve(), waiting = 0;
+  const file = document.createElement('input');
+  Object.assign(file, { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const grid = document.createElement('div');
+  grid.className = 'pp-grid';
+  box.append(grid, file);
+  const draw = () => {
+    grid.innerHTML = list.map((x, i) => `<div class="pp-item"><div class="pp-ph"><img src="${esc(S.thumb(x.image, 480))}" alt="Фото ${i + 1}">
+        ${i ? '' : '<span class="ptag">Обложка</span>'}<button type="button" class="iconbtn" data-pprm="${i}" aria-label="Убрать фото ${i + 1}">${ic.close}</button>
+        ${i ? `<button type="button" class="pp-first" data-ppfirst="${i}" aria-label="Сделать фото ${i + 1} обложкой">На обложку</button>` : ''}</div>
+      ${caption ? `<input class="input" data-ppcap="${i}" maxlength="60" value="${esc(x.caption || '')}" placeholder="${esc(caption())}" aria-label="Подпись к фото ${i + 1}">` : ''}</div>`).join('')
+      + '<div class="pp-item"><div class="pp-ph skel"></div></div>'.repeat(waiting)
+      + (list.length + waiting < max ? `<button type="button" class="pp-add ${list.length + waiting ? '' : 'wide'}" data-ppadd>${ic.image}<b>${list.length ? 'Ещё фото' : 'Выбрать фото'}</b><span>${list.length ? `${list.length} из ${max}` : `Можно сразу несколько, до ${max}`}</span></button>` : '');
+  };
+  const add = (files) => {
+    const pics = [...files].filter((f) => /^image\//.test(f.type));
+    const free = max - list.length - waiting;
+    if (pics.length > free) toast(`Можно не больше ${max} фото`);
+    const take = pics.slice(0, Math.max(0, free));
+    if (!take.length) return;
+    waiting += take.length;
+    draw();
+    reading = reading.then(async () => {
+      for (const f of take) {
+        try { list.push({ image: await readImage(f, side), caption: '' }); } catch (x) { toast(x.message); }
+        waiting--;
+        draw();
+      }
+    });
+  };
+  grid.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if ('ppadd' in b.dataset) return file.click();
+    if (b.dataset.pprm) list.splice(+b.dataset.pprm, 1);
+    else if (b.dataset.ppfirst) list.unshift(...list.splice(+b.dataset.ppfirst, 1));
+    draw();
+    ($('[data-ppadd]', grid) || $('button', grid))?.focus({ preventScroll: true });
+  };
+  grid.addEventListener('input', (e) => { const i = e.target.dataset.ppcap; if (i) list[i].caption = e.target.value; });
+  file.onchange = () => { add(file.files); file.value = ''; };
+  box.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); box.classList.add('drop'); } });
+  box.addEventListener('dragleave', (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop'); });
+  box.addEventListener('drop', (e) => { e.preventDefault(); box.classList.remove('drop'); add(e.dataTransfer.files); });
+  draw();
+  return { ready: () => reading, redraw: draw };
+}
+// Просмотр фото во весь экран: кнопки, стрелки на клавиатуре, свайп
+function openPhotos(photos, start = 0) {
+  let i = start;
+  const o = openOverlay(`<div class="pv" role="dialog" aria-modal="true" aria-label="Фото"><button class="iconbtn pv-x" data-close aria-label="Закрыть">${ic.close}</button>
+    <img class="pv-img" alt=""><p class="pv-cap" role="status"></p>
+    ${photos.length > 1 ? `<button class="iconbtn pv-prev" aria-label="Предыдущее фото">${ic.back}</button><button class="iconbtn pv-next" aria-label="Следующее фото">${ic.back}</button>` : ''}</div>`, { full: true });
+  const box = $('.pv', o);
+  const show = (n) => {
+    i = (n + photos.length) % photos.length;
+    $('.pv-img', o).src = photos[i].image;
+    $('.pv-img', o).alt = photos[i].caption || `Фото ${i + 1}`;
+    $('.pv-cap', o).textContent = [photos[i].caption, photos.length > 1 ? `${i + 1} из ${photos.length}` : ''].filter(Boolean).join(', ');
+  };
+  show(i);
+  $('.pv-prev', o)?.addEventListener('click', () => show(i - 1));
+  $('.pv-next', o)?.addEventListener('click', () => show(i + 1));
+  box.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') show(i - 1); if (e.key === 'ArrowRight') show(i + 1); });
+  let x0 = null;
+  box.addEventListener('pointerdown', (e) => { x0 = e.pointerType === 'mouse' ? null : e.clientX; });
+  box.addEventListener('pointerup', (e) => { if (x0 !== null && Math.abs(e.clientX - x0) > 50) show(i + (e.clientX < x0 ? 1 : -1)); x0 = null; });
+}
+
 /* ================= локации для съёмок ================= */
-const PLACE_SETTING = { outdoor: 'На улице', indoor: 'В помещении', studio: 'Фотостудия' };
+// Два вида: места на улице и фотостудии. С кафе и другими помещениями договариваются напрямую, их здесь нет
+const PLACE_SETTING = { studio: 'Фотостудии', outdoor: 'На улице' };
+const PLACE_ONE = { studio: 'Фотостудия', outdoor: 'На улице' };
 const PLACE_ACCESS = { free: 'Свободный вход', paid: 'Платно', permission: 'По договорённости' };
+// Подсказки тегов; свои теги тоже можно
+const PLACE_TAGS = {
+  studio: ['готика', 'замок', 'фэнтези', 'киберпанк', 'неон', 'японский интерьер', 'школа', 'библиотека', 'ретро', 'лофт', 'минимализм', 'тёмный фон', 'белый фон', 'циклорама', 'гримёрка'],
+  outdoor: ['лес', 'парк', 'озеро', 'горы', 'поле', 'цветы', 'сад', 'мост', 'старый город', 'современная архитектура', 'ночной город'],
+};
+const placeHref = (o) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of [['s', o.s], ['q', o.q], ['t', o.t], ['city', o.city], ['a', o.a], ['sf', o.sf ? '1' : '']]) if (v) q.set(k, v);
+  const str = q.toString();
+  return '#/places' + (str ? '?' + str : '');
+};
+// Студия записывает сама: ведём в её Instagram или на её страницу записи
+const bookingText = (url) => { const m = /instagram\.com\/([^/?#]+)/.exec(url); return m ? '@' + m[1] : CGUrls.displayHost(url); };
 
 async function pagePlaces(params) {
-  const city = params.get('city') || '';
-  const setting = PLACE_SETTING[params.get('s')] ? params.get('s') : '';
-  const access = PLACE_ACCESS[params.get('a')] ? params.get('a') : '';
-  const stepFree = params.get('sf') === '1';
+  const f = {
+    s: PLACE_SETTING[params.get('s')] ? params.get('s') : '', city: params.get('city') || '', a: PLACE_ACCESS[params.get('a')] ? params.get('a') : '',
+    sf: params.get('sf') === '1', t: (params.get('t') || '').toLowerCase(), q: params.get('q') || '',
+  };
+  if (f.s === 'studio') f.a = ''; // студии всегда платные
   let places;
   try { ({ places } = await api('/places')); }
-  catch (e) { view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Локации не загрузились</h2><p>${esc(e.message)}</p><button class="btn" id="plRetry">Повторить</button></div></div>`; $('#plRetry').onclick = () => route(); return; }
-  const href = (o) => {
-    const v = { city, s: setting, a: access, sf: stepFree, ...o };
-    const q = new URLSearchParams();
-    if (v.city) q.set('city', v.city);
-    if (v.s) q.set('s', v.s);
-    if (v.a) q.set('a', v.a);
-    if (v.sf) q.set('sf', '1');
-    const str = q.toString();
-    return '#/places' + (str ? '?' + str : '');
-  };
-  const cities = Object.entries(places.reduce((m, p) => ((m[p.city] = (m[p.city] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([c]) => c);
-  const list = places.filter((p) => (!city || p.city === city) && (!setting || p.setting === setting) && (!access || p.access === access) && (!stepFree || p.stepFree));
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Локации для съёмок</h1><p class="muted">Парки, улицы, студии и интерьеры, где удобно снимать косплей. Добавляют фотографы и косплееры.</p></div>
+  catch (e) { view().innerHTML = `<div class="empty" role="alert"><h2>Локации не загрузились</h2><p>${esc(e.message)}</p><button class="btn" id="plRetry">Повторить</button></div>`; $('#plRetry').onclick = () => route(); return; }
+  const href = (o) => placeHref({ ...f, ...o });
+  const inTab = places.filter((p) => !f.s || p.setting === f.s);
+  const count = (list) => Object.entries(list.reduce((m, x) => ((m[x] = (m[x] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([x]) => x);
+  const cities = count(places.map((p) => p.city));
+  // чипы — теги, которые правда есть у локаций этого раздела; выбранный виден всегда
+  const tags = [...new Set([...(f.t ? [f.t] : []), ...count(inTab.flatMap((p) => p.tags)).slice(0, 14)])];
+  const found = () => inTab.filter((p) => (!f.city || p.city === f.city) && (!f.a || p.access === f.a) && (!f.sf || p.stepFree) && (!f.t || p.tags.includes(f.t))
+    && (!f.q.trim() || CGSearch.score([[p.name, ...p.tags, ...p.photos.map((x) => x.caption), p.city, p.address, p.description].join(' ')], f.q) > 0));
+  view().innerHTML = `<div class="page-head"><div><h1>Локации для съёмок</h1><p class="muted">Фотостудии с фото залов и места на улице: парки, озёра, дворы</p></div>
       <div class="head-acts"><button class="btn primary" id="plAdd">${ic.plus}Добавить локацию</button></div></div>
-    <div class="filters">${textTabs('Где снимать', [[href({ s: '' }), 'Любые', !setting], ...Object.entries(PLACE_SETTING).map(([k, t]) => [href({ s: k }), t, k === setting])])}</div>
-    <div class="fbar" role="group" aria-label="Фильтры">
-      ${cities.length ? navSelect('Город', [[href({ city: '' }), 'Все города', !city], ...cities.map((c) => [href({ city: c }), c, c === city])]) : ''}
-      ${navSelect('Доступ', [[href({ a: '' }), 'Любой доступ', !access], ...Object.entries(PLACE_ACCESS).map(([k, t]) => [href({ a: k }), t, k === access])])}
-      <a class="chip ${stepFree ? 'on' : ''}" href="${href({ sf: !stepFree })}"${stepFree ? ' aria-current="true"' : ''}>Без ступенек</a></div>
-    <p class="small muted mk-found" role="status">${list.length ? `${list.length} ${plural(list.length, 'локация', 'локации', 'локаций')}` : ''}</p>
-    <div class="places">${list.map(placeCard).join('') || `<div class="empty"><h2>${places.length ? 'С такими фильтрами локаций нет' : 'Локаций пока нет'}</h2>
-      <p>${places.length ? 'Измените фильтры или добавьте место, которое знаете.' : 'Знаете красивое место для съёмок? Добавьте его — пригодится фотографам и косплеерам.'}</p>
-      <div class="row">${places.length ? '<a class="btn sm" href="#/places">Сбросить фильтры</a>' : ''}<button class="btn sm primary" data-pladd>Добавить локацию</button></div></div>`}</div></div>`;
-  $('#plAdd').onclick = () => openPlaceForm();
-  $('[data-pladd]')?.addEventListener('click', () => openPlaceForm());
-  $$('[data-editpl]').forEach((b) => (b.onclick = () => openPlaceForm(places.find((p) => p.id === b.dataset.editpl))));
-  $$('[data-delpl]').forEach((b) => (b.onclick = confirmTwice(async () => {
-    await api('/places/' + b.dataset.delpl, { method: 'DELETE' });
-    toast('Локация удалена');
-    route();
-  }, 'Нажмите ещё раз, чтобы удалить локацию')));
+    <div class="filters">${textTabs('Где снимать', [[href({ s: '', a: '' }), 'Все', !f.s], ...Object.entries(PLACE_SETTING).map(([k, t]) => [href({ s: k, a: '' }), t, k === f.s])])}</div>
+    ${places.length ? `<div class="fbar" role="group" aria-label="Поиск и фильтры">
+      <label class="fsearch">${ic.search}<input class="input" id="plQ" type="search" enterkeyhint="search" autocomplete="off" value="${esc(f.q)}" placeholder="Готика, неон, лес, название" aria-label="Найти локацию"></label>
+      ${cities.length > 1 || f.city ? navSelect('Город', [[href({ city: '' }), 'Все города', !f.city], ...cities.map((c) => [href({ city: c }), c, c === f.city])]) : ''}
+      ${f.s === 'outdoor' ? navSelect('Доступ', [[href({ a: '' }), 'Любой доступ', !f.a], ...Object.entries(PLACE_ACCESS).map(([k, t]) => [href({ a: k }), t, k === f.a])]) : ''}
+      <a class="chip ${f.sf ? 'on' : ''}" href="${href({ sf: !f.sf })}"${f.sf ? ' aria-current="true"' : ''}>Без ступенек</a></div>` : ''}
+    ${tags.length ? `<nav class="pl-tags" aria-label="Теги">${tags.map((t) => `<a class="chip ${t === f.t ? 'on' : ''}" href="${href({ t: t === f.t ? '' : t })}"${t === f.t ? ' aria-current="true"' : ''}>${esc(t)}</a>`).join('')}</nav>` : ''}
+    <p class="small muted mk-found" id="plN" role="status"></p>
+    <div class="places" id="plL"></div>`;
+  const draw = () => {
+    const list = found();
+    $('#plN').textContent = list.length ? `${list.length} ${plural(list.length, 'локация', 'локации', 'локаций')}` : '';
+    $('#plL').innerHTML = list.map(placeCard).join('') || `<div class="empty"><h2>${!places.length ? 'Локаций пока нет' : inTab.length ? 'Ничего не нашлось' : f.s === 'studio' ? 'Студий пока нет' : 'Мест на улице пока нет'}</h2>
+      <p>${inTab.length ? 'Измените запрос или сбросьте фильтры' : 'Знаете студию или красивое место? Добавьте с фото: кнопка «Добавить локацию» вверху'}</p>
+      ${inTab.length ? `<a class="btn sm" href="${placeHref({ s: f.s })}">Сбросить фильтры</a>` : ''}</div>`;
+  };
+  draw();
+  $('#plAdd').onclick = () => openPlaceForm(null, f.s);
+  $('#plQ')?.addEventListener('input', (e) => { f.q = e.target.value; history.replaceState(history.state, '', href({})); draw(); $$('.pl-tags a').forEach((a) => { const t = a.textContent; a.href = href({ t: t === f.t ? '' : t }); }); });
 }
 function placeCard(p) {
-  const own = state.me && (state.me.id === p.authorId || isMod(state.me));
-  return `<article class="place">${p.image ? `<img class="pl-img" ${S.srcAttrs(p.image, '(max-width: 700px) 100vw, 360px', esc)} alt="" loading="lazy" decoding="async">` : `<span class="pl-img pl-none" aria-hidden="true">${ic.pin}</span>`}
-    <div class="pl-body"><div class="ev-meta"><span class="etype">${PLACE_SETTING[p.setting]}</span><span class="pill ${p.access === 'free' ? 'ok-pill' : ''}">${PLACE_ACCESS[p.access]}${p.priceNote ? ': ' + esc(p.priceNote) : ''}</span>${p.stepFree ? '<span class="pill">Без ступенек</span>' : ''}</div>
-      <h2 class="h3">${esc(p.name)}</h2>
-      <p class="small muted">${[p.city, C.name(p.country)].filter(Boolean).map(esc).join(', ')}${p.address ? ' · ' + esc(p.address) : ''}</p>
-      <p class="small pl-desc">${esc(p.description)}</p>
-      ${p.hours ? `<p class="small"><b>Когда можно:</b> ${esc(p.hours)}</p>` : ''}
-      <div class="acts">${p.mapUrl ? `<a class="btn sm ghost" href="${esc(p.mapUrl)}" target="_blank" rel="noopener noreferrer nofollow">${ic.pin}На карте</a>` : ''}
-        ${p.author ? `<a class="btn sm ghost" href="#/messages/${encodeURIComponent(p.author.username)}">${ic.mail}Спросить у @${esc(p.author.username)}</a>` : ''}
-        ${own ? `<button class="btn sm ghost" data-editpl="${p.id}" aria-label="Изменить «${esc(p.name)}»">${ic.edit}</button><button class="btn sm ghost danger" data-delpl="${p.id}" aria-label="Удалить «${esc(p.name)}»">${ic.trash}</button>` : ''}</div></div></article>`;
+  const n = p.photos.length;
+  return `<a class="place" href="#/places/${p.id}"><span class="pl-img">${n ? `<img ${S.srcAttrs(p.image, '(max-width: 620px) 100vw, (max-width: 1000px) 50vw, 360px', esc)} alt="" loading="lazy" decoding="async">` : ic.pin}${n > 1 ? `<span class="ptag">${n} фото</span>` : ''}</span>
+    <h2 class="h3">${esc(p.name)}</h2>
+    <span class="small muted">${PLACE_ONE[p.setting]}, ${esc(p.city)}</span>
+    <span class="small">${p.setting === 'studio' ? esc(p.priceNote) || 'Цену уточняйте у студии' : PLACE_ACCESS[p.access] + (p.priceNote ? ': ' + esc(p.priceNote) : '')}</span>
+    ${p.tags.length ? `<span class="small muted pl-t">${p.tags.map(esc).join(', ')}</span>` : ''}</a>`;
 }
-function openPlaceForm(p = null) {
-  let image = null;
+async function pagePlace(id) {
+  let p;
+  try { ({ place: p } = await api('/places/' + id)); }
+  catch (e) { if (!isGone(e)) throw e; view().innerHTML = `<div class="narrow"><div class="empty"><h2>Локация не найдена</h2><p>${esc(e.message)}</p><a class="btn" href="#/places">Все локации</a></div></div>`; return; }
+  const own = state.me && (state.me.id === p.authorId || isMod(state.me));
+  const studio = p.setting === 'studio';
+  const where = [p.city, C.name(p.country)].filter(Boolean).join(', ');
+  const fact = (icon, name, value) => (value ? `<div><dt>${icon}${name}</dt><dd>${esc(value)}</dd></div>` : '');
+  view().innerHTML = `<div class="pl-page"><a class="btn ghost sm ev-back" href="${placeHref({ s: p.setting })}">${ic.back}${PLACE_SETTING[p.setting]}</a>
+    ${p.photos.length ? `<div class="pl-gal ${p.photos.length === 1 ? 'one' : ''}">${p.photos.map((x, i) => `<figure><button type="button" data-ph="${i}" aria-label="Открыть фото ${i + 1}${x.caption ? ': ' + esc(x.caption) : ''}"><img ${S.srcAttrs(x.image, '(max-width: 700px) 86vw, 520px', esc)} alt="${esc(x.caption || p.name)}" ${i > 1 ? 'loading="lazy"' : ''} decoding="async"></button>${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
+    <h1>${esc(p.name)}</h1>
+    <p class="muted">${PLACE_ONE[p.setting]}, ${esc(where)}</p>
+    <div class="acts pl-acts">${p.bookingUrl ? `<a class="btn primary" href="${esc(p.bookingUrl)}" target="_blank" rel="noopener noreferrer nofollow">${ic.link}Записаться: ${esc(bookingText(p.bookingUrl))}</a>` : ''}
+      ${p.mapUrl ? `<a class="btn" href="${esc(p.mapUrl)}" target="_blank" rel="noopener noreferrer nofollow">${ic.pin}На карте</a>` : ''}
+      <button class="btn ghost" id="plShare">${ic.share}Поделиться</button>
+      ${own ? `<button class="btn ghost" id="plEdit">${ic.edit}Изменить</button><button class="btn ghost danger" id="plDel">${ic.trash}Удалить</button>` : ''}</div>
+    <dl class="ev-facts">${fact('', studio ? 'Стоимость' : 'Доступ', studio ? p.priceNote || 'Уточняйте у студии' : PLACE_ACCESS[p.access] + (p.priceNote ? ': ' + p.priceNote : ''))}
+      ${fact(ic.clock, 'Когда можно снимать', p.hours)}${fact(ic.pin, 'Адрес', p.address)}${p.stepFree ? fact('', 'Проход', 'Без ступенек') : ''}</dl>
+    ${p.description ? `<section class="ev-sec"><h2 class="h4">Описание</h2><p style="white-space:pre-wrap">${esc(p.description)}</p></section>` : ''}
+    ${p.tags.length ? `<section class="ev-sec"><h2 class="h4">Теги</h2><div class="pl-tags">${p.tags.map((t) => `<a class="chip" href="${placeHref({ t })}">${esc(t)}</a>`).join('')}</div></section>` : ''}
+    <section class="ev-sec">${p.author ? who(p.author, 'добавил(а) ' + ago(p.createdAt)) : ''}
+      <p class="small muted" style="margin-top:10px">${studio ? 'Свободное время, цену и правила уточняйте у самой студии.' : 'Перед съёмкой проверьте, не изменились ли доступ и часы.'}</p>
+      ${p.author && !own ? `<div class="acts"><a class="btn sm ghost" href="#/messages/${encodeURIComponent(p.author.username)}">${ic.mail}Спросить у @${esc(p.author.username)}</a><button class="btn sm ghost" data-report="user:${p.authorId}">${ic.flag}Пожаловаться</button></div>` : ''}</section></div>`;
+  bindReports(view());
+  $$('[data-ph]').forEach((b) => (b.onclick = () => openPhotos(p.photos, +b.dataset.ph)));
+  $('#plShare').onclick = () => share(`#/places/${p.id}`, p.name);
+  $('#plEdit')?.addEventListener('click', () => openPlaceForm(p));
+  $('#plDel')?.addEventListener('click', confirmTwice(async () => {
+    await api('/places/' + p.id, { method: 'DELETE' });
+    toast('Локация удалена');
+    location.hash = placeHref({ s: p.setting });
+  }, 'Нажмите ещё раз, чтобы удалить локацию'));
+  document.title = `${p.name} — Cosplaygram`;
+}
+function openPlaceForm(p = null, setting = '') {
+  const photos = p ? p.photos.map((x) => ({ ...x })) : [];
+  const kind = p?.setting || setting || 'studio';
+  const more = p && (p.address || p.hours || p.mapUrl || p.stepFree);
   const o = openOverlay(sheet(p ? 'Изменить локацию' : 'Новая локация', `<form class="form" id="plF" novalidate>
-    <div class="field"><label for="pl-n">Название</label><input class="input" id="pl-n" name="name" required maxlength="100" placeholder="Ботанический сад, аллея с сакурами" value="${esc(p?.name || '')}"></div>
-    <div class="row"><div class="field"><label for="pl-co">Страна</label><select class="input" id="pl-co" name="country">${countryOptions(p?.country || state.me?.country || '', 'Не указана')}</select></div>
-      <div class="field"><label for="pl-c">Город</label><input class="input" id="pl-c" name="city" required maxlength="40" value="${esc(p?.city || state.me?.city || '')}"></div></div>
-    <div class="field"><label for="pl-a">Адрес или ориентир <span class="muted">(необязательно)</span></label><input class="input" id="pl-a" name="address" maxlength="160" value="${esc(p?.address || '')}"></div>
-    <div class="field"><label for="pl-d">Описание</label><textarea class="input" id="pl-d" name="description" required maxlength="1500" placeholder="Что там снимать, где лучше свет, есть ли где переодеться">${esc(p?.description || '')}</textarea></div>
-    <div class="row"><div class="field"><label for="pl-s">Где</label><select class="input" id="pl-s" name="setting">${Object.entries(PLACE_SETTING).map(([k, t]) => `<option value="${k}" ${k === (p?.setting || 'outdoor') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="field"><label for="pl-ac">Доступ</label><select class="input" id="pl-ac" name="access">${Object.entries(PLACE_ACCESS).map(([k, t]) => `<option value="${k}" ${k === (p?.access || 'free') ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
-    <div class="field" id="plPriceBox"><label for="pl-pr">Стоимость или условия</label><input class="input" id="pl-pr" name="priceNote" maxlength="120" placeholder="5 000 ₸ в час / нужно разрешение охраны" value="${esc(p?.priceNote || '')}"></div>
-    <div class="field"><label for="pl-h">Когда можно снимать <span class="muted">(необязательно)</span></label><input class="input" id="pl-h" name="hours" maxlength="120" placeholder="Ежедневно 9:00–21:00, лучше утром" value="${esc(p?.hours || '')}"></div>
-    <label class="check"><input type="checkbox" name="stepFree" ${p?.stepFree ? 'checked' : ''}> Можно пройти без ступенек (коляска, тяжёлый реквизит)</label>
-    <div class="field"><label for="pl-m">Ссылка на карту <span class="muted">(необязательно)</span></label><input class="input" id="pl-m" name="mapUrl" type="url" inputmode="url" placeholder="https://2gis.kz/…" value="${esc(p?.mapUrl || '')}"></div>
-    <div class="field"><label for="pl-i">Фото места <span class="muted">(своё; необязательно)</span></label><input class="input" id="pl-i" type="file" accept="image/*">
-      ${p?.image ? `<label class="check"><input type="checkbox" name="removeImage"> Убрать текущее фото</label>` : ''}</div>
+    <fieldset class="field ne-group"><legend class="sr-only">Что добавляете</legend><div class="seg">${Object.entries(PLACE_ONE).map(([k, t]) => `<label><input type="radio" name="setting" value="${k}" ${k === kind ? 'checked' : ''}><span>${k === 'outdoor' ? 'Место на улице' : t}</span></label>`).join('')}</div></fieldset>
+    <div class="field"><span class="label" id="plPhT"></span><div id="plPh" role="group" aria-labelledby="plPhT"></div></div>
+    <div class="field"><label for="pl-n">Название</label><input class="input" id="pl-n" name="name" required maxlength="100" value="${esc(p?.name || '')}"></div>
+    <div class="row"><div class="field"><label for="pl-c">Город</label><input class="input" id="pl-c" name="city" required maxlength="40" value="${esc(p?.city || state.me?.city || '')}"></div>
+      <div class="field"><label for="pl-co">Страна</label><select class="input" id="pl-co" name="country">${countryOptions(p?.country || state.me?.country || '', 'Не указана')}</select></div></div>
+    <div class="field" data-only="studio"><label for="pl-b">Instagram студии</label><input class="input" id="pl-b" name="bookingUrl" maxlength="300" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url" placeholder="@ник или ссылка" value="${esc(p?.bookingUrl ? (/instagram\.com/.test(p.bookingUrl) ? bookingText(p.bookingUrl) : p.bookingUrl) : '')}">
+      <span class="hint">По этой ссылке будут записываться. Нет Instagram — вставьте ссылку на сайт</span></div>
+    <div class="field"><label for="pl-t">Теги <span class="muted">(через запятую)</span></label><input class="input" id="pl-t" name="tags" maxlength="250" autocapitalize="none" placeholder="Какое там настроение" value="${esc(p?.tags.join(', ') || '')}">
+      <div class="pl-tags pick" id="plTags" role="group" aria-label="Подсказки тегов"></div></div>
+    <div class="field" data-only="outdoor"><label for="pl-ac">Доступ</label><select class="input" id="pl-ac" name="access">${Object.entries(PLACE_ACCESS).map(([k, t]) => `<option value="${k}" ${k === (p?.access || 'free') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="field" id="plPriceBox"><label for="pl-pr" id="plPrT"></label><input class="input" id="pl-pr" name="priceNote" maxlength="120" value="${esc(p?.priceNote || '')}"></div>
+    <div class="field"><label for="pl-d">Описание <span class="muted" id="plDo"></span></label><textarea class="input" id="pl-d" name="description" maxlength="1500">${esc(p?.description || '')}</textarea></div>
+    <details class="pl-more" ${more ? 'open' : ''}><summary>Адрес, часы и карта</summary>
+      <div class="field"><label for="pl-a">Адрес или ориентир</label><input class="input" id="pl-a" name="address" maxlength="160" value="${esc(p?.address || '')}"></div>
+      <div class="field"><label for="pl-h">Когда можно снимать</label><input class="input" id="pl-h" name="hours" maxlength="120" placeholder="Ежедневно 9:00–21:00" value="${esc(p?.hours || '')}"></div>
+      <div class="field"><label for="pl-m">Ссылка на карту</label><input class="input" id="pl-m" name="mapUrl" type="url" inputmode="url" placeholder="https://2gis.kz/…" value="${esc(p?.mapUrl || '')}"></div>
+      <label class="check"><input type="checkbox" name="stepFree" ${p?.stepFree ? 'checked' : ''}> Можно пройти без ступенек (коляска, тяжёлый реквизит)</label></details>
     <p class="error" id="plE" role="alert" hidden></p><button class="btn primary lg block" id="plB">${p ? 'Сохранить' : 'Добавить локацию'}</button></form>`));
   const f = $('#plF', o), err = $('#plE', o);
-  const syncPrice = () => { $('#plPriceBox', o).hidden = f.access.value === 'free'; };
-  f.access.onchange = syncPrice; syncPrice();
-  const forget = p ? () => {} : S.keepForm(f, 'place', { lost: 'Фото нужно выбрать заново.' });
-  // фото обрабатывается в фоне; при сохранении дожидаемся его
-  let reading = Promise.resolve();
-  $('#pl-i', o).onchange = (e) => {
-    reading = (async () => { try { image = e.target.files[0] ? await readImage(e.target.files[0], 1600) : null; } catch (x) { toast(x.message); e.target.value = ''; image = null; } })();
+  const picker = photoPicker($('#plPh', o), photos, { max: 12, caption: () => (f.setting.value === 'studio' ? 'Название зала' : 'Подпись') });
+  const isStudio = () => f.setting.value === 'studio';
+  const tagsNow = () => [...new Set(f.tags.value.split(',').map((t) => t.replace(/^[\s#]+/, '').trim().toLowerCase()).filter(Boolean))];
+  const drawTags = () => {
+    const on = tagsNow();
+    $('#plTags', o).innerHTML = PLACE_TAGS[f.setting.value].map((t) => `<button type="button" class="chip ${on.includes(t) ? 'on' : ''}" data-tag="${t}" aria-pressed="${on.includes(t)}">${t}</button>`).join('');
   };
+  const sync = () => {
+    const st = isStudio();
+    $$('[data-only]', o).forEach((x) => (x.hidden = x.dataset.only !== f.setting.value));
+    $('#plPhT', o).innerHTML = st ? 'Фото залов' : 'Фото места <span class="muted">(необязательно)</span>';
+    $('#plPrT', o).textContent = st ? 'Сколько стоит' : 'Стоимость или условия';
+    f.priceNote.placeholder = st ? 'от 8 000 ₸ в час' : '500 ₸ за вход, нужно разрешение охраны';
+    $('#plPriceBox', o).hidden = !st && f.access.value === 'free';
+    f.description.placeholder = st ? 'Сколько залов, какой свет, есть ли гримёрка и реквизит' : 'Что там снимать, где лучше свет, есть ли где переодеться';
+    $('#plDo', o).textContent = st ? '(необязательно)' : '';
+    drawTags();
+    picker.redraw();
+  };
+  $$('[name=setting]', o).forEach((r) => r.addEventListener('change', sync));
+  f.access.addEventListener('change', sync);
+  f.tags.addEventListener('input', drawTags);
+  $('#plTags', o).onclick = (e) => {
+    const t = e.target.closest('[data-tag]')?.dataset.tag;
+    if (!t) return;
+    const on = tagsNow();
+    if (!on.includes(t) && on.length >= 10) return toast('Не больше 10 тегов');
+    f.tags.value = (on.includes(t) ? on.filter((x) => x !== t) : [...on, t]).join(', ');
+    f.tags.dispatchEvent(new Event('input', { bubbles: true }));
+    $(`[data-tag="${t}"]`, o).focus({ preventScroll: true });
+  };
+  sync();
+  const forget = p ? () => {} : S.keepForm(f, 'place', { lost: 'Фото нужно выбрать заново.' });
   f.onsubmit = async (e) => {
     e.preventDefault();
     err.hidden = true;
-    await reading;
+    const btn = $('#plB', o);
+    const fail = (m, el) => { btn.disabled = false; err.textContent = m; err.hidden = false; (el || err).scrollIntoView({ block: 'center' }); el?.focus?.({ preventScroll: true }); };
+    btn.disabled = true;
+    await picker.ready();
     const fd = Object.fromEntries(new FormData(f));
-    const body = { ...fd, stepFree: !!fd.stepFree, removeImage: !!fd.removeImage, image, priceNote: fd.access === 'free' ? '' : fd.priceNote };
+    const st = fd.setting === 'studio';
+    const body = { ...fd, stepFree: !!fd.stepFree, photos, tags: tagsNow(), priceNote: !st && fd.access === 'free' ? '' : fd.priceNote, bookingUrl: st ? fd.bookingUrl.trim() : '' };
     if (body.mapUrl && !/^https?:\/\//.test(body.mapUrl)) body.mapUrl = 'https://' + body.mapUrl;
-    const fail = (m) => { err.textContent = m; err.hidden = false; };
-    if (!body.name.trim() || !body.city.trim()) return fail('Укажите название и город');
-    if (body.description.trim().length < 20) return fail('Опишите локацию хотя бы парой предложений');
-    $('#plB', o).disabled = true;
+    // те же проверки, что на сервере: ошибка видна сразу и у нужного поля
+    if (st && !photos.length) return fail('Добавьте хотя бы одно фото зала', $('[data-ppadd]', o));
+    if (!body.name.trim()) return fail('Укажите название', f.name);
+    if (!body.city.trim()) return fail('Укажите город', f.city);
+    if (st && !body.bookingUrl) return fail('Укажите Instagram студии или ссылку, где записаться', f.bookingUrl);
+    if (!photos.length && body.description.trim().length < 20) return fail('Добавьте фото или опишите место хотя бы парой предложений', f.description);
     try {
-      await api(p ? '/places/' + p.id : '/places', { method: p ? 'PUT' : 'POST', body });
+      const r = await api(p ? '/places/' + p.id : '/places', { method: p ? 'PUT' : 'POST', body });
       forget();
       closeOverlay({ silent: true });
       toast(p ? 'Сохранено' : 'Локация добавлена');
-      route();
-    } catch (x) { $('#plB', o).disabled = false; fail(x.message); }
+      if (p) route(); else location.hash = '#/places/' + r.id;
+    } catch (x) { fail(x.message); }
   };
 }
 
@@ -219,10 +374,9 @@ async function pageListing(id) {
 // Форма объявления: общие поля + поля только для проката (залог, даты доступности)
 function openListingForm(kind, l = null) {
   const rent = kind === 'rent';
-  const imgs = l ? [...l.images] : [];
+  const imgs = l ? l.images.map((image) => ({ image })) : [];
   const o = openOverlay(sheet(l ? 'Изменить объявление' : rent ? 'Сдать в прокат' : 'Продать вещь', `<form class="form" id="lsF" novalidate>
-    <div class="field"><span class="label">Фото <span class="muted">(до 5, первое — обложка)</span></span><div class="ls-imgs" id="lsImgs"></div>
-      <label class="btn sm ghost" for="lsFile">${ic.image}Добавить фото</label><input type="file" id="lsFile" accept="image/*" multiple hidden></div>
+    <div class="field"><span class="label" id="lsPhT">Фото</span><div id="lsImgs" role="group" aria-labelledby="lsPhT"></div></div>
     <div class="field"><label for="ls-t">Что ${rent ? 'сдаёте' : 'продаёте'}</label><input class="input" id="ls-t" name="title" required maxlength="100" placeholder="Парик Фрирен, серебристый, 80 см" value="${esc(l?.title || '')}"></div>
     <div class="row"><div class="field"><label for="ls-c">Категория</label><select class="input" id="ls-c" name="category">${Object.entries(MK_CAT).map(([k, v]) => `<option value="${k}" ${k === (l?.category || 'costume') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="field"><label for="ls-co">Состояние</label><select class="input" id="ls-co" name="condition" required><option value="">Выберите</option>${Object.entries(MK_COND).map(([k, v]) => `<option value="${k}" ${k === l?.condition ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
@@ -238,24 +392,15 @@ function openListingForm(kind, l = null) {
     <div class="field"><label for="ls-d">Описание</label><textarea class="input" id="ls-d" name="description" maxlength="2000" placeholder="Персонаж, что входит в комплект, недочёты, ${rent ? 'условия возврата и чистки' : 'почему продаёте'}">${esc(l?.description || '')}</textarea></div>
     <p class="error" id="lsE" role="alert" hidden></p><button class="btn primary lg block" id="lsB">${l ? 'Сохранить' : 'Разместить объявление'}</button></form>`));
   const f = $('#lsF', o), err = $('#lsE', o);
-  const draw = () => {
-    $('#lsImgs', o).innerHTML = imgs.map((im, i) => `<span class="ls-img"><img src="${esc(im)}" alt="Фото ${i + 1}"><button type="button" class="iconbtn" data-rmimg="${i}" aria-label="Убрать фото ${i + 1}">${ic.close}</button></span>`).join('');
-    $('label[for=lsFile]', o).hidden = imgs.length >= 5;
-  };
-  draw();
+  const picker = photoPicker($('#lsImgs', o), imgs, { max: 5 });
   const forget = l ? () => {} : S.keepForm(f, 'listing:' + kind, { lost: 'Фото нужно выбрать заново.' });
-  $('#lsImgs', o).onclick = (e) => { const b = e.target.closest('[data-rmimg]'); if (b) { imgs.splice(+b.dataset.rmimg, 1); draw(); } };
-  $('#lsFile', o).onchange = async (e) => {
-    for (const file of [...e.target.files].slice(0, 5 - imgs.length)) { try { imgs.push(await readImage(file, 1440)); } catch (x) { toast(x.message); } }
-    e.target.value = '';
-    draw();
-  };
   f.onsubmit = async (e) => {
     e.preventDefault();
     err.hidden = true;
     const fail = (m) => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
     const fd = Object.fromEntries(new FormData(f));
-    const body = { ...fd, kind, delivery: $$('[name=delivery]:checked', o).map((x) => x.value), images: imgs, status: l?.status };
+    await picker.ready();
+    const body = { ...fd, kind, delivery: $$('[name=delivery]:checked', o).map((x) => x.value), images: imgs.map((x) => x.image), status: l?.status };
     if (!imgs.length) return fail('Добавьте хотя бы одно фото вещи');
     if (!body.title.trim()) return fail('Напишите, что предлагаете');
     if (!body.condition) return fail('Укажите состояние');
