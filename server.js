@@ -4,13 +4,14 @@ const { safeHttpUrl, stripTracking } = require('./public/shared/urls.js');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
-const { connect, pgPool, copyAll } = require('./db');
+const { connect, pgPool, copyAll, TABLES } = require('./db');
 const storage = require('./storage');
 const COUNTRIES = require('./public/countries');
 const installSafety = require('./safety');
 const thumbs = require('./thumbs');
 const installMedia = require('./media');
 const installCatalog = require('./catalog');
+const { sidOf, openRange, parseJson, parseList, groupBy } = require('./util');
 
 const PORT = process.env.PORT || 3000;
 // Разработчики платформы: полный доступ и роль, которую не может снять модератор
@@ -29,18 +30,18 @@ const ACH_KINDS = ['place', 'jury', 'guest', 'organizer', 'other'];
 const CURRENCIES = ['KZT', 'RUB', 'UZS', 'KGS', 'USD', 'EUR'];
 const ORDER_STATUSES = ['new', 'accepted', 'declined', 'done', 'cancelled'];
 const themeId = (t) => (/^[a-z0-9-]{2,24}$/.test(String(t || '')) ? String(t) : '');
-// Комнаты чата: общая, срочная помощь и по одной на каждую страну (код страны строчными буквами)
-// Реакции на сообщения, как в Instagram: одна реакция от человека на сообщение
 // Роли на сайте. Принимать заказы и добавлять услуги могут только мастера и фотографы
 const KINDS = ['cosplayer', 'master', 'photographer', 'organizer', 'fan'];
 const SELLERS = ['master', 'photographer'];
 const kindOf = (v, def = 'cosplayer') => (KINDS.includes(v) ? v : def);
+// Реакции на сообщения, как в Instagram: одна реакция от человека на сообщение
 const REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍', '🔥', '👏'];
 // Любой один эмодзи (через «+»): только символы эмодзи, без букв, цифр и пробелов
 const isEmoji = (s) => s.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s) && !/[\p{L}\p{N}\s<>&"'`]/u.test(s)
   && [...new Intl.Segmenter('ru', { granularity: 'grapheme' }).segment(s)].length === 1;
 // Темы оформления чата: общая для диалога (видят оба) и личная (видит только сам человек)
 const CHAT_THEMES = ['classic', 'kitsune', 'sakura', 'night', 'neon', 'ocean', 'forest', 'sunset', 'lavender', 'mono', 'gold', 'ice'];
+// Комнаты чата: общая, срочная помощь и по одной на каждую страну (код страны строчными буквами)
 const ROOMS = ['general', 'help', ...COUNTRIES.LIST.map(([c]) => c.toLowerCase())];
 const KZ_CITIES = ['Алматы', 'Астана', 'Шымкент', 'Актобе', 'Караганда', 'Атырау', 'Актау', 'Павлодар', 'Костанай', 'Тараз', 'Уральск', 'Семей', 'Усть-Каменогорск', 'Кызылорда', 'Петропавловск', 'Туркестан'];
 
@@ -111,6 +112,12 @@ async function main() {
   const db = await connect();
   const q = db.query;
   const one = async (sql, p) => (await q(sql, p))[0] || null;
+  // Вставка и изменение строки по объекту { колонка: значение }; имена таблиц и колонок задаёт только наш код
+  const insertRow = (table, row) => {
+    const cols = Object.keys(row);
+    return q(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(row));
+  };
+  const updateRow = (table, id, row) => q(`UPDATE ${table} SET ${Object.keys(row).map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1`, [id, ...Object.values(row)]);
   // Переезд: новая база пустая, а старая (Render) ещё жива — переносим всё автоматически
   const NEW_URL = process.env.NEW_DATABASE_URL || process.env.SUPABASE_DB_URL;
   if (NEW_URL && process.env.DATABASE_URL && NEW_URL !== process.env.DATABASE_URL) {
@@ -122,7 +129,7 @@ async function main() {
       catch (e) {
         // частичный перенос хуже пустой базы: очищаем, чтобы при следующем запуске перенос начался заново
         console.error('Перенос не удался, попробую при следующем запуске:', e.message);
-        await db.exec(`TRUNCATE ${require('./db').TABLES.join(', ')} CASCADE`).catch(() => {});
+        await db.exec(`TRUNCATE ${TABLES.join(', ')} CASCADE`).catch(() => {});
       }
       finally { src.end().catch(() => {}); }
     }
@@ -163,18 +170,17 @@ async function main() {
     const m = IMG_RE.exec(dataUri || '');
     if (!m) throw new HttpError(400, 'Фото должно быть в формате JPG, PNG, WEBP или GIF');
     if (m[2].length > 4_000_000) throw new HttpError(400, 'Фото слишком большое: максимум около 3 МБ');
+    return { mime: m[1], data: m[2] };
   }
   async function saveImage(dataUri, ownerId) {
-    const m = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(dataUri || '');
-    if (!m) throw new HttpError(400, 'Фото должно быть в формате JPG, PNG, WEBP или GIF');
-    if (m[2].length > 4_000_000) throw new HttpError(400, 'Фото слишком большое: максимум около 3 МБ');
+    const { mime, data } = checkImage(dataUri);
     const id = newId();
     let url = '';
     if (storage.enabled) {
-      try { url = await storage.upload(id, m[1], Buffer.from(m[2], 'base64')); }
+      try { url = await storage.upload(id, mime, Buffer.from(data, 'base64')); }
       catch (e) { console.error('Хранилище фото недоступно, сохраняю в базу:', e.message); }
     }
-    await q('INSERT INTO images (id, mime, data, owner_id, created_at, url) VALUES ($1,$2,$3,$4,$5,$6)', [id, m[1], url ? '' : m[2], ownerId, now(), url]);
+    await q('INSERT INTO images (id, mime, data, owner_id, created_at, url) VALUES ($1,$2,$3,$4,$5,$6)', [id, mime, url ? '' : data, ownerId, now(), url]);
     return id;
   }
   // Старые фото из базы постепенно переезжают во внешнее хранилище; ссылки /img/… продолжают работать
@@ -201,6 +207,8 @@ async function main() {
   // Запись приходит из браузера как data:audio/…;base64. До 2 минут: при сжатии Opus это около 0,5–1 МБ
   const VOICE_MAX_SEC = 120;
   const VOICE_RE = /^data:(audio\/(?:webm|ogg|mp4|aac|mpeg|x-m4a))(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)$/;
+  const voiceCache = new Map();
+  // сохраняет запись и возвращает её id
   async function saveVoice(v, ownerId) {
     const m = VOICE_RE.exec(v?.data || '');
     if (!m) throw new HttpError(400, 'Не удалось прочитать запись. Попробуйте записать ещё раз');
@@ -211,13 +219,14 @@ async function main() {
     const peaks = String(v.peaks || '').replace(/[^0-9]/g, '').slice(0, 48);
     const id = newId();
     await q('INSERT INTO voices (id, owner_id, mime, data, duration, peaks, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, ownerId, m[1], m[2], duration, peaks, now()]);
-    return { id, duration, peaks };
+    voiceCache.set(id, { duration, peaks });
+    return id;
   }
-  const voiceCache = new Map();
   async function voiceMeta(ids) {
     const need = [...new Set(ids.filter((id) => id && !voiceCache.has(id)))];
     if (need.length) for (const r of await q('SELECT id, duration, peaks FROM voices WHERE id = ANY($1)', [need])) voiceCache.set(r.id, { duration: r.duration, peaks: r.peaks });
-    if (voiceCache.size > 5000) voiceCache.clear();
+    // держим в памяти последние 5000 записей; старые уходят первыми, только что загруженные остаются
+    for (const id of voiceCache.keys()) { if (voiceCache.size <= 5000) break; voiceCache.delete(id); }
   }
   async function dropVoice(id) {
     if (!id) return;
@@ -229,20 +238,22 @@ async function main() {
   const voiceView = (id) => (id && voiceCache.has(id) ? { url: `/voice/${id}`, ...voiceCache.get(id) } : null);
 
   // ---------- представления ----------
-  const userCols = 'u.id, u.username, u.name, u.city, u.specialty, u.bio, u.avatar_id, u.color, u.role, u.demo, u.created_at, u.theme, u.country, u.verified, u.socials, u.orders_open, u.plan, u.kind, u.cover_id, u.city_visible';
+  const USER_COLS = ['id', 'username', 'name', 'city', 'specialty', 'bio', 'avatar_id', 'color', 'role', 'demo', 'created_at', 'theme', 'country', 'verified', 'socials', 'orders_open', 'plan', 'kind', 'cover_id', 'city_visible'];
+  const userCols = USER_COLS.map((c) => `u.${c}`).join(', '); // человек — сама строка запроса
+  const colsAs = (table, prefix) => USER_COLS.map((c) => `${table}.${c} AS ${prefix}${c}`).join(', '); // человек рядом с другими данными
+  const authorCols = colsAs('u', 'a_');
   const userView = (r, prefix = '') => {
     const g = (k) => r[prefix + k];
     if (!g('id')) return null;
+    const kind = kindOf(g('kind'));
     return {
       id: g('id'), username: g('username'), name: g('name'), city: g('city_visible') === false ? '' : g('city'), specialty: g('specialty'),
       bio: g('bio'), avatar: imgUrl(g('avatar_id')), cover: imgUrl(g('cover_id')), color: g('color'), role: g('role'), demo: g('demo'),
-      createdAt: g('created_at'), theme: g('theme') || '', country: g('country') || '',
-      verified: !!g('verified'), kind: KINDS.includes(g('kind')) ? g('kind') : 'cosplayer', ordersOpen: !!g('orders_open') && SELLERS.includes(g('kind')), plan: ['pro', 'max'].includes(g('plan')) ? g('plan') : 'free', socials: (() => { try { return JSON.parse(g('socials') || '{}'); } catch { return {}; } })(),
+      createdAt: g('created_at'), theme: g('theme') || '', country: g('country') || '', verified: !!g('verified'),
+      kind, ordersOpen: !!g('orders_open') && SELLERS.includes(kind), plan: ['pro', 'max'].includes(g('plan')) ? g('plan') : 'free',
+      socials: parseJson(g('socials'), {}),
     };
   };
-  const authorCols = (a = 'u', p = 'a_') =>
-    ['id', 'username', 'name', 'city', 'specialty', 'bio', 'avatar_id', 'color', 'role', 'demo', 'created_at', 'theme', 'country', 'verified', 'socials', 'orders_open', 'plan', 'kind', 'cover_id', 'city_visible']
-      .map((c) => `${a}.${c} AS ${p}${c}`).join(', ');
 
   // Публикации с учётом приватности: зритель видит только работы тех, чей профиль ему открыт,
   // и не видит работы и комментарии тех, кого заблокировал (см. safety.js → visibleSql)
@@ -252,7 +263,7 @@ async function main() {
     const vis = safety.visibleSql(n + 1, admin);
     where = where ? `${where} AND ${vis}` : `WHERE ${vis}`;
     const rows = await q(
-      `SELECT p.*, ${authorCols()},
+      `SELECT p.*, ${authorCols},
         (SELECT count(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
         (SELECT count(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
         EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $${n + 1}) AS liked,
@@ -265,30 +276,31 @@ async function main() {
     );
     if (!rows.length) return [];
     const ids = rows.map((r) => r.id);
-    const slides = await q('SELECT * FROM post_images WHERE post_id = ANY($1) ORDER BY idx', [ids]);
-    const tracks = await media.tracksFor(rows.map((r) => r.track_id));
-    const cms = await q(
-      `SELECT c.*, ${authorCols()} FROM comments c JOIN users u ON u.id = c.author_id
-       WHERE c.post_id = ANY($1) AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $2 AND b.blocked_id = c.author_id) ORDER BY c.created_at`,
-      [ids, me]
-    );
-    return rows.map((r) => {
-      const all = cms.filter((c) => c.post_id === r.id);
-      return {
-        id: r.id, authorId: r.author_id, kind: r.kind, character: r.character, fandom: r.fandom,
-        caption: r.caption, materials: JSON.parse(r.materials || '[]'), hours: r.hours, demo: r.demo, source: r.source || '', charId: r.char_id || '',
-        createdAt: r.created_at, author: userView(r, 'a_'),
-        likeCount: r.like_count, commentCount: r.comment_count, liked: r.liked, saved: r.saved,
-        tags: (() => { try { return JSON.parse(r.tags || '[]'); } catch { return []; } })(), lookId: r.look_id || '',
-        // видео: файл, длина, звук ролика; трек — только пока он есть в каталоге (права могут отозвать)
-        video: r.video_id ? { url: `/video/${r.video_id}`, duration: r.video_dur, sound: r.video_sound,
-          track: tracks[r.track_id]?.active ? tracks[r.track_id] : null } : null, viewCount: r.view_count,
-        slides: slides.filter((s) => s.post_id === r.id).map((s) => ({ image: imgUrl(s.image_id), caption: s.caption })),
-        comments: (comments ? all.slice(-comments) : all).map((c) => ({
-          id: c.id, text: c.text, createdAt: c.created_at, authorId: c.author_id, author: userView(c, 'a_'),
-        })),
-      };
-    });
+    // comments: 0 — все комментарии; иначе только последние: их выбирает база, а не сервер из полного списка
+    const [slides, tracks, cms] = await Promise.all([
+      q('SELECT post_id, image_id, caption FROM post_images WHERE post_id = ANY($1) ORDER BY idx', [ids]),
+      media.tracksFor(rows.map((r) => r.track_id)),
+      q(`SELECT c.*, ${authorCols} FROM unnest($1::text[]) AS p(id)
+           CROSS JOIN LATERAL (SELECT * FROM comments WHERE post_id = p.id
+             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $2 AND b.blocked_id = comments.author_id)
+             ORDER BY created_at DESC LIMIT ${comments ? Number(comments) : 'ALL'}) c
+           JOIN users u ON u.id = c.author_id ORDER BY c.created_at`, [ids, me]),
+    ]);
+    const slidesOf = groupBy(slides, 'post_id'), commentsOf = groupBy(cms, 'post_id');
+    return rows.map((r) => ({
+      id: r.id, authorId: r.author_id, kind: r.kind, character: r.character, fandom: r.fandom,
+      caption: r.caption, materials: parseList(r.materials), hours: r.hours, demo: r.demo, source: r.source || '', charId: r.char_id || '',
+      createdAt: r.created_at, author: userView(r, 'a_'),
+      likeCount: r.like_count, commentCount: r.comment_count, liked: r.liked, saved: r.saved,
+      tags: parseList(r.tags), lookId: r.look_id || '',
+      // видео: файл, длина, звук ролика; трек — только пока он есть в каталоге (права могут отозвать)
+      video: r.video_id ? { url: `/video/${r.video_id}`, duration: r.video_dur, sound: r.video_sound,
+        track: tracks[r.track_id]?.active ? tracks[r.track_id] : null } : null, viewCount: r.view_count,
+      slides: (slidesOf.get(r.id) || []).map((s) => ({ image: imgUrl(s.image_id), caption: s.caption })),
+      comments: (commentsOf.get(r.id) || []).map((c) => ({
+        id: c.id, text: c.text, createdAt: c.created_at, authorId: c.author_id, author: userView(c, 'a_'),
+      })),
+    }));
   }
 
   async function notify(userId, actorId, type, extra = {}) {
@@ -328,7 +340,6 @@ async function main() {
       throw new HttpError(403, 'Неверный код переезда');
     const { n } = await one('SELECT count(*)::int AS n FROM users');
     if (n > 0) throw new HttpError(409, 'На новом сервере уже есть данные — переезд выполнен раньше');
-    const { TABLES } = require('./db');
     const done = {};
     try {
       for (const t of TABLES) {
@@ -369,8 +380,8 @@ async function main() {
 
   // Загруженные участниками фото видны только вошедшим (cookie сеанса отправляется вместе с <img>)
   app.get('/img/:id', wrap(async (req, res) => {
-    const sid = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
-    if (!sid || !(await one('SELECT 1 FROM sessions WHERE sid = $1', [sid[1]]))) return res.status(401).end();
+    const sid = sidOf(req);
+    if (!sid || !(await one('SELECT 1 FROM sessions WHERE sid = $1', [sid]))) return res.status(401).end();
     // ?w=160|480|960 — уменьшенная копия для карточек и аватаров; запись в базе проверяется всегда,
     // поэтому удалённое фото не открывается и в уменьшенном виде
     const w = thumbs.WIDTHS.includes(Number(req.query.w)) ? Number(req.query.w) : 0;
@@ -395,8 +406,8 @@ async function main() {
   // Голосовое слышат только участники разговора: в личке — двое, в общем чате — вошедшие участники.
   // Запись, удалённую модератором, слушают только модераторы (для жалоб и обжалований).
   app.get('/voice/:id', wrap(async (req, res) => {
-    const sid = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
-    const s = sid && (await one('SELECT u.id, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = $1', [sid[1]]));
+    const sid = sidOf(req);
+    const s = sid && (await one('SELECT u.id, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = $1', [sid]));
     if (!s) return res.status(401).end();
     const v = await one('SELECT owner_id, mime, data FROM voices WHERE id = $1', [req.params.id]);
     if (!v) return res.status(404).end();
@@ -411,41 +422,28 @@ async function main() {
     // Safari проигрывает аудио только с поддержкой Range-запросов
     const buf = Buffer.from(v.data, 'base64');
     res.setHeader('Content-Type', v.mime);
-    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, no-store');
-    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-    if (r && (r[1] || r[2])) {
-      let start = r[1] ? Number(r[1]) : Math.max(0, buf.length - Number(r[2]));
-      let end = r[1] && r[2] ? Math.min(Number(r[2]), buf.length - 1) : buf.length - 1;
-      if (start >= buf.length || start > end) { res.setHeader('Content-Range', `bytes */${buf.length}`); return res.status(416).end(); }
-      res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
-      res.setHeader('Content-Length', end - start + 1);
-      return res.end(buf.subarray(start, end + 1));
-    }
-    res.setHeader('Content-Length', buf.length);
-    res.end(buf);
+    const part = openRange(req, res, buf.length);
+    if (part) res.end(buf.subarray(part.start, part.end + 1));
   }));
 
   // сессия
   app.use(wrap(async (req, _res, next) => {
-    const m = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
+    const sid = sidOf(req);
     req.user = null;
-    if (m) {
-      const r = await one(`SELECT ${userCols}, u.city AS own_city, s.seen_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = $1`, [m[1]]);
+    if (sid) {
+      const r = await one(`SELECT ${userCols}, u.city AS own_city, s.seen_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = $1`, [sid]);
       // свой город человек видит всегда, даже если скрыл его от других
       if (r) req.user = { ...userView(r), city: r.own_city };
       // время последней активности сеанса (для списка «Сеансы»), не чаще раза в 10 минут
-      if (r && !(r.seen_at > now() - 600e3)) q('UPDATE sessions SET seen_at = $2 WHERE sid = $1', [m[1], now()]).catch(() => {});
+      if (r && !(r.seen_at > now() - 600e3)) q('UPDATE sessions SET seen_at = $2 WHERE sid = $1', [sid, now()]).catch(() => {});
     }
     next();
   }));
   const auth = (req, _res, next) => (req.user ? next() : next(new HttpError(401, 'Войдите, чтобы продолжить')));
-  // сайт закрыт для гостей: без входа доступны только регистрация, вход и проверка сессии
   // Сайт закрыт для гостей: без входа доступны только регистрация, вход, проверка сессии и кнопки Google/Telegram.
   // Каталог, профили, работы, мероприятия, форум, чаты и всё остальное — только после входа.
   const OPEN = new Set(['/register', '/login', '/logout', '/me', '/auth/providers', '/auth/google', '/auth/telegram', '/auth/complete']);
-  // Гостям открыт просмотр: каталог людей и мастеров, профили, работы, мероприятия с итогами и форум
-  // (писать — только после регистрации). Каталог показывает только публичные поля профиля (userView, без почты).
   app.use('/api', (req, _res, next) => (OPEN.has(req.path) || req.user ? next() : next(new HttpError(401, 'Войдите или зарегистрируйтесь, чтобы открыть Cosplaygram'))));
   // Защита от спама: не больше 120 действий в минуту от одного участника
   app.use('/api', (req, _res, next) => {
@@ -455,11 +453,11 @@ async function main() {
     remember(k);
     next();
   });
-  const admin = (req, _res, next) => (['admin', 'dev'].includes(req.user?.role) ? next() : next(new HttpError(403, 'Только для модераторов')));
   const isAdmin = (req) => ['admin', 'dev'].includes(req.user?.role);
-  safety = installSafety({ app, q, one, auth, admin, isAdmin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember });
+  const admin = (req, _res, next) => next(isAdmin(req) ? undefined : new HttpError(403, 'Только для модераторов'));
+  safety = installSafety({ app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember });
   media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl });
-  installCatalog({ app, q, one, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES });
+  installCatalog({ app, q, one, insertRow, updateRow, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES });
 
   async function startSession(req, res, userId) {
     const sid = crypto.randomBytes(24).toString('hex');
@@ -468,7 +466,10 @@ async function main() {
     res.setHeader('Set-Cookie', `sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 90}${secure}`);
   }
   // Свой профиль: публичные поля + приватные настройки (город, кто может писать, ограничения)
-  const meView = async (id) => ({ ...userView(await one(`SELECT ${userCols} FROM users u WHERE u.id = $1`, [id])), ...(await safety.privateView(id)) });
+  const meView = async (id) => {
+    const r = await one(`SELECT ${userCols}, ${safety.PRIVATE_COLS} FROM users u WHERE u.id = $1`, [id]);
+    return { ...userView(r), ...(await safety.privateView(id, r)) };
+  };
 
   // ----- аккаунт -----
   // Почта: приводим к нижнему регистру и проверяем, что похожа на адрес
@@ -476,27 +477,33 @@ async function main() {
   const okEmail = (e) => /^[^\s@]{1,64}@[^\s@]{1,180}\.[a-z0-9-]{2,24}$/i.test(e);
   const emailFree = async (e, except = '') => !(await one('SELECT 1 FROM users WHERE email = $1 AND id <> $2', [e, except]));
 
+  // Общее для регистрации по почте и через Google/Telegram
+  const assertRegLimit = (req) => { if (tooMany('reg:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.'); };
+  const assertUsername = (name) => { if (!/^[a-z0-9_.]{3,30}$/.test(name)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _'); };
+  const assertUsernameFree = async (name) => { if (await one('SELECT 1 FROM users WHERE username = $1', [name])) throw new HttpError(409, 'Этот ник уже занят'); };
+  // Создаёт профиль и возвращает его id. Первый участник становится модератором; own — ник, имя, пароль и почта
+  async function createUser(body, own) {
+    const { n } = await one('SELECT count(*)::int AS n FROM users WHERE demo = FALSE');
+    const role = DEVS.includes(own.username) ? 'dev' : ADMINS.includes(own.username) || n === 0 ? 'admin' : 'user';
+    const id = newId();
+    await insertRow('users', { id, ...own, city: clean(body.city, 40), specialty: clean(body.specialty, 60), color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      role, created_at: now(), theme: themeId(body.theme), country: COUNTRIES.valid(body.country), verified: role === 'dev', kind: kindOf(body.kind) });
+    return id;
+  }
+
   app.post('/api/register', wrap(async (req, res) => {
-    if (tooMany('reg:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.');
+    assertRegLimit(req);
     const username = clean(req.body.username, 30).toLowerCase();
     const password = String(req.body.password || '');
     const email = normEmail(req.body.email);
     requireConsent(req.body);
     if (!okEmail(email)) throw new HttpError(400, 'Укажите почту, например name@mail.ru');
-    if (!/^[a-z0-9_.]{3,30}$/.test(username)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _');
+    assertUsername(username);
     if (password.length < 8) throw new HttpError(400, 'Пароль должен быть не короче 8 символов');
     if (!(await emailFree(email))) throw new HttpError(409, 'На эту почту уже есть профиль — просто войдите');
-    if (await one('SELECT 1 FROM users WHERE username = $1', [username])) throw new HttpError(409, 'Этот ник уже занят');
+    await assertUsernameFree(username);
     if (req.body.avatar) checkImage(req.body.avatar);
-    const real = await one('SELECT count(*)::int AS n FROM users WHERE demo = FALSE');
-    const role = DEVS.includes(username) ? 'dev' : ADMINS.includes(username) || real.n === 0 ? 'admin' : 'user';
-    const id = newId();
-    await q(
-      `INSERT INTO users (id, username, password, name, city, specialty, color, role, created_at, theme, country, verified, email, kind)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [id, username, hashPassword(password), clean(req.body.name, 60) || username, clean(req.body.city, 40),
-        clean(req.body.specialty, 60), COLORS[Math.floor(Math.random() * COLORS.length)], role, now(), themeId(req.body.theme), COUNTRIES.valid(req.body.country), role === 'dev', email, kindOf(req.body.kind)]
-    );
+    const id = await createUser(req.body, { username, password: hashPassword(password), name: clean(req.body.name, 60) || username, email });
     await safety.initPrivacy(id, req.body);
     if (req.body.avatar) await q('UPDATE users SET avatar_id = $2 WHERE id = $1', [id, await saveImage(req.body.avatar, id)]);
     remember('reg:' + req.ip);
@@ -518,8 +525,8 @@ async function main() {
   }));
 
   app.post('/api/logout', wrap(async (req, res) => {
-    const m = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
-    if (m) await q('DELETE FROM sessions WHERE sid = $1', [m[1]]);
+    const sid = sidOf(req);
+    if (sid) await q('DELETE FROM sessions WHERE sid = $1', [sid]);
     res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
     res.json({ ok: true });
   }));
@@ -527,7 +534,7 @@ async function main() {
   app.get('/api/me', wrap(async (req, res) => {
     if (!req.user) return res.json({ user: null, unread: 0, unreadDm: 0 });
     // непрочитанные личные: без скрытых (от заблокированных), удалённых и от тех, кому включён «без звука»
-    const r = await one(
+    const counts = one(
       `SELECT (SELECT count(*)::int FROM notifications WHERE user_id = $1 AND read = FALSE) AS n,
               (SELECT count(*)::int FROM dms d WHERE d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL
                  AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = d.from_id)
@@ -536,7 +543,8 @@ async function main() {
                  AND NOT EXISTS (SELECT 1 FROM dm_accepted a WHERE a.user_id = $1 AND a.other_id = d.from_id)
                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $1 AND b.blocked_id = d.from_id)) AS rq`, [req.user.id]);
     // запросы не попадают в общий счётчик: их количество видно на вкладке «Запросы»
-    res.json({ user: await meView(req.user.id), unread: r.n, unreadDm: r.d, requests: r.rq });
+    const [r, user] = await Promise.all([counts, meView(req.user.id)]);
+    res.json({ user, unread: r.n, unreadDm: r.d, requests: r.rq });
   }));
 
   app.patch('/api/me', auth, wrap(async (req, res) => {
@@ -574,7 +582,7 @@ async function main() {
     if (String(req.body.next || '').length < 8) throw new HttpError(400, 'Новый пароль должен быть не короче 8 символов');
     await q('UPDATE users SET password = $2 WHERE id = $1', [req.user.id, hashPassword(String(req.body.next))]);
     // после смены пароля все другие сеансы завершаются: если пароль узнал кто-то ещё, он потеряет доступ
-    const ended = await q('DELETE FROM sessions WHERE user_id = $1 AND sid <> $2 RETURNING 1', [req.user.id, safety.sidOf(req)]);
+    const ended = await q('DELETE FROM sessions WHERE user_id = $1 AND sid <> $2 RETURNING 1', [req.user.id, sidOf(req)]);
     await safety.systemNote(req.user.id, 'sec_password');
     res.json({ ok: true, endedSessions: ended.length });
   }));
@@ -746,21 +754,13 @@ async function main() {
     const t = readTicket(req.body.ticket);
     if (!PROVIDERS[t.provider]) throw new HttpError(400, 'Начните вход заново');
     requireConsent(req.body);
-    if (tooMany('reg:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.');
+    assertRegLimit(req);
     const username = clean(req.body.username, 30).toLowerCase().replace(/^@/, '');
-    if (!/^[a-z0-9_.]{3,30}$/.test(username)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _');
-    if (await one('SELECT 1 FROM users WHERE username = $1', [username])) throw new HttpError(409, 'Этот ник уже занят');
+    assertUsername(username);
+    await assertUsernameFree(username);
     if (await one('SELECT 1 FROM identities WHERE provider = $1 AND subject = $2', [t.provider, t.subject])) throw new HttpError(409, 'Этот аккаунт уже зарегистрирован — просто войдите');
     if (req.body.avatar) checkImage(req.body.avatar);
-    const real = await one('SELECT count(*)::int AS n FROM users WHERE demo = FALSE');
-    const role = DEVS.includes(username) ? 'dev' : ADMINS.includes(username) || real.n === 0 ? 'admin' : 'user';
-    const id = newId();
-    await q(
-      `INSERT INTO users (id, username, password, name, city, specialty, color, role, created_at, theme, country, verified, kind)
-       VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [id, username, clean(req.body.name, 60) || t.name || username, clean(req.body.city, 40), clean(req.body.specialty, 60),
-        COLORS[Math.floor(Math.random() * COLORS.length)], role, now(), themeId(req.body.theme), COUNTRIES.valid(req.body.country), role === 'dev', kindOf(req.body.kind)]
-    );
+    const id = await createUser(req.body, { username, password: null, name: clean(req.body.name, 60) || t.name || username });
     await q('INSERT INTO identities (provider, subject, user_id, label, created_at) VALUES ($1,$2,$3,$4,$5)', [t.provider, t.subject, id, t.label || '', now()]);
     await safety.initPrivacy(id, req.body);
     // почту из Google сразу сохраняем — по ней можно будет входить, если задать пароль
@@ -810,7 +810,7 @@ async function main() {
     if (typeof b.telegramToken === 'string' && b.telegramToken.trim()) {
       const token = b.telegramToken.trim();
       if (!/^\d{5,15}:[A-Za-z0-9_-]{30,50}$/.test(token)) throw new HttpError(400, 'Токен бота выглядит так: 1234567890:AAH… — скопируйте его из сообщения @BotFather целиком');
-      let bot = null;
+      let bot;
       try {
         const r = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(10000) });
         bot = (await r.json()).result;
@@ -993,11 +993,11 @@ async function main() {
         + Math.min(r.followers, 50) * 0.08 + Math.min(r.posts, 30) * 0.12 + (r.avatar_id ? 0.5 : 0) + (r.orders_open ? 0.5 : 0);
       const reason = r.follows_me ? 'Подписан(а) на вас' : r.mutual ? `Общих подписок: ${r.mutual}` : sameCity ? 'Из вашего города'
         : sameCountry ? 'Из вашей страны' : r.verified ? 'Подтверждённый косплеер' : r.posts ? 'Публикует работы' : 'Новый участник';
-      return { ...userView(r), followers: r.followers, posts: r.posts, reason, score };
+      return { score, user: { ...userView(r), followers: r.followers, posts: r.posts, reason } };
     });
     scored.sort((a, b) => b.score - a.score);
     const { n } = await one('SELECT count(*)::int AS n FROM follows WHERE follower_id = $1', [me.id]);
-    res.json({ users: scored.slice(0, limit).map(({ score, ...u }) => u), following: n });
+    res.json({ users: scored.slice(0, limit).map((x) => x.user), following: n });
   }));
 
   app.get('/api/users', wrap(async (req, res) => {
@@ -1028,42 +1028,46 @@ async function main() {
   }));
 
   app.get('/api/users/:username', wrap(async (req, res) => {
-    const r = await one(`SELECT ${userCols} FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase()]);
+    const me = req.user?.id || '';
+    const r = await one(
+      `SELECT ${userCols}, u.visibility,
+         EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = u.id) AS blocked,
+         EXISTS (SELECT 1 FROM mutes WHERE user_id = $2 AND target_id = u.id) AS muted,
+         EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id) AS is_following
+       FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase(), me]);
     if (!r) throw new HttpError(404, 'Пользователь не найден');
     const user = userView(r);
-    const vis = await one('SELECT visibility FROM users WHERE id = $1', [user.id]);
-    const relation = req.user && req.user.id !== user.id ? {
-      blocked: await safety.blockedBy(req.user.id, user.id), muted: await safety.muted(req.user.id, user.id),
-    } : null;
+    const relation = me && me !== user.id ? { blocked: r.blocked, muted: r.muted } : null;
     // Закрытый профиль: видно имя, фото и роль, но не работы, описание и услуги
-    if (!(await safety.canView(req.user, { id: user.id, visibility: vis.visibility }))) {
-      return res.json({ user: { ...user, bio: '', city: '', specialty: '', socials: {}, cover: null }, locked: vis.visibility, relation, posts: [], achievements: [], services: [], reviews: [],
-        rating: { avg: null, count: 0 }, stats: null, isFollowing: !!(req.user && await one('SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2', [req.user.id, user.id])) });
+    if (!(await safety.canView(req.user, r))) {
+      return res.json({ user: { ...user, bio: '', city: '', specialty: '', socials: {}, cover: null }, locked: r.visibility, relation, posts: [], achievements: [], services: [], reviews: [],
+        rating: { avg: null, count: 0 }, stats: null, isFollowing: r.is_following });
     }
-    const posts = await loadPosts('WHERE p.author_id = $1', [user.id], req.user?.id, { limit: 200, comments: 0, admin: isAdmin(req) });
-    const s = await one(
-      `SELECT (SELECT count(*)::int FROM follows WHERE followee_id = $1) AS followers,
-              (SELECT count(*)::int FROM follows WHERE follower_id = $1) AS following,
-              (SELECT count(*)::int FROM likes l JOIN posts p ON p.id = l.post_id WHERE p.author_id = $1) AS likes,
-              EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = $1) AS is_following`,
-      [user.id, req.user?.id || '']
-    );
-    const services = await q('SELECT id, title, price, currency, days, note FROM services WHERE user_id = $1 ORDER BY created_at', [user.id]);
-    const reviews = await q(
-      `SELECT v.rating, v.text, v.created_at, o.title, ${authorCols()} FROM reviews v JOIN orders o ON o.id = v.order_id JOIN users u ON u.id = v.client_id
-       WHERE v.master_id = $1 ORDER BY v.created_at DESC LIMIT 30`, [user.id]);
-    const rt = await one('SELECT round(avg(rating)::numeric, 1)::float AS avg, count(*)::int AS n FROM reviews WHERE master_id = $1', [user.id]);
-    res.json({ user, posts, achievements: await loadAchievements(user.id), services,
+    const [posts, s, services, reviews, achievements] = await Promise.all([
+      loadPosts('WHERE p.author_id = $1', [user.id], me, { limit: 200, comments: 0, admin: isAdmin(req) }),
+      one(`SELECT (SELECT count(*)::int FROM follows WHERE followee_id = $1) AS followers,
+                  (SELECT count(*)::int FROM follows WHERE follower_id = $1) AS following,
+                  (SELECT count(*)::int FROM likes l JOIN posts p ON p.id = l.post_id WHERE p.author_id = $1) AS likes,
+                  (SELECT round(avg(rating)::numeric, 1)::float FROM reviews WHERE master_id = $1) AS rating,
+                  (SELECT count(*)::int FROM reviews WHERE master_id = $1) AS reviews`, [user.id]),
+      servicesOf(user.id),
+      q(`SELECT v.rating, v.text, v.created_at, o.title, ${authorCols} FROM reviews v JOIN orders o ON o.id = v.order_id JOIN users u ON u.id = v.client_id
+         WHERE v.master_id = $1 ORDER BY v.created_at DESC LIMIT 30`, [user.id]),
+      loadAchievements(user.id),
+    ]);
+    res.json({ user, posts, achievements, services,
       reviews: reviews.map((v) => ({ rating: v.rating, text: v.text, createdAt: v.created_at, title: v.title, author: userView(v, 'a_') })),
-      rating: { avg: rt.avg, count: rt.n }, stats: { posts: posts.length, followers: s.followers, following: s.following, likes: s.likes }, isFollowing: s.is_following, relation });
+      rating: { avg: s.rating, count: s.reviews }, stats: { posts: posts.length, followers: s.followers, following: s.following, likes: s.likes }, isFollowing: r.is_following, relation });
   }));
 
+  const servicesOf = (userId) => q('SELECT id, title, price, currency, days, note FROM services WHERE user_id = $1 ORDER BY created_at', [userId]);
   // Достижения: добавленные самим участником + подтверждённые итогами мероприятий на сайте
   async function loadAchievements(userId) {
-    const own = await q('SELECT * FROM achievements WHERE user_id = $1 ORDER BY year DESC, created_at DESC', [userId]);
-    const won = await q(
-      `SELECT r.id, r.nomination, r.place, e.id AS event_id, e.title, e.date FROM event_results r JOIN events e ON e.id = r.event_id
-       WHERE r.user_id = $1 ORDER BY e.date DESC`, [userId]);
+    const [own, won] = await Promise.all([
+      q('SELECT * FROM achievements WHERE user_id = $1 ORDER BY year DESC, created_at DESC', [userId]),
+      q(`SELECT r.id, r.nomination, r.place, e.id AS event_id, e.title, e.date FROM event_results r JOIN events e ON e.id = r.event_id
+         WHERE r.user_id = $1 ORDER BY e.date DESC`, [userId]),
+    ]);
     return [
       ...won.map((r) => ({ id: 'r:' + r.id, kind: 'place', event: r.title, year: r.date.slice(0, 4), title: [r.place, r.nomination].filter(Boolean).join(' — '), verified: true, eventId: r.event_id })),
       ...own.map((a) => ({ id: a.id, kind: a.kind, event: a.event, year: a.year, title: a.title, verified: false })),
@@ -1094,11 +1098,11 @@ async function main() {
     await q('INSERT INTO services (id, user_id, title, price, currency, days, note, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [
       newId(), req.user.id, title, Math.max(0, Math.min(100_000_000, parseInt(String(req.body.price).replace(/\D/g, ''), 10) || 0)),
       CURRENCIES.includes(req.body.currency) ? req.body.currency : 'KZT', Math.max(0, Math.min(365, parseInt(req.body.days, 10) || 0)), clean(req.body.note, 200), now()]);
-    res.json({ services: await q('SELECT id, title, price, currency, days, note FROM services WHERE user_id = $1 ORDER BY created_at', [req.user.id]) });
+    res.json({ services: await servicesOf(req.user.id) });
   }));
   app.delete('/api/me/services/:id', auth, wrap(async (req, res) => {
     await q('DELETE FROM services WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
-    res.json({ services: await q('SELECT id, title, price, currency, days, note FROM services WHERE user_id = $1 ORDER BY created_at', [req.user.id]) });
+    res.json({ services: await servicesOf(req.user.id) });
   }));
   app.post('/api/users/:username/orders', auth, wrap(async (req, res) => {
     const m = await one('SELECT id, orders_open, kind FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
@@ -1121,7 +1125,7 @@ async function main() {
   }));
   async function loadOrders(where, params) {
     const rows = await q(
-      `SELECT o.*, ${authorCols('mu', 'm_')}, ${authorCols('cu', 'c_')}, v.rating AS review_rating, v.text AS review_text
+      `SELECT o.*, ${colsAs('mu', 'm_')}, ${colsAs('cu', 'c_')}, v.rating AS review_rating, v.text AS review_text
        FROM orders o JOIN users mu ON mu.id = o.master_id JOIN users cu ON cu.id = o.client_id LEFT JOIN reviews v ON v.order_id = o.id
        ${where} ORDER BY o.updated_at DESC LIMIT 100`, params);
     return rows.map((o) => ({ id: o.id, title: o.title, details: o.details, budget: o.budget, deadline: o.deadline, status: o.status,
@@ -1174,8 +1178,7 @@ async function main() {
   }));
 
   app.post('/api/users/:username/follow', auth, wrap(async (req, res) => {
-    const u = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
-    if (!u) throw new HttpError(404, 'Пользователь не найден');
+    const u = await byUsername(req);
     if (u.id === req.user.id) throw new HttpError(400, 'Нельзя подписаться на себя');
     if (await safety.blockedEither(req.user.id, u.id)) throw new HttpError(403, 'Подписаться на этот профиль нельзя.');
     const del = await q('DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2 RETURNING 1', [req.user.id, u.id]);
@@ -1190,7 +1193,7 @@ async function main() {
   // ----- истории (24 часа) -----
   app.get('/api/stories', wrap(async (req, res) => {
     const rows = await q(
-      `SELECT s.*, ${authorCols()} FROM stories s JOIN users u ON u.id = s.author_id
+      `SELECT s.*, ${authorCols} FROM stories s JOIN users u ON u.id = s.author_id
        WHERE s.created_at > $1 AND ${safety.visibleSql(2)} ORDER BY s.created_at`,
       [now() - DAY, req.user?.id || '']
     );
@@ -1215,7 +1218,7 @@ async function main() {
   const notBlockedBy = (col, param) => `NOT EXISTS (SELECT 1 FROM blocks bk WHERE bk.blocker_id = $${param} AND bk.blocked_id = ${col})`;
   app.get('/api/forum', wrap(async (req, res) => {
     const rows = await q(
-      `SELECT t.id, t.category, t.city, t.country, t.title, t.demo, t.created_at, ${authorCols()},
+      `SELECT t.id, t.category, t.city, t.country, t.title, t.demo, t.created_at, ${authorCols},
         (SELECT count(*)::int FROM replies r WHERE r.thread_id = t.id AND ${notBlockedBy('r.author_id', 1)}) AS reply_count,
         COALESCE((SELECT max(r.created_at) FROM replies r WHERE r.thread_id = t.id), t.created_at) AS last_at
        FROM threads t JOIN users u ON u.id = t.author_id WHERE ${notBlockedBy('t.author_id', 1)} ORDER BY last_at DESC LIMIT 200`, [req.user?.id || '']
@@ -1228,9 +1231,9 @@ async function main() {
     });
   }));
   async function loadThread(id, me = '') {
-    const t = await one(`SELECT t.*, ${authorCols()} FROM threads t JOIN users u ON u.id = t.author_id WHERE t.id = $1 AND ${notBlockedBy('t.author_id', 2)}`, [id, me]);
+    const t = await one(`SELECT t.*, ${authorCols} FROM threads t JOIN users u ON u.id = t.author_id WHERE t.id = $1 AND ${notBlockedBy('t.author_id', 2)}`, [id, me]);
     if (!t) throw new HttpError(404, 'Тема не найдена');
-    const replies = await q(`SELECT r.*, ${authorCols()} FROM replies r JOIN users u ON u.id = r.author_id WHERE r.thread_id = $1 AND ${notBlockedBy('r.author_id', 2)} ORDER BY r.created_at`, [id, me]);
+    const replies = await q(`SELECT r.*, ${authorCols} FROM replies r JOIN users u ON u.id = r.author_id WHERE r.thread_id = $1 AND ${notBlockedBy('r.author_id', 2)} ORDER BY r.created_at`, [id, me]);
     return {
       id: t.id, authorId: t.author_id, category: t.category, city: t.city, country: t.country, title: t.title, body: t.body, demo: t.demo,
       createdAt: t.created_at, author: userView(t, 'a_'),
@@ -1278,17 +1281,16 @@ async function main() {
        (SELECT count(*)::int FROM event_watch w WHERE w.event_id = e.id AND e.author_id = $1) AS watch_count,
        u.username AS author_username
      FROM events e LEFT JOIN users u ON u.id = e.author_id`;
-  const jsonArr = (t) => { try { const a = JSON.parse(t || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
   // ссылки отдаются без меток отслеживания (utm_*, fbclid…); адрес и переход не меняются
   const eventView = (e) => ({
     id: e.id, title: e.title, date: e.date, city: e.city, place: e.place, type: e.type, link: stripTracking(e.link), note: e.note,
     country: e.country, major: e.major, demo: e.demo, authorId: e.author_id, author: e.author_username || null,
     goingCount: e.going_count, resultsCount: e.results_count, going: e.going,
-    dateMode: e.date_mode || 'exact', dateEnd: e.date_end || '', dateOptions: jsonArr(e.date_options),
+    dateMode: e.date_mode || 'exact', dateEnd: e.date_end || '', dateOptions: parseList(e.date_options),
     // последняя дата — по ней мероприятие уходит в архив
-    lastDate: e.date_mode === 'range' && e.date_end ? e.date_end : e.date_mode === 'options' ? [e.date, ...jsonArr(e.date_options)].sort().at(-1) : e.date,
+    lastDate: e.date_mode === 'range' && e.date_end ? e.date_end : e.date_mode === 'options' ? [e.date, ...parseList(e.date_options)].sort().at(-1) : e.date,
     startTime: e.start_time, endTime: e.end_time, durationMin: e.duration_min, rulesMode: e.rules_mode || 'fixed',
-    rulesUrl: stripTracking(e.rules_url), schedule: jsonArr(e.schedule), conditions: e.conditions, capacity: e.capacity, status: e.status || '',
+    rulesUrl: stripTracking(e.rules_url), schedule: parseList(e.schedule), conditions: e.conditions, capacity: e.capacity, status: e.status || '',
     cover: imgUrl(e.cover_id),
     apply: e.apply_state, applyUrl: stripTracking(e.apply_url), tickets: e.tickets_state, ticketsUrl: stripTracking(e.tickets_url),
     watching: e.watching, watchCount: e.watch_count, // сколько человек ждут новостей — видит только автор
@@ -1336,7 +1338,7 @@ async function main() {
     if (v.status === 'open' && old.status !== 'open') news.push('reg');
     if (v.date !== old.date || v.date_end !== old.date_end || v.date_mode !== old.date_mode) news.push('date');
     if (v.start_time && !old.start_time) news.push('time');
-    if (v.schedule !== '[]' && jsonArr(old.schedule).length === 0) news.push('schedule');
+    if (v.schedule !== '[]' && parseList(old.schedule).length === 0) news.push('schedule');
     return news;
   }
   async function tellWatchers(eventId, actorId, news) {
@@ -1402,12 +1404,10 @@ async function main() {
     await safety.assertCanWrite(req);
     const v = eventInput(req.body);
     const id = newId();
-    const cols = { ...v, id, author_id: req.user.id, created_at: now(), updated_at: now(),
+    await insertRow('events', { ...v, id, author_id: req.user.id, created_at: now(), updated_at: now(),
       country: 'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, major: isAdmin(req) && !!req.body.major,
       // обложка афиши необязательна; без неё афиша остаётся типографической
-      ...(isNewImage(req.body.cover) ? { cover_id: await saveImage(req.body.cover, req.user.id) } : {}) };
-    const keys = Object.keys(cols);
-    await q(`INSERT INTO events (${keys.join(', ')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(', ')})`, keys.map((k) => cols[k]));
+      ...(isNewImage(req.body.cover) ? { cover_id: await saveImage(req.body.cover, req.user.id) } : {}) });
     res.json({ ok: true, id });
   }));
   // Изменить может автор мероприятия или модератор. Записавшиеся остаются; если новый лимит меньше — новых не берём
@@ -1421,8 +1421,7 @@ async function main() {
     // обложка: новая картинка заменяет прежнюю, coverRemove убирает; иначе остаётся как была
     const cover = isNewImage(req.body.cover) ? { cover_id: await saveImage(req.body.cover, req.user.id) } : req.body.coverRemove ? { cover_id: '' } : {};
     const cols = { ...v, ...cover, updated_at: now(), ...('country' in req.body ? { country: COUNTRIES.valid(req.body.country) } : {}), ...(isAdmin(req) && 'major' in req.body ? { major: !!req.body.major } : {}) };
-    const keys = Object.keys(cols);
-    await q(`UPDATE events SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => cols[k])]);
+    await updateRow('events', req.params.id, cols);
     if ('cover_id' in cover && e.cover_id && !e.cover_id.startsWith('/')) await q('DELETE FROM images WHERE id = $1', [e.cover_id]);
     const row = await one(`${EVENT_SQL} WHERE e.id = $2`, [req.user.id, req.params.id]);
     // о прошедшем мероприятии сообщать уже не о чем (сутки запаса — на разницу часовых поясов)
@@ -1437,7 +1436,7 @@ async function main() {
   // ----- итоги: победители по номинациям -----
   async function loadResults(eventId) {
     const rows = await q(
-      `SELECT r.*, ${authorCols()} FROM event_results r LEFT JOIN users u ON u.id = r.user_id WHERE r.event_id = $1 ORDER BY r.created_at`, [eventId]);
+      `SELECT r.*, ${authorCols} FROM event_results r LEFT JOIN users u ON u.id = r.user_id WHERE r.event_id = $1 ORDER BY r.created_at`, [eventId]);
     return rows.map((r) => ({ id: r.id, nomination: r.nomination, place: r.place, name: r.name, link: r.link, user: userView(r, 'a_') }));
   }
   const canEditEvent = async (req, id) => {
@@ -1615,11 +1614,16 @@ async function main() {
   // Личные сообщения. hidden — сообщение от того, кого получатель заблокировал: видно только отправителю.
   // Как в Instagram: переписка с тем, чьи сообщения человек ещё не принял, лежит в «Запросах» (request: true).
   // «Удалить у себя» (dm_cleared) прячет историю до этого момента; новое сообщение вернёт диалог в список.
-  const DM_SEL = 'id, username, dm_policy, dm_requests, orders_open';
+  // Участник из адреса /…/:username; cols — какие его поля нужны, нет такого — 404
+  const byUsername = async (req, cols = 'id') => {
+    const u = await one(`SELECT ${cols} FROM users WHERE username = $1`, [req.params.username.toLowerCase()]);
+    if (!u) throw new HttpError(404, 'Пользователь не найден');
+    return u;
+  };
   app.get('/api/dm', auth, wrap(async (req, res) => {
     const me = req.user.id;
     const rows = await q(
-      `SELECT x.other_id, x.text, x.voice_id, x.created_at, x.from_id, x.deleted_at, ${authorCols()},
+      `SELECT x.other_id, x.text, x.voice_id, x.created_at, x.from_id, x.deleted_at, ${authorCols},
          (SELECT count(*)::int FROM dms d WHERE d.from_id = x.other_id AND d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL) AS unread,
          EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = x.other_id) AS muted,
          NOT EXISTS (SELECT 1 FROM dm_accepted a WHERE a.user_id = $1 AND a.other_id = x.other_id) AS request
@@ -1640,34 +1644,41 @@ async function main() {
     });
   }));
   app.get('/api/dm/:username', auth, wrap(async (req, res) => {
-    const other = await one(`SELECT ${userCols} FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Пользователь не найден');
     const me = req.user.id;
-    const cleared = (await one('SELECT before FROM dm_cleared WHERE user_id = $1 AND other_id = $2', [me, other.id]))?.before || 0;
-    const pair = `((from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1 AND hidden = FALSE))`;
-    const rows = await q(
-      `SELECT * FROM (SELECT * FROM dms WHERE ${pair} AND created_at > $3 ORDER BY created_at DESC LIMIT 200) x ORDER BY created_at`,
-      [me, other.id, Math.max(Number(req.query.after) || 0, cleared)]);
+    // собеседник и всё, что связывает его со мной; before — до какого момента я удалил переписку у себя
+    const other = await one(
+      `SELECT ${userCols}, u.dm_policy, u.dm_requests,
+         (SELECT before FROM dm_cleared WHERE user_id = $2 AND other_id = u.id) AS before,
+         EXISTS (SELECT 1 FROM dm_accepted WHERE user_id = $2 AND other_id = u.id) AS accepted,
+         EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = u.id) AS blocked,
+         EXISTS (SELECT 1 FROM mutes WHERE user_id = $2 AND target_id = u.id) AS muted
+       FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase(), me]);
+    if (!other) throw new HttpError(404, 'Пользователь не найден');
+    const cleared = other.before || 0;
+    const pair = '((from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1 AND hidden = FALSE))';
+    const [rows, recent, asked] = await Promise.all([
+      q(`SELECT * FROM (SELECT * FROM dms WHERE ${pair} AND created_at > $3 ORDER BY created_at DESC LIMIT 200) x ORDER BY created_at`,
+        [me, other.id, Math.max(Number(req.query.after) || 0, cleared)]),
+      q(`SELECT id, deleted_at FROM dms WHERE ${pair} ORDER BY created_at DESC LIMIT 200`, [me, other.id]),
+      other.accepted ? null : one('SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE AND created_at > $3 LIMIT 1', [other.id, me, cleared]),
+    ]);
     // входящий запрос: пока человек не принял его, отправитель не видит «Просмотрено»
-    const incoming = !(await safety.accepted(me, other.id))
-      && !!(await one('SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE AND created_at > $3 LIMIT 1', [other.id, me, cleared]));
+    const incoming = !!asked;
     if (!incoming) await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, me]);
-    await voiceMeta(rows.map((m) => m.voice_id));
-    const recent = await q(`SELECT id, deleted_at FROM dms WHERE ${pair} ORDER BY created_at DESC LIMIT 200`, [me, other.id]);
-    // можно ли сейчас написать этому человеку (и почему нет) — чтобы показать объяснение вместо поля ввода
-    let canWrite = true, why = '', mode = 'ok';
-    try { mode = await safety.dmAccess({ id: me }, await one(`SELECT ${DM_SEL} FROM users WHERE id = $1`, [other.id])); }
-    catch (e) { canWrite = false; why = e.message; }
-    const seen = incoming ? null : await one('SELECT max(created_at) AS t FROM dms WHERE from_id = $1 AND to_id = $2 AND read = TRUE AND deleted_at IS NULL', [me, other.id]);
+    const [seen, access, reactions, theme] = await Promise.all([
+      incoming ? null : one('SELECT max(created_at) AS t FROM dms WHERE from_id = $1 AND to_id = $2 AND read = TRUE AND deleted_at IS NULL', [me, other.id]),
+      // можно ли сейчас написать этому человеку (и почему нет) — чтобы показать объяснение вместо поля ввода
+      safety.dmAccess({ id: me }, other).then((mode) => ({ mode, why: '' }), (e) => ({ mode: '', why: e.message })),
+      reactsFor(recent.map((r) => r.id), me),
+      themesFor('dm:' + [me, other.id].sort().join(':'), me),
+      voiceMeta(rows.map((m) => m.voice_id)),
+    ]);
     res.json({ user: userView(other), messages: rows.map((m) => msgView(m, { mine: m.from_id === me })),
-      gone: recent.filter((r) => r.deleted_at).map((r) => r.id), canWrite, why, request: incoming, outgoingRequest: mode === 'request',
-      seenAt: seen?.t || 0,
-      relation: { blocked: await safety.blockedBy(me, other.id), muted: await safety.muted(me, other.id) },
-      reactions: await reactsFor(recent.map((r) => r.id), me), theme: await themesFor('dm:' + [me, other.id].sort().join(':'), me) });
+      gone: recent.filter((r) => r.deleted_at).map((r) => r.id), canWrite: !!access.mode, why: access.why, request: incoming, outgoingRequest: access.mode === 'request',
+      seenAt: seen?.t || 0, relation: { blocked: other.blocked, muted: other.muted }, reactions, theme });
   }));
   app.post('/api/dm/:username', auth, wrap(async (req, res) => {
-    const other = await one(`SELECT ${DM_SEL}, demo FROM users WHERE username = $1`, [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Пользователь не найден');
+    const other = await byUsername(req, 'id, username, dm_policy, dm_requests, orders_open');
     if (other.id === req.user.id) throw new HttpError(400, 'Нельзя написать самому себе');
     const { text, hasVoice } = msgInput(req, 2000);
     await safety.assertCanWrite(req);
@@ -1678,24 +1689,21 @@ async function main() {
     // кто пишет, тот принимает ответы; если отправитель может писать напрямую — переписка у получателя сразу в «Чатах»
     await safety.accept(req.user.id, other.id);
     if (mode === 'ok') await safety.accept(other.id, req.user.id);
-    const voice = hasVoice ? await saveVoice(req.body.voice, req.user.id) : null;
-    if (voice) voiceCache.set(voice.id, { duration: voice.duration, peaks: voice.peaks });
-    const m = { id: newId(), text, voice: voice ? voiceView(voice.id) : null, createdAt: now(), mine: true, deleted: false };
-    await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden, voice_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [m.id, req.user.id, other.id, text, m.createdAt, hidden, voice?.id || '']);
+    const voiceId = hasVoice ? await saveVoice(req.body.voice, req.user.id) : '';
+    const m = { id: newId(), text, voice: voiceView(voiceId), createdAt: now(), mine: true, deleted: false };
+    await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden, voice_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [m.id, req.user.id, other.id, text, m.createdAt, hidden, voiceId]);
     res.json({ message: m, request: mode === 'request' });
   }));
   // Принять запрос: переписка переходит в «Чаты», собеседник может писать дальше и видит «Просмотрено»
   app.post('/api/dm/:username/accept', auth, wrap(async (req, res) => {
-    const other = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Пользователь не найден');
+    const other = await byUsername(req);
     await safety.accept(req.user.id, other.id);
     await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, req.user.id]);
     res.json({ ok: true });
   }));
   // Удалить переписку у себя (и отклонить запрос): у собеседника всё остаётся, он об этом не узнаёт
   app.post('/api/dm/:username/clear', auth, wrap(async (req, res) => {
-    const other = await one('SELECT id FROM users WHERE username = $1', [req.params.username.toLowerCase()]);
-    if (!other) throw new HttpError(404, 'Пользователь не найден');
+    const other = await byUsername(req);
     await q(`INSERT INTO dm_cleared (user_id, other_id, before) VALUES ($1,$2,$3)
       ON CONFLICT (user_id, other_id) DO UPDATE SET before = EXCLUDED.before`, [req.user.id, other.id, now()]);
     await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, req.user.id]);
@@ -1718,28 +1726,26 @@ async function main() {
     if (!ROOMS.includes(req.params.room)) throw new HttpError(404, 'Нет такой комнаты');
     const me = req.user?.id || '';
     const hide = (n) => `NOT EXISTS (SELECT 1 FROM blocks bk WHERE bk.blocker_id = $${n} AND bk.blocked_id = m.author_id)`;
-    const rows = await q(
-      `SELECT * FROM (SELECT m.*, ${authorCols()} FROM messages m JOIN users u ON u.id = m.author_id
-         WHERE m.room = $1 AND m.created_at > $2 AND ${hide(3)} ORDER BY m.created_at DESC LIMIT 100) x ORDER BY created_at`,
-      [req.params.room, Number(req.query.after) || 0, me]
-    );
-    const recent = await q(`SELECT m.id, m.deleted_at FROM messages m WHERE m.room = $1 AND ${hide(2)} ORDER BY m.created_at DESC LIMIT 100`, [req.params.room, me]);
-    await voiceMeta(rows.map((m) => m.voice_id));
+    const [rows, recent] = await Promise.all([
+      q(`SELECT * FROM (SELECT m.*, ${authorCols} FROM messages m JOIN users u ON u.id = m.author_id
+           WHERE m.room = $1 AND m.created_at > $2 AND ${hide(3)} ORDER BY m.created_at DESC LIMIT 100) x ORDER BY created_at`,
+        [req.params.room, Number(req.query.after) || 0, me]),
+      q(`SELECT m.id, m.deleted_at FROM messages m WHERE m.room = $1 AND ${hide(2)} ORDER BY m.created_at DESC LIMIT 100`, [req.params.room, me]),
+    ]);
+    const [reactions, theme] = await Promise.all([reactsFor(recent.map((r) => r.id), me), themesFor('room:' + req.params.room, me), voiceMeta(rows.map((m) => m.voice_id))]);
     res.json({
       messages: rows.map((m) => msgView(m, { authorId: m.author_id, author: userView(m, 'a_'), deletedBy: m.deleted_by || '' })),
       gone: recent.filter((r) => r.deleted_at).map((r) => r.id),
-      reactions: await reactsFor(recent.map((r) => r.id), req.user?.id),
-      theme: await themesFor('room:' + req.params.room, req.user?.id),
+      reactions, theme,
     });
   }));
   app.post('/api/chat/:room', auth, wrap(async (req, res) => {
     if (!ROOMS.includes(req.params.room)) throw new HttpError(404, 'Нет такой комнаты');
     const { text, hasVoice } = msgInput(req, 1000);
     await safety.assertCanWrite(req);
-    const voice = hasVoice ? await saveVoice(req.body.voice, req.user.id) : null;
-    if (voice) voiceCache.set(voice.id, { duration: voice.duration, peaks: voice.peaks });
-    const m = { id: newId(), text, voice: voice ? voiceView(voice.id) : null, createdAt: now(), authorId: req.user.id, author: req.user, deleted: false };
-    await q('INSERT INTO messages (id, room, author_id, text, created_at, voice_id) VALUES ($1,$2,$3,$4,$5,$6)', [m.id, req.params.room, req.user.id, text, m.createdAt, voice?.id || '']);
+    const voiceId = hasVoice ? await saveVoice(req.body.voice, req.user.id) : '';
+    const m = { id: newId(), text, voice: voiceView(voiceId), createdAt: now(), authorId: req.user.id, author: req.user, deleted: false };
+    await q('INSERT INTO messages (id, room, author_id, text, created_at, voice_id) VALUES ($1,$2,$3,$4,$5,$6)', [m.id, req.params.room, req.user.id, text, m.createdAt, voiceId]);
     res.json({ message: m });
   }));
   // Удалить сообщение в общем чате: автор — своё, модератор — любое (с записью в журнал и снимком для обжалования)
@@ -1831,7 +1837,7 @@ async function main() {
   // ----- уведомления -----
   app.get('/api/notifications', auth, wrap(async (req, res) => {
     const rows = await q(
-      `SELECT n.*, ${authorCols()}, t.title AS thread_title, e.title AS event_title,
+      `SELECT n.*, ${authorCols}, t.title AS thread_title, e.title AS event_title,
          (SELECT pi.image_id FROM post_images pi WHERE pi.post_id = n.post_id AND pi.idx = 0) AS post_image
        FROM notifications n JOIN users u ON u.id = n.actor_id
        LEFT JOIN threads t ON t.id = n.thread_id
@@ -1888,20 +1894,16 @@ async function main() {
   // ----- жалобы и модерация -----
   // Обращение о фото персонажа: неверная подпись автора или просьба убрать фото.
   // Можно без аккаунта (автор фото не обязан регистрироваться); не чаще 5 раз в час с одного адреса
-  const photoReportHits = new Map();
   app.post('/api/photo-reports', wrap(async (req, res) => {
-    const ip = req.ip || 'x';
-    const hour = Date.now() - 3600e3;
-    const hits = (photoReportHits.get(ip) || []).filter((t) => t > hour);
-    if (hits.length >= 5) throw new HttpError(429, 'Слишком много обращений. Попробуйте через час');
+    const from = 'photo:' + req.ip;
+    if (tooMany(from, 5, 3600e3)) throw new HttpError(429, 'Слишком много обращений. Попробуйте через час');
     const charId = themeId(req.body.charId);
     if (!charId) throw new HttpError(400, 'Не указано, о каком фото речь');
     const kind = ['credit', 'remove', 'other'].includes(req.body.kind) ? req.body.kind : null;
     if (!kind) throw new HttpError(400, 'Выберите, что не так с фото');
     const message = clean(req.body.message, 1000);
     if (message.length < 10) throw new HttpError(400, 'Опишите проблему хотя бы парой предложений');
-    hits.push(Date.now());
-    photoReportHits.set(ip, hits);
+    remember(from);
     const id = newId();
     await q('INSERT INTO reports (id, reporter_id, target_type, target_id, reason, created_at, contact) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
       id, req.user?.id || null, 'photo', charId, `[${kind}] ${message}`, now(), clean(req.body.contact, 160),
@@ -1911,7 +1913,6 @@ async function main() {
   // Резервная копия (без самих фото и сессий) — только для разработчика
   app.get('/api/admin/backup', auth, admin, wrap(async (req, res) => {
     if (req.user.role !== 'dev') throw new HttpError(403, 'Только для разработчика');
-    const { TABLES } = require('./db');
     const out = { createdAt: new Date().toISOString(), tables: {} };
     for (const t of TABLES.filter((x) => x !== 'sessions' && x !== 'settings')) {
       out.tables[t] = t === 'images' ? await q('SELECT id, mime, owner_id, created_at, url FROM images') : t === 'users'
@@ -1926,7 +1927,6 @@ async function main() {
     let target = clean(req.body.target, 200).replace(/\/+$/, '');
     if (!/^https?:\/\//.test(target)) target = 'https://' + target;
     if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(target)) throw new HttpError(400, 'Адрес нового сервера: например, https://cosplaygram.kz');
-    const { TABLES } = require('./db');
     const tables = {};
     for (const t of TABLES) tables[t] = await q(`SELECT * FROM ${t}`);
     let r;
@@ -2000,19 +2000,15 @@ async function main() {
   const CLOSED = { title: 'Cosplaygram — сообщество косплееров', description: 'Войдите или зарегистрируйтесь, чтобы открыть эту страницу. Регистрация с 14 лет.' };
   app.get(['/u/:username', '/p/:id', '/e/:id'], (req, res) => page(req, res, CLOSED));
   // Политика конфиденциальности и правила (нужны Google для кнопки входа)
-  app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
-  app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
-  app.get('/rules', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'rules.html')));
-  app.get('/copyright', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'copyright.html')));
-  app.get('/support', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'support.html')));
-  app.get('/account-deletion', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'account-deletion.html')));
+  const DOCS = ['rules', 'terms', 'privacy', 'copyright', 'account-deletion', 'support'];
+  for (const d of DOCS) app.get('/' + d, (_req, res) => res.sendFile(path.join(__dirname, 'public', d + '.html')));
   // Поисковикам — только стартовая страница и документы; страницы участников закрыты
   app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\nAllow: /$\nAllow: /rules\nAllow: /terms\nAllow: /privacy\nAllow: /copyright\nAllow: /account-deletion\nAllow: /support\nDisallow: /api/\nDisallow: /img/\nDisallow: /u/\nDisallow: /p/\nDisallow: /e/\nSitemap: ${origin(req)}/sitemap.xml\n`));
-  app.get('/sitemap.xml', wrap(async (req, res) => {
+  app.get('/sitemap.xml', (req, res) => {
     const o = origin(req);
-    const urls = [o + '/', o + '/rules', o + '/terms', o + '/privacy', o + '/copyright', o + '/account-deletion', o + '/support'];
+    const urls = ['', ...DOCS].map((d) => `${o}/${d}`);
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${escH(u)}</loc></url>`).join('')}</urlset>`);
-  }));
+  });
   // Нет такого файла — честный 404, а не страница сайта под видом скрипта или стилей
   app.get(/^\/(?!u\/).*\.(js|css|map|json|woff2?|png|jpe?g|webp|svg|ico|gif)$/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.status(404).type('text').send('Файл не найден'); });
   app.get(/^\/(?!api\/|img\/|chars\/).*/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public', 'index.html')); });

@@ -1,6 +1,8 @@
 // Cosplaygram — каталоги: локации для съёмок, прокат и барахолка.
 // Подключается из server.js так же, как safety.js и media.js. Пишут только вошедшие участники;
 // изменить и удалить запись может автор или модератор.
+const { parseList } = require('./util');
+
 const PLACE_SETTINGS = ['outdoor', 'studio'];
 const PLACE_PHOTOS = 12;
 const PLACE_ACCESS = ['free', 'paid', 'permission'];
@@ -12,9 +14,8 @@ const DELIVERY = ['pickup', 'courier', 'post', 'meet'];
 const STATUSES = { sale: ['active', 'reserved', 'sold'], rent: ['active', 'rented', 'paused'] };
 const CURRENCIES = ['KZT', 'RUB', 'UZS', 'KGS', 'USD', 'EUR'];
 
-module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES }) {
+module.exports = function installCatalog({ app, q, one, insertRow, updateRow, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES }) {
   const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
-  const json = (t) => { try { const a = JSON.parse(t || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
   const owner = async (table, id, req, what) => {
     const r = await one(`SELECT author_id FROM ${table} WHERE id = $1`, [id]);
     if (!r) throw new HttpError(404, `${what} не найдено`);
@@ -26,11 +27,11 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
     id: r.id, name: r.name, country: r.country, city: r.city, address: r.address, description: r.description, setting: r.setting,
     access: r.access, priceNote: r.price_note, hours: r.hours, stepFree: r.step_free, mapUrl: r.map_url,
     photos: r.photos.map((x) => ({ image: imgUrl(x.id), caption: x.caption || '' })), image: imgUrl(r.photos[0]?.id),
-    tags: json(r.tags), bookingUrl: r.booking_url,
+    tags: parseList(r.tags), bookingUrl: r.booking_url,
     authorId: r.author_id, author: r.a_id ? userView(r, 'a_') : null, createdAt: r.created_at,
   });
   // Фото локации; у записей, созданных до галереи, — единственное старое фото
-  const photosOf = (r) => { const a = json(r.photos).filter((x) => x?.id); return a.length ? a : r.image_id ? [{ id: r.image_id, caption: '' }] : []; };
+  const photosOf = (r) => { const a = parseList(r.photos).filter((x) => x?.id); return a.length ? a : r.image_id ? [{ id: r.image_id, caption: '' }] : []; };
   // Фото удалённого участника стираются вместе с профилем, а локация остаётся — такие фото не отдаём
   async function withPhotos(rows) {
     for (const r of rows) r.photos = photosOf(r);
@@ -77,11 +78,11 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
     };
   }
   app.get('/api/places', auth, wrap(async (req, res) => {
-    const rows = await q(`SELECT p.*, ${authorCols()} FROM places p LEFT JOIN users u ON u.id = p.author_id ORDER BY p.created_at DESC LIMIT 500`);
+    const rows = await q(`SELECT p.*, ${authorCols} FROM places p LEFT JOIN users u ON u.id = p.author_id ORDER BY p.created_at DESC LIMIT 500`);
     res.json({ places: (await withPhotos(rows)).map(placeView) });
   }));
   app.get('/api/places/:id', auth, wrap(async (req, res) => {
-    const r = await one(`SELECT p.*, ${authorCols()} FROM places p LEFT JOIN users u ON u.id = p.author_id WHERE p.id = $1`, [req.params.id]);
+    const r = await one(`SELECT p.*, ${authorCols} FROM places p LEFT JOIN users u ON u.id = p.author_id WHERE p.id = $1`, [req.params.id]);
     if (!r) throw new HttpError(404, 'Возможно, автор её удалил');
     res.json({ place: placeView((await withPhotos([r]))[0]) });
   }));
@@ -109,9 +110,7 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
     const { n } = await one('SELECT count(*)::int AS n FROM places WHERE author_id = $1 AND created_at > $2', [req.user.id, now() - 864e5]);
     if (n >= 10) throw new HttpError(429, 'За сутки можно добавить до 10 локаций');
     const id = newId();
-    const cols = { ...v, ...await storePhotos(list, req.user.id), id, author_id: req.user.id, created_at: now(), updated_at: now() };
-    const keys = Object.keys(cols);
-    await q(`INSERT INTO places (${keys.join(', ')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(', ')})`, keys.map((k) => cols[k]));
+    await insertRow('places', { ...v, ...await storePhotos(list, req.user.id), id, author_id: req.user.id, created_at: now(), updated_at: now() });
     res.json({ id });
   }));
   app.put('/api/places/:id', auth, wrap(async (req, res) => {
@@ -119,9 +118,7 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
     const old = photosOf(await one('SELECT photos, image_id FROM places WHERE id = $1', [req.params.id]));
     const list = Array.isArray(req.body.photos) ? photoInput(req.body, old) : old;
     const v = placeInput(req.body, req, list.length);
-    Object.assign(v, await storePhotos(list, req.user.id), { updated_at: now() });
-    const keys = Object.keys(v);
-    await q(`UPDATE places SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => v[k])]);
+    await updateRow('places', req.params.id, { ...v, ...await storePhotos(list, req.user.id), updated_at: now() });
     const gone = old.map((x) => x.id).filter((id) => !list.some((x) => x.id === id));
     if (gone.length) await q('DELETE FROM images WHERE id = ANY($1)', [gone]);
     res.json({ ok: true });
@@ -137,8 +134,8 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
   // ---------- прокат и барахолка ----------
   const listingView = (r) => ({
     id: r.id, kind: r.kind, category: r.category, title: r.title, description: r.description, country: r.country, city: r.city,
-    price: r.price, currency: r.currency, condition: r.condition, size: r.size, delivery: json(r.delivery), status: r.status,
-    images: json(r.images).map(imgUrl), createdAt: r.created_at, updatedAt: r.updated_at, authorId: r.author_id, author: userView(r, 'a_'),
+    price: r.price, currency: r.currency, condition: r.condition, size: r.size, delivery: parseList(r.delivery), status: r.status,
+    images: parseList(r.images).map(imgUrl), createdAt: r.created_at, updatedAt: r.updated_at, authorId: r.author_id, author: userView(r, 'a_'),
     // поля проката
     ...(r.kind === 'rent' ? { deposit: r.deposit, availableFrom: r.available_from, availableTo: r.available_to } : {}),
   });
@@ -171,13 +168,13 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
   app.get('/api/listings', auth, wrap(async (req, res) => {
     const kind = LISTING_KINDS.includes(req.query.kind) ? req.query.kind : 'sale';
     const rows = await q(
-      `SELECT l.*, ${authorCols()} FROM listings l JOIN users u ON u.id = l.author_id
+      `SELECT l.*, ${authorCols} FROM listings l JOIN users u ON u.id = l.author_id
        WHERE l.kind = $1 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $2 AND b.blocked_id = l.author_id) OR (b.blocker_id = l.author_id AND b.blocked_id = $2))
        ORDER BY (l.status = 'active') DESC, l.created_at DESC LIMIT 500`, [kind, req.user.id]);
     res.json({ listings: rows.map(listingView) });
   }));
   app.get('/api/listings/:id', auth, wrap(async (req, res) => {
-    const r = await one(`SELECT l.*, ${authorCols()} FROM listings l JOIN users u ON u.id = l.author_id WHERE l.id = $1`, [req.params.id]);
+    const r = await one(`SELECT l.*, ${authorCols} FROM listings l JOIN users u ON u.id = l.author_id WHERE l.id = $1`, [req.params.id]);
     if (!r || await safety.blockedEither(req.user.id, r.author_id)) throw new HttpError(404, 'Объявление не найдено. Возможно, автор его снял');
     res.json({ listing: listingView(r) });
   }));
@@ -194,9 +191,7 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
     if (n >= 20) throw new HttpError(429, 'За сутки можно разместить до 20 объявлений');
     if (!Array.isArray(req.body.images) || !req.body.images.length) throw new HttpError(400, 'Добавьте хотя бы одно фото вещи');
     const id = newId();
-    const cols = { ...v, id, kind, author_id: req.user.id, images: JSON.stringify(await saveImages(req.body.images, req.user.id)), created_at: now(), updated_at: now() };
-    const keys = Object.keys(cols);
-    await q(`INSERT INTO listings (${keys.join(', ')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(', ')})`, keys.map((k) => cols[k]));
+    await insertRow('listings', { ...v, id, kind, author_id: req.user.id, images: JSON.stringify(await saveImages(req.body.images, req.user.id)), created_at: now(), updated_at: now() });
     res.json({ id });
   }));
   app.put('/api/listings/:id', auth, wrap(async (req, res) => {
@@ -207,9 +202,7 @@ module.exports = function installCatalog({ app, q, one, auth, isAdmin, wrap, Htt
       if (!req.body.images.length) throw new HttpError(400, 'Оставьте хотя бы одно фото');
       v.images = JSON.stringify(await saveImages(req.body.images, req.user.id));
     }
-    v.updated_at = now();
-    const keys = Object.keys(v);
-    await q(`UPDATE listings SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [req.params.id, ...keys.map((k) => v[k])]);
+    await updateRow('listings', req.params.id, { ...v, updated_at: now() });
     res.json({ ok: true });
   }));
   // Быстрая смена статуса: «забронировано», «продано», «сдан» — без открытия формы

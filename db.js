@@ -250,6 +250,11 @@ ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT '';
 ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS author TEXT NOT NULL DEFAULT '';
 ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS license TEXT NOT NULL DEFAULT '';
 ALTER TABLE char_covers ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT '';
+-- Без этих индексов лента, профили и форум просматривают таблицы целиком
+CREATE INDEX IF NOT EXISTS comments_post ON comments(post_id, created_at);
+CREATE INDEX IF NOT EXISTS posts_author ON posts(author_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee_id);
+CREATE INDEX IF NOT EXISTS replies_thread ON replies(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS notif_user ON notifications(user_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY,

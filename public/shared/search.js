@@ -20,7 +20,6 @@
       .trim();
   }
   const words = (text) => normalize(text).split(' ').filter(Boolean);
-  const compact = (text) => normalize(text).replace(/ /g, '');
 
   // Насколько строка подходит под запрос: 0 — не подходит; больше — лучше
   function scoreTerm(term, qWords, qCompact) {

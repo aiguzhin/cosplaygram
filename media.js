@@ -6,9 +6,9 @@
 // иначе на диске сервера в папке MEDIA_DIR (в docker compose это отдельный том media, он переживает обновления).
 const fs = require('fs');
 const path = require('path');
+const { sidOf, openRange, parseList } = require('./util');
 
 const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
-const AUDIO_TYPES = ['audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/wav'];
 const VIDEO_MAX_MB = 100;
 const AUDIO_MAX_MB = 15;
 const VIDEO_MAX_SEC = 180;
@@ -68,8 +68,8 @@ module.exports = function installMedia({ app, express, q, one, auth, admin, wrap
 
   // Файл видео или трека — только вошедшим участникам (сайт закрыт для гостей), с перемоткой (Range)
   async function serve(req, res, kind) {
-    const sid = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '');
-    if (!sid || !(await one('SELECT 1 FROM sessions WHERE sid = $1', [sid[1]]))) return res.status(401).end();
+    const sid = sidOf(req);
+    if (!sid || !(await one('SELECT 1 FROM sessions WHERE sid = $1', [sid]))) return res.status(401).end();
     const m = await one('SELECT mime, size, url, path FROM media WHERE id = $1 AND kind = $2', [req.params.id, kind]);
     if (!m) return res.status(404).end();
     if (m.url) { res.setHeader('Cache-Control', 'private, max-age=86400'); return res.redirect(302, m.url); }
@@ -77,19 +77,9 @@ module.exports = function installMedia({ app, express, q, one, auth, admin, wrap
     let size;
     try { size = (await fs.promises.stat(file)).size; } catch { return res.status(404).end(); }
     res.setHeader('Content-Type', m.mime);
-    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-    if (r && (r[1] || r[2])) {
-      const start = r[1] ? Number(r[1]) : Math.max(0, size - Number(r[2]));
-      const end = r[1] && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
-      if (start >= size || start > end) { res.setHeader('Content-Range', `bytes */${size}`); return res.status(416).end(); }
-      res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
-      res.setHeader('Content-Length', end - start + 1);
-      return fs.createReadStream(file, { start, end }).pipe(res);
-    }
-    res.setHeader('Content-Length', size);
-    fs.createReadStream(file).pipe(res);
+    const part = openRange(req, res, size);
+    if (part) fs.createReadStream(file, part).pipe(res);
   }
   app.get('/video/:id', wrap((req, res) => serve(req, res, 'video')));
   app.get('/track/:id', wrap((req, res) => serve(req, res, 'track')));
@@ -154,7 +144,7 @@ module.exports = function installMedia({ app, express, q, one, auth, admin, wrap
   app.get('/api/tags', auth, wrap(async (_req, res) => {
     const rows = await q("SELECT tags FROM posts WHERE tags <> '[]' ORDER BY created_at DESC LIMIT 2000");
     const count = {};
-    for (const r of rows) { try { for (const t of JSON.parse(r.tags)) count[t] = (count[t] || 0) + 1; } catch {} }
+    for (const r of rows) for (const t of parseList(r.tags)) count[t] = (count[t] || 0) + 1;
     const top = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([tag, n]) => ({ tag, n }));
     for (const tag of BASE_TAGS) if (top.length < 20 && !top.some((x) => x.tag === tag)) top.push({ tag, n: count[tag] || 0 });
     res.json({ tags: top });

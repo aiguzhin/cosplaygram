@@ -102,7 +102,7 @@ async function pagePlaces(params) {
   if (f.s === 'studio') f.a = ''; // студии всегда платные
   let places;
   try { ({ places } = await api('/places')); }
-  catch (e) { view().innerHTML = `<div class="empty" role="alert"><h2>Локации не загрузились</h2><p>${esc(e.message)}</p><button class="btn" id="plRetry">Повторить</button></div>`; $('#plRetry').onclick = () => route(); return; }
+  catch (e) { view().innerHTML = errorBox(e, 'plRetry', 'Локации не загрузились'); $('#plRetry').onclick = () => route(); return; }
   const href = (o) => placeHref({ ...f, ...o });
   const inTab = places.filter((p) => !f.s || p.setting === f.s);
   const count = (list) => Object.entries(list.reduce((m, x) => ((m[x] = (m[x] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([x]) => x);
@@ -236,7 +236,7 @@ function openPlaceForm(p = null, setting = '') {
     e.preventDefault();
     err.hidden = true;
     const btn = $('#plB', o);
-    const fail = (m, el) => { btn.disabled = false; err.textContent = m; err.hidden = false; (el || err).scrollIntoView({ block: 'center' }); el?.focus?.({ preventScroll: true }); };
+    const fail = (m, el) => { btn.disabled = false; showErr(err, m); (el || err).scrollIntoView({ block: 'center' }); el?.focus?.({ preventScroll: true }); };
     btn.disabled = true;
     await picker.ready();
     const fd = Object.fromEntries(new FormData(f));
@@ -278,7 +278,7 @@ async function pageMarket(params) {
   };
   let listings;
   try { ({ listings } = await api('/listings?kind=' + kind)); }
-  catch (e) { view().innerHTML = `<div class="narrow"><div class="empty" role="alert"><h2>Объявления не загрузились</h2><p>${esc(e.message)}</p><button class="btn" id="mkRetry">Повторить</button></div></div>`; $('#mkRetry').onclick = () => route(); return; }
+  catch (e) { view().innerHTML = `<div class="narrow">${errorBox(e, 'mkRetry', 'Объявления не загрузились')}</div>`; $('#mkRetry').onclick = () => route(); return; }
   const href = (o) => {
     const v = { k: kind, ...f, ...o };
     const q = new URLSearchParams();
@@ -397,7 +397,7 @@ function openListingForm(kind, l = null) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     err.hidden = true;
-    const fail = (m) => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
+    const fail = (m) => { showErr(err, m); err.scrollIntoView({ block: 'nearest' }); };
     const fd = Object.fromEntries(new FormData(f));
     await picker.ready();
     const body = { ...fd, kind, delivery: $$('[name=delivery]:checked', o).map((x) => x.value), images: imgs.map((x) => x.image), status: l?.status };

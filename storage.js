@@ -19,21 +19,18 @@ async function ensureBucket() {
   if (!r.ok && !/exist|duplicate/i.test(await r.text())) throw new Error('Supabase Storage: не удалось создать бакет (' + r.status + ')');
 }
 
-async function upload(id, mime, buf) {
-  if (kind === 'cloudinary') {
-    const [, key, secret, cloud] = CL;
-    const ts = Math.floor(Date.now() / 1000);
-    const params = { folder: 'cosplaygram', overwrite: 'true', public_id: id, timestamp: String(ts) };
-    const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
-    const body = new URLSearchParams({ ...params, api_key: key, signature: crypto.createHash('sha1').update(toSign + secret).digest('hex'),
-      file: `data:${mime};base64,${buf.toString('base64')}` });
-    const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: 'POST', body });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.secure_url) throw new Error(`Cloudinary ${r.status}: ${j.error?.message || ''}`);
-    // f_auto,q_auto — Cloudinary сам выберет лёгкий формат (WebP/AVIF) для телефона
-    return j.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto/');
-  }
-  const file = `${id}.${EXT[mime] || 'bin'}`;
+// Загрузка в Cloudinary: подпись — sha1 от отсортированных параметров и секрета
+async function toCloudinary(resource, folder, id, file) {
+  const [, key, secret, cloud] = CL;
+  const params = { folder, overwrite: 'true', public_id: id, timestamp: String(Math.floor(Date.now() / 1000)) };
+  const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
+  const body = file(new Map(Object.entries({ ...params, api_key: key, signature: crypto.createHash('sha1').update(toSign + secret).digest('hex') })));
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/${resource}/upload`, { method: 'POST', body });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.secure_url) throw new Error(`Cloudinary ${r.status}: ${j.error?.message || ''}`);
+  return j.secure_url;
+}
+async function toSupabase(file, mime, buf) {
   const r = await fetch(`${SB}/storage/v1/object/images/${file}`, {
     method: 'POST', headers: sbHeaders({ 'Content-Type': mime, 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }), body: buf,
   });
@@ -41,28 +38,24 @@ async function upload(id, mime, buf) {
   return `${SB}/storage/v1/object/public/images/${file}`;
 }
 
+async function upload(id, mime, buf) {
+  if (kind !== 'cloudinary') return toSupabase(`${id}.${EXT[mime] || 'bin'}`, mime, buf);
+  const url = await toCloudinary('image', 'cosplaygram', id, (fields) => new URLSearchParams([...fields, ['file', `data:${mime};base64,${buf.toString('base64')}`]]));
+  // f_auto,q_auto — Cloudinary сам выберет лёгкий формат (WebP/AVIF) для телефона
+  return url.replace('/image/upload/', '/image/upload/f_auto,q_auto/');
+}
+
 // Видео и аудио (видео о создании косплея, треки каталога музыки). В Cloudinary они живут в разделе video
 const MEDIA_EXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/wav': 'wav' };
 async function uploadMedia(id, mime, buf) {
-  if (kind === 'cloudinary') {
-    const [, key, secret, cloud] = CL;
-    const ts = Math.floor(Date.now() / 1000);
-    const params = { folder: 'cosplaygram-media', overwrite: 'true', public_id: id, timestamp: String(ts) };
-    const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
+  const file = `${id}.${MEDIA_EXT[mime] || 'bin'}`;
+  if (kind !== 'cloudinary') return toSupabase('media/' + file, mime, buf);
+  return toCloudinary('video', 'cosplaygram-media', id, (fields) => {
     const form = new FormData();
-    for (const [k, v] of Object.entries({ ...params, api_key: key, signature: crypto.createHash('sha1').update(toSign + secret).digest('hex') })) form.append(k, v);
-    form.append('file', new Blob([buf], { type: mime }), `${id}.${MEDIA_EXT[mime] || 'bin'}`);
-    const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/video/upload`, { method: 'POST', body: form });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.secure_url) throw new Error(`Cloudinary ${r.status}: ${j.error?.message || ''}`);
-    return j.secure_url;
-  }
-  const file = `media/${id}.${MEDIA_EXT[mime] || 'bin'}`;
-  const r = await fetch(`${SB}/storage/v1/object/images/${file}`, {
-    method: 'POST', headers: sbHeaders({ 'Content-Type': mime, 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }), body: buf,
+    for (const [k, v] of fields) form.append(k, v);
+    form.append('file', new Blob([buf], { type: mime }), file);
+    return form;
   });
-  if (!r.ok) throw new Error(`Supabase Storage ${r.status}: ${(await r.text()).slice(0, 160)}`);
-  return `${SB}/storage/v1/object/public/images/${file}`;
 }
 
 module.exports = { enabled, kind, ensureBucket, upload, uploadMedia, MEDIA_EXT };

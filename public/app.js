@@ -72,7 +72,9 @@ async function request(path, method, body, opts) {
 }
 // Сервер ответил, что записи нет или она закрыта. Обрыв сети и ошибка сервера — не «не найдено»
 const isGone = (e) => [400, 403, 404, 410].includes(e?.status);
-const errorBox = (e, id = 'retry') => `<div class="empty" role="alert"><h2>Не удалось загрузить</h2><p>${esc(e.message)}</p><button class="btn" id="${id}">Повторить</button></div>`;
+// Текст ошибки в блоке формы (.error)
+const showErr = (el, text) => { el.textContent = text; el.hidden = false; };
+const errorBox = (e, id = 'retry', title = 'Не удалось загрузить') => `<div class="empty" role="alert"><h2>${title}</h2><p>${esc(e.message)}</p><button class="btn" id="${id}">Повторить</button></div>`;
 
 function toast(msg) {
   const t = $('#toast');
@@ -203,7 +205,6 @@ const ic = {
   logout: I('<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/>'),
   gear: I('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z"/>'),
   shield: I('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/>'),
-  trophy: I('<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8 21h8M9 17h6"/>'),
   back: I('<path d="m15 5-7 7 7 7"/>'),
   right: I('<path d="m9 5 7 7-7 7"/>'),
   left: I('<path d="m15 5-7 7 7 7"/>'),
@@ -299,21 +300,12 @@ async function loadChars(force) {
   Object.assign(charData, { site: site || {}, commons: commons || {}, art: new Set(art), artCredits: artCredits || {}, loaded: true, failed: !site && !commons });
   return charData;
 }
-const commonsCredit = (c) => `Фото: ${c.author}, ${c.license}`;
-function charArt(id) {
-  const s = charData.site[id];
-  if (s?.cover && s.photo && s.credit) return { src: s.photo, kind: 'cosplay', credit: `Фото: ${s.credit.author}, ${s.credit.license}`, href: s.credit.page };
-  const c = charData.commons[id];
-  if (c) return { src: `/chars/${id}.jpg`, kind: 'cosplay', credit: commonsCredit(c), href: c.page };
-  if (s?.photo && s.by) return { src: s.photo, kind: 'cosplay', credit: `Косплей @${s.by}` };
-  return null;
-}
 const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=60" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=61" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -671,8 +663,8 @@ function openThemeMaker(edit = null, name = '') {
     refresh(true);
     const err = $('#tmErr', o), btn = e.target.querySelector('[type=submit]');
     err.hidden = true;
-    if (!d.name) { err.textContent = 'Напишите, какой это персонаж'; err.hidden = false; return; }
-    if (!image && !d.photo) { err.textContent = 'Загрузите фото своего косплея'; err.hidden = false; return; }
+    if (!d.name) { showErr(err, 'Напишите, какой это персонаж'); return; }
+    if (!image && !d.photo) { showErr(err, 'Загрузите фото своего косплея'); return; }
     const body = { name: d.name, from: d.from, cat: d.cat, mode: d.mode, bg: d.bg, accent: d.accent, accent2: d.accent2, font: d.font, pattern: d.pattern, submit: !!$('#tm-sub', o)?.checked };
     if (image) body.image = image;
     btn.disabled = true;
@@ -685,7 +677,7 @@ function openThemeMaker(edit = null, name = '') {
       await saveTheme(t.id);
       toast(r.theme.status === 'pending' ? `«${t.name}» включён и отправлен на проверку` : `Стиль «${t.name}» включён`);
       if (location.hash.startsWith('#/settings') || location.hash.startsWith('#/u/')) route();
-    } catch (x) { err.textContent = x.message; err.hidden = false; btn.disabled = false; }
+    } catch (x) { showErr(err, x.message); btn.disabled = false; }
   };
   refresh();
 }
@@ -947,6 +939,8 @@ function validateForm(form, rules) {
   first?.focus();
   return msgs;
 }
+// Ник так, как он хранится: строчными буквами, без пробелов по краям и без «@»
+const asUsername = (v) => String(v || '').trim().toLowerCase().replace(/^@/, '');
 const SIGNUP_RULES = [
   ['[name=email]', (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Укажите почту, например name@mail.ru'],
   ['[name=username]', (v) => /^@?[a-zA-Z0-9_.]{3,30}$/.test(v), 'Ник: от 3 до 30 символов — латиница, цифры, точка или _'],
@@ -1022,9 +1016,9 @@ function renderAuthPanel(panel, mode) {
       ['[name=username]', (v) => v.length > 0, 'Укажите почту или ник'],
       ['[name=password]', (v) => v.length > 0, 'Введите пароль'],
     ]);
-    if (problems.length) { err.textContent = problems.join('. ') + '.'; err.hidden = false; return; }
+    if (problems.length) return showErr(err, problems.join('. ') + '.');
     const body = Object.fromEntries(new FormData(e.target));
-    body.username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
+    body.username = asUsername(body.username);
     if (reg) { body.ageOk = true; body.termsOk = true; body.email = String(body.email || '').trim().toLowerCase(); body.theme = own ? own.id : ''; }
     btn.disabled = true;
     try {
@@ -1072,8 +1066,8 @@ const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335"
 // Внизу настоящая кнопка Google, она принимает нажатие; сверху наше оформление, сквозь которое клик проходит
 const googleBtn = (verb) => `<div class="soc-btn" data-g><div class="g-real notranslate" translate="no"></div><span class="g-face" aria-hidden="true">${G_ICON}<span>${verb} через Google</span></span></div>`;
 
-// Кнопки Google и Telegram в контейнере box. link — привязка к уже открытому профилю (в настройках)
-async function mountSocial(box, { after = null, link = false, only = null, verb = 'Войти' } = {}) {
+// Кнопки Google и Telegram в контейнере box. only — какие показать (в настройках — ещё не привязанные)
+async function mountSocial(box, { after = null, only = null, verb = 'Войти' } = {}) {
   const pv = await getProviders();
   const want = (k) => pv[k] && (!only || only.includes(k));
   if (!box?.isConnected || (!want('google') && !want('telegram'))) return false;
@@ -1143,9 +1137,9 @@ function openSocialSignup(s, after) {
     const btn = e.target.querySelector('[type=submit]');
     const err = $('#sgErr', o);
     const problems = validateForm(e.target, SIGNUP_RULES.filter(([sel]) => !/email|password/.test(sel)));
-    if (problems.length) { err.textContent = problems.join('. ') + '.'; err.hidden = false; return; }
+    if (problems.length) return showErr(err, problems.join('. ') + '.');
     const body = Object.fromEntries(new FormData(e.target));
-    body.username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
+    body.username = asUsername(body.username);
     body.ageOk = true;
     body.termsOk = true;
     body.ticket = s.ticket;
@@ -1160,7 +1154,7 @@ function openSocialSignup(s, after) {
       state.onboard = !after;
       await afterLogin();
       if (after) after(); else route();
-    } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+    } catch (ex) { showErr(err, ex.message); btn.disabled = false; }
   };
 }
 
@@ -1188,6 +1182,12 @@ const photoField = (id, src, hint) => `<div class="ph-pick">
       <label for="${id}" class="btn sm" style="align-self:flex-start">${ic.image}${src ? 'Сменить фото' : 'Выбрать фото'}</label>
       <span class="hint">${esc(hint)}</span></div>
     <input type="file" id="${id}" accept="image/*" hidden></div>`;
+// Перетаскивание файлов с компьютера на поле выбора
+function bindDrop(el, onFiles) {
+  el.ondragover = (e) => { e.preventDefault(); el.classList.add('over'); };
+  el.ondragleave = () => el.classList.remove('over');
+  el.ondrop = (e) => { e.preventDefault(); el.classList.remove('over'); onFiles(e.dataTransfer.files); };
+}
 function bindPhoto(root, id, cb) {
   $('#' + id, root).onchange = async (e) => {
     try {
@@ -1633,15 +1633,12 @@ function openCreate(kind = 'costume') {
   $$('[data-kind]', o).forEach((b) => (b.onclick = () => setKind(b.dataset.kind)));
   bindCharInput($('#crF', o), $('#crChHint', o));
   $('#crFiles', o).onchange = (e) => { add(e.target.files); e.target.value = ''; };
-  const drop = $('#drop', o);
-  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-  drop.ondragleave = () => drop.classList.remove('over');
-  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); };
+  bindDrop($('#drop', o), add);
   $('#crF', o).onsubmit = async (e) => {
     e.preventDefault();
     const err = $('#crE', o);
     err.hidden = true;
-    if (!shots.length) { err.textContent = 'Добавьте хотя бы одно фото'; err.hidden = false; return; }
+    if (!shots.length) { showErr(err, 'Добавьте хотя бы одно фото'); return; }
     const b = $('#crB', o);
     b.disabled = true;
     b.textContent = 'Загружаем…';
@@ -1694,7 +1691,7 @@ function openEdit(p) {
       closeOverlay({ silent: true });
       await route();
       if (curKey() !== 'p') openPost(p.id);
-    } catch (err) { const x = $('#edE', o); x.textContent = err.message; x.hidden = false; }
+    } catch (err) { showErr($('#edE', o), err.message); }
   };
 }
 
@@ -2924,7 +2921,7 @@ function openNewThread(preset = {}) {
       forget();
       closeOverlay({ silent: true });
       location.hash = '#/forum/' + thread.id;
-    } catch (err) { const p = $('#ntE', o); p.textContent = err.message; p.hidden = false; }
+    } catch (err) { showErr($('#ntE', o), err.message); }
   };
 }
 async function pageThread(id) {
@@ -3284,7 +3281,7 @@ async function openResults(e, canEdit) {
       draw((await api(`/events/${e.id}/results`, { body: Object.fromEntries(new FormData(f)) })).results);
       f.who.value = ''; f.link.value = ''; f.who.focus();
       toast('Добавлено');
-    } catch (x) { err.textContent = x.message; err.hidden = false; }
+    } catch (x) { showErr(err, x.message); }
   });
 }
 // Форма мероприятия — одна для создания и редактирования (e — мероприятие для правки)
@@ -3392,7 +3389,7 @@ function openEventForm(e = null) {
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     err.hidden = true;
-    const fail = (m) => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
+    const fail = (m) => { showErr(err, m); err.scrollIntoView({ block: 'nearest' }); };
     const fd = Object.fromEntries(new FormData(f));
     const body = { ...fd, dateOptions: $$('[data-opt]', o).map((x) => x.value).filter(Boolean),
       schedule: $$('.sched-row', o).map((r) => ({ time: $('[data-st=time]', r).value, title: $('[data-st=title]', r).value.trim() })).filter((x) => x.title),
@@ -3439,7 +3436,7 @@ function openOrder(u, services, serviceId) {
       await api(`/users/${encodeURIComponent(u.username)}/orders`, { body: Object.fromEntries(new FormData(e.target)) });
       forget();
       closeOverlay({ silent: true }); toast('Заявка отправлена мастеру'); location.hash = '#/orders?t=out';
-    } catch (err) { const p = $('#orE', o); p.textContent = err.message; p.hidden = false; }
+    } catch (err) { showErr($('#orE', o), err.message); }
   };
 }
 const OST = { new: 'Новая заявка', accepted: 'В работе', declined: 'Отклонён', done: 'Выполнен', cancelled: 'Отменён' };
@@ -3459,7 +3456,7 @@ function orderSteps(o) {
   if (o.status === 'declined' || o.status === 'cancelled') return `<p class="ord-stop small">${o.status === 'declined' ? 'Мастер отклонил заявку' : 'Заказ отменён'} · ${ago(o.updatedAt)}</p>`;
   const steps = [['new', 'Заявка', o.createdAt], ['accepted', 'В работе', o.acceptedAt], ['done', 'Выполнен', o.doneAt]];
   const cur = steps.findIndex(([k]) => k === o.status);
-  return `<ol class="ord-steps" aria-label="Статус: ${OST[o.status]}">${steps.map(([k, t, at], i) => `<li class="${i < cur ? 'done' : i === cur ? 'cur' : ''}"${i === cur ? ' aria-current="step"' : ''}><span>${t}</span>${at && i <= cur ? `<small>${new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</small>` : ''}</li>`).join('')}</ol>`;
+  return `<ol class="ord-steps" aria-label="Статус: ${OST[o.status]}">${steps.map(([, t, at], i) => `<li class="${i < cur ? 'done' : i === cur ? 'cur' : ''}"${i === cur ? ' aria-current="step"' : ''}><span>${t}</span>${at && i <= cur ? `<small>${new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</small>` : ''}</li>`).join('')}</ol>`;
 }
 async function pageOrders(params) {
   const { incoming, outgoing } = await api('/orders');
@@ -3506,7 +3503,7 @@ async function pageOrders(params) {
         if (accept) await api(`/orders/${o.id}/status`, { body: { status: 'accepted', deadline } });
         else await api(`/orders/${o.id}/deadline`, { body: { deadline } });
         closeOverlay({ silent: true }); toast(accept ? 'Заказ в работе' : 'Срок сохранён'); route();
-      } catch (x) { const p = $('#dueE', ov); p.textContent = x.message; p.hidden = false; }
+      } catch (x) { showErr($('#dueE', ov), x.message); }
     };
   };
   $$('[data-accept]').forEach((b) => (b.onclick = () => dueSheet(incoming.find((o) => o.id === b.dataset.accept), true)));
@@ -3524,7 +3521,7 @@ function openAchievement() {
   $('#achF', o).onsubmit = async (e) => {
     e.preventDefault();
     try { await api('/me/achievements', { body: Object.fromEntries(new FormData(e.target)) }); closeOverlay({ silent: true }); toast('Достижение добавлено'); route(); }
-    catch (err) { const p = $('#acE', o); p.textContent = err.message; p.hidden = false; }
+    catch (err) { showErr($('#acE', o), err.message); }
   };
 }
 
@@ -3553,7 +3550,7 @@ function openDeleteAccount(hasPassword) {
       location.hash = '#/';
       renderChrome();
       route();
-    } catch (err) { const el = $('#delE', o); el.textContent = err.message; el.hidden = false; btn.disabled = false; }
+    } catch (err) { showErr($('#delE', o), err.message); btn.disabled = false; }
   };
 }
 
@@ -3648,7 +3645,7 @@ async function pageSettings() {
     $$('[data-unl]').forEach((b) => (b.onclick = confirmTwice(async () => {
       try { await api('/me/identities/' + b.dataset.unl, { method: 'DELETE' }); toast('Отвязано'); route(); } catch (e) { toast(e.message); }
     }, 'Нажмите ещё раз, чтобы отвязать')));
-    if (missing.length) mountSocial($('#idBox'), { link: true, only: missing });
+    if (missing.length) mountSocial($('#idBox'), { only: missing });
   }).catch(() => {});
   const drawSv = (list) => {
     $('#svL').innerHTML = list.map((x) => `<div class="ach-item"><span class="at"><b>${esc(x.title)}</b><span>${priceText(x)}${x.days ? ` · ${x.days} дн.` : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></span><button class="iconbtn" data-dsv="${x.id}" aria-label="Удалить услугу">${ic.trash}</button></div>`).join('');
@@ -3802,7 +3799,7 @@ async function pageAdmin() {
   };
   drawAd();
   // Перед загрузкой обложки модератор подтверждает происхождение фото
-  $('#adFile').onchange = async (e) => {
+  $('#adFile').onchange = (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;

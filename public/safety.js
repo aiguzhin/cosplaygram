@@ -61,7 +61,7 @@ function openReport(type, id) {
     $('#repF', o).onsubmit = async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
-      if (!f.get('category')) { const p = $('#repE', o); p.textContent = 'Выберите, что не так'; p.hidden = false; return; }
+      if (!f.get('category')) { showErr($('#repE', o), 'Выберите, что не так'); return; }
       const btn = e.target.querySelector('button.primary');
       btn.disabled = true;
       try {
@@ -69,7 +69,7 @@ function openReport(type, id) {
         $('.sh-body', o).innerHTML = `<div class="empty" role="status"><h2>${r.already ? 'Жалоба уже отправлена' : 'Жалоба отправлена'}</h2>
           <p>${r.priority ? 'Жалобы на угрозы и личные данные модераторы смотрят в первую очередь.' : 'Модератор её проверит.'} Итог придёт в уведомления, статус видно в разделе «Безопасность».</p>
           <a class="btn" href="#/safety" data-close>Мои жалобы</a></div>`;
-      } catch (err) { const p = $('#repE', o); p.textContent = err.message; p.hidden = false; btn.disabled = false; }
+      } catch (err) { showErr($('#repE', o), err.message); btn.disabled = false; }
     };
   });
 }
@@ -360,6 +360,6 @@ function openAppeal(logId, done) {
       closeOverlay({ silent: true });
       toast('Обжалование отправлено');
       done();
-    } catch (err) { const p = $('#apE', o); p.textContent = err.message; p.hidden = false; }
+    } catch (err) { showErr($('#apE', o), err.message); }
   };
 }

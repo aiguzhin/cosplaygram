@@ -56,7 +56,7 @@ function uploadVideo(file, onProgress) {
 
 // ---------- публикация видео ----------
 async function openVideoCreate() {
-  let file = null, info = null, tracks = [], looks = [], popular = [];
+  let file = null, info = null, tracks, looks, popular = [];
   const o = openOverlay(sheet('Видео о создании костюма', `<form class="form" id="vcF" novalidate>
       <p class="hint">Покажите, как шили, клеили или красили. MP4, WEBM или MOV, до ${VIDEO_MAX_SEC / 60} минут и ${VIDEO_MAX_MB} МБ.</p>
       <label class="drop" id="vcDrop" for="vcFile">${ic.video}<b>Выбрать видео</b><span class="small">С телефона или компьютера</span></label>
@@ -85,7 +85,7 @@ async function openVideoCreate() {
       <p class="error" id="vcE" role="alert" hidden></p>
       <button class="btn primary lg block" id="vcB">Опубликовать видео</button></form>`));
   const form = $('#vcF', o), err = $('#vcE', o), prev = $('#vcPrev', o), at = $('#vcAt', o);
-  const fail = (m) => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
+  const fail = (m) => { showErr(err, m); err.scrollIntoView({ block: 'nearest' }); };
   bindCharInput(form, $('#vcChHint', o));
 
   // выбор файла и кадра обложки
@@ -103,9 +103,7 @@ async function openVideoCreate() {
   };
   $('#vcFile', o).onchange = (e) => { if (e.target.files[0]) pick(e.target.files[0]); e.target.value = ''; };
   const drop = $('#vcDrop', o);
-  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-  drop.ondragleave = () => drop.classList.remove('over');
-  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]); };
+  bindDrop(drop, ([video]) => { if (video) pick(video); });
   at.oninput = () => { prev.pause(); prev.currentTime = +at.value; $('#vcAtT', o).textContent = mmss(+at.value); };
   $('#vcOther', o).onclick = () => { if (info) URL.revokeObjectURL(info.url); file = info = null; prev.removeAttribute('src'); $('#vcPrevBox', o).hidden = true; drop.hidden = false; $('#vcFile', o).click(); };
 
@@ -288,14 +286,14 @@ async function adminTracks(box) {
     e.preventDefault();
     const f = e.target, er = $('#trE', box), file = $('#tr-f', box).files[0];
     er.hidden = true;
-    if (!file) { er.textContent = 'Выберите аудиофайл'; er.hidden = false; return; }
-    if (file.size > 15 * 1024 * 1024) { er.textContent = 'Файл больше 15 МБ'; er.hidden = false; return; }
+    if (!file) { showErr(er, 'Выберите аудиофайл'); return; }
+    if (file.size > 15 * 1024 * 1024) { showErr(er, 'Файл больше 15 МБ'); return; }
     const audio = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
     const duration = await new Promise((r) => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => r(a.duration || 0); a.onerror = () => r(0); a.src = URL.createObjectURL(file); });
     try {
       await api('/admin/tracks', { body: { ...Object.fromEntries(new FormData(f)), audio, duration } });
       toast('Трек добавлен в каталог');
       adminTracks(box);
-    } catch (x) { er.textContent = x.message; er.hidden = false; }
+    } catch (x) { showErr(er, x.message); }
   };
 }

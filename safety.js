@@ -2,6 +2,7 @@
 // блокировки, кто может писать и комментировать, кто видит профиль, «без звука»,
 // жалобы с категориями и приоритетом, временные ограничения, журнал модераторов, обжалование, сеансы.
 // Все проверки — на сервере: интерфейс только показывает их результат.
+const { sidOf, parseJson } = require('./util');
 
 const REPORT_CATS = {
   abuse: 'Оскорбления и травля',
@@ -39,14 +40,13 @@ function waitText(ms) {
 }
 
 module.exports = function installSafety(ctx) {
-  const { app, q, one, auth, admin, isAdmin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember } = ctx;
+  const { app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember } = ctx;
 
   // ---------- проверки ----------
-  const blockedBy = async (blocker, blocked) => !!(blocker && blocked && await one('SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [blocker, blocked]));
   const blockedEither = async (a, b) => !!(a && b && await one(
     'SELECT 1 FROM blocks WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)', [a, b]));
-  const followsUser = async (a, b) => !!(await one('SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2', [a, b]));
-  const friends = async (a, b) => (await followsUser(a, b)) && (await followsUser(b, a));
+  // взаимная подписка
+  const friends = async (a, b) => (await one('SELECT count(*)::int AS n FROM follows WHERE (follower_id = $1 AND followee_id = $2) OR (follower_id = $2 AND followee_id = $1)', [a, b])).n === 2;
   const muted = async (userId, targetId) => !!(await one('SELECT 1 FROM mutes WHERE user_id = $1 AND target_id = $2', [userId, targetId]));
   // id тех, кого человек заблокировал: их сообщения и работы ему не показываются
   const blockedIds = async (me) => (me ? (await q('SELECT blocked_id FROM blocks WHERE blocker_id = $1', [me])).map((r) => r.blocked_id) : []);
@@ -64,24 +64,28 @@ module.exports = function installSafety(ctx) {
   //   'request' — придёт в «Запросы»: до принятия можно отправить одно текстовое сообщение;
   //   'hide'    — получатель заблокировал отправителя: сообщение остаётся у отправителя и не доходит (о блокировке не сообщаем).
   // Иначе — понятная ошибка. recipient: { id, username, dm_policy, dm_requests, orders_open }
-  const accepted = async (user, other) => !!(await one('SELECT 1 FROM dm_accepted WHERE user_id = $1 AND other_id = $2', [user, other]));
   const accept = (user, other) => q('INSERT INTO dm_accepted (user_id, other_id, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [user, other, now()]);
   async function dmAccess(sender, recipient) {
-    if (await blockedBy(sender.id, recipient.id)) throw new HttpError(403, 'Вы заблокировали этого человека. Разблокируйте его в настройках, чтобы написать.');
-    if (await blockedBy(recipient.id, sender.id)) return 'hide';
-    if (await accepted(recipient.id, sender.id)) return 'ok';
-    if (await one('SELECT 1 FROM orders WHERE (master_id = $1 AND client_id = $2) OR (master_id = $2 AND client_id = $1) LIMIT 1', [sender.id, recipient.id])) return 'ok';
+    // всё, от чего зависит ответ, — одним запросом: эту проверку делает каждое открытие и опрос переписки
+    const is = await one(
+      `SELECT EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1 AND blocked_id = $2) AS blocked,
+              EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = $1) AS blocked_me,
+              EXISTS (SELECT 1 FROM dm_accepted WHERE user_id = $2 AND other_id = $1) AS accepted,
+              EXISTS (SELECT 1 FROM orders WHERE (master_id = $1 AND client_id = $2) OR (master_id = $2 AND client_id = $1)) AS ordered,
+              EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2) AS follows,
+              EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = $1) AS followed,
+              EXISTS (SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE AND deleted_at IS NULL) AS asked`, [sender.id, recipient.id]);
+    if (is.blocked) throw new HttpError(403, 'Вы заблокировали этого человека. Разблокируйте его в настройках, чтобы написать.');
+    if (is.blocked_me) return 'hide';
+    if (is.accepted || is.ordered) return 'ok';
     const policy = DM_POLICIES.includes(recipient.dm_policy) ? recipient.dm_policy : 'mutual';
-    if (policy === 'mutual' && await friends(sender.id, recipient.id)) return 'ok';
-    if (policy === 'followers' && await followsUser(sender.id, recipient.id)) return 'ok';
+    if (is.follows && (policy === 'followers' || (policy === 'mutual' && is.followed))) return 'ok';
     if (policy === 'none' || recipient.dm_requests === false) {
       // мастеру, который принимает заказы, можно написать после заявки — подсказываем этот путь
       const viaOrder = recipient.orders_open ? ' Мастеру можно оставить заявку кнопкой «Заказать» в профиле — после неё переписка откроется.' : '';
       throw new HttpError(403, 'Этот участник сейчас не принимает новые личные сообщения.' + viaOrder);
     }
-    if (await one('SELECT 1 FROM dms WHERE from_id = $1 AND to_id = $2 AND hidden = FALSE AND deleted_at IS NULL LIMIT 1', [sender.id, recipient.id])) {
-      throw new HttpError(403, `Запрос отправлен. Писать дальше можно будет, когда @${recipient.username || 'участник'} его примет.`);
-    }
+    if (is.asked) throw new HttpError(403, `Запрос отправлен. Писать дальше можно будет, когда @${recipient.username || 'участник'} его примет.`);
     return 'request';
   }
   // Переписки, начатые до запросов, остаются в «Чатах» у обоих (один раз, пока таблица пустая)
@@ -124,8 +128,9 @@ module.exports = function installSafety(ctx) {
   }
 
   // Приватные поля своего профиля (видит только сам человек)
-  async function privateView(id) {
-    const r = await one('SELECT city, dm_policy, dm_requests, comment_policy, visibility, city_visible FROM users WHERE id = $1', [id]);
+  const PRIVATE_COLS = 'u.city, u.dm_policy, u.dm_requests, u.comment_policy, u.visibility, u.city_visible';
+  async function privateView(id, row) {
+    const r = row || await one(`SELECT ${PRIVATE_COLS} FROM users u WHERE u.id = $1`, [id]);
     const rs = await activeRestriction(id);
     return {
       city: r.city, cityVisible: r.city_visible !== false, dmPolicy: r.dm_policy, dmRequests: r.dm_requests === false ? 'off' : 'on', commentPolicy: r.comment_policy, visibility: r.visibility,
@@ -260,19 +265,15 @@ module.exports = function installSafety(ctx) {
   // Очередь: сначала приоритетные (угрозы, преследование, личные данные), затем по времени.
   // Кто пожаловался, модератор не видит — только содержимое, автора, место и время.
   app.get('/api/admin/reports', auth, admin, wrap(async (_req, res) => {
-    const rows = await q(`SELECT r.*, ${authorCols()} FROM reports r LEFT JOIN users u ON u.id = r.target_user_id
+    const rows = await q(`SELECT r.*, ${authorCols} FROM reports r LEFT JOIN users u ON u.id = r.target_user_id
        WHERE r.resolved = FALSE ORDER BY r.priority DESC, r.created_at ASC LIMIT 200`);
     const stats = await one(`SELECT (SELECT count(*)::int FROM users WHERE demo = FALSE) AS users, (SELECT count(*)::int FROM posts) AS posts,
       (SELECT count(*)::int FROM threads) AS threads, (SELECT count(*)::int FROM messages) AS messages,
       (SELECT count(*)::int FROM appeals WHERE status = 'open') AS appeals`);
     res.json({
       stats, categories: REPORT_CATS,
-      reports: rows.map((r) => {
-        let snap = null;
-        try { snap = r.snapshot ? JSON.parse(r.snapshot) : null; } catch {}
-        return { id: r.id, type: r.target_type, targetId: r.target_id, category: r.category, label: REPORT_CATS[r.category] || '', priority: r.priority,
-          comment: r.reason, contact: r.contact, createdAt: r.created_at, snapshot: snap, author: r.target_user_id ? userView(r, 'a_') : null };
-      }),
+      reports: rows.map((r) => ({ id: r.id, type: r.target_type, targetId: r.target_id, category: r.category, label: REPORT_CATS[r.category] || '', priority: r.priority,
+        comment: r.reason, contact: r.contact, createdAt: r.created_at, snapshot: parseJson(r.snapshot, null), author: r.target_user_id ? userView(r, 'a_') : null })),
     });
   }));
   // Итог жалобы: removed — удалено, restricted — автор ограничен, no_violation — нарушений нет.
@@ -354,13 +355,10 @@ module.exports = function installSafety(ctx) {
     res.json({ ok: true });
   }));
   app.get('/api/admin/appeals', auth, admin, wrap(async (_req, res) => {
-    const rows = await q(`SELECT a.id, a.text, a.created_at, l.action, l.target_type, l.category, l.snapshot, l.target_id, ${authorCols()}
+    const rows = await q(`SELECT a.id, a.text, a.created_at, l.action, l.target_type, l.category, l.snapshot, l.target_id, ${authorCols}
       FROM appeals a JOIN mod_log l ON l.id = a.log_id JOIN users u ON u.id = a.user_id WHERE a.status = 'open' ORDER BY a.created_at LIMIT 100`);
-    res.json({ appeals: rows.map((r) => {
-      let snap = null;
-      try { snap = r.snapshot ? JSON.parse(r.snapshot) : null; } catch {}
-      return { id: r.id, text: r.text, createdAt: r.created_at, action: r.action, type: r.target_type, label: REPORT_CATS[r.category] || '', snapshot: snap, user: userView(r, 'a_') };
-    }) });
+    res.json({ appeals: rows.map((r) => ({ id: r.id, text: r.text, createdAt: r.created_at, action: r.action, type: r.target_type, label: REPORT_CATS[r.category] || '', snapshot: parseJson(r.snapshot, null),
+      user: userView(r, 'a_') })) });
   }));
   // Решение по обжалованию: accept — ограничение снимается, удалённое сообщение чата возвращается
   app.post('/api/admin/appeals/:id', auth, admin, wrap(async (req, res) => {
@@ -369,8 +367,7 @@ module.exports = function installSafety(ctx) {
     const accept = req.body.decision === 'accept';
     if (accept && a.action === 'restrict') await q('UPDATE restrictions SET lifted_at = $2 WHERE id = $1 AND lifted_at IS NULL', [a.target_id, now()]);
     if (accept && a.action === 'remove' && a.target_type === 'message') {
-      let snap = {};
-      try { snap = JSON.parse(a.snapshot || '{}'); } catch {}
+      const snap = parseJson(a.snapshot, {});
       await q("UPDATE messages SET text = $2, deleted_at = NULL, deleted_by = NULL WHERE id = $1 AND deleted_by = 'mod'", [a.target_id, snap.voice ? '' : snap.text || '']);
     }
     await q('UPDATE appeals SET status = $2, decided_at = $3, decided_by = $4 WHERE id = $1', [a.id, accept ? 'accepted' : 'rejected', now(), req.user.id]);
@@ -380,7 +377,6 @@ module.exports = function installSafety(ctx) {
   }));
 
   // ---------- сеансы ----------
-  const sidOf = (req) => (/(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '') || [])[1] || '';
   app.get('/api/me/sessions', auth, wrap(async (req, res) => {
     const cur = sidOf(req);
     const rows = await q('SELECT sid, agent, created_at, seen_at FROM sessions WHERE user_id = $1 ORDER BY COALESCE(seen_at, created_at) DESC', [req.user.id]);
@@ -415,7 +411,7 @@ module.exports = function installSafety(ctx) {
   cleanup();
   setInterval(cleanup, 12 * 3600e3).unref();
 
-  return { REPORT_CATS, initPrivacy, blockedBy, blockedEither, blockedIds, muted, assertCanWrite, dmAccess, accepted, accept, assertCanComment, canView, visibleSql, systemNote, privateView, logAction, agentLabel, sidOf, VISIBILITY, DM_POLICIES };
+  return { REPORT_CATS, initPrivacy, blockedEither, blockedIds, muted, assertCanWrite, dmAccess, accept, assertCanComment, canView, visibleSql, systemNote, PRIVATE_COLS, privateView, logAction, agentLabel, VISIBILITY, DM_POLICIES };
 };
 module.exports.REPORT_CATS = REPORT_CATS;
 module.exports.agentLabel = agentLabel;
