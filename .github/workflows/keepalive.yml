@@ -14,5 +14,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: curl -fsS --retry 3 --retry-delay 20 --max-time 30 https://cosplaygram.kz/healthz
-      # cosplaygram.com подключается, когда домен начнёт смотреть на сервер; до этого — только предупреждение
-      - run: curl -fsS --retry 2 --retry-delay 20 --max-time 30 https://cosplaygram.com/healthz || echo "::warning::cosplaygram.com пока не отвечает"
+      # cosplaygram.com — главный адрес с 28.12.2026, cosplaygram.kz пересылает на него
+      - run: curl -fsS --retry 3 --retry-delay 20 --max-time 30 https://cosplaygram.com/healthz
