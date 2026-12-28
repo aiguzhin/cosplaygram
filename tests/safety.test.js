@@ -25,7 +25,7 @@ async function api(who, p, body, method) {
   if (sc && /sid=[a-f0-9]/.test(sc)) jars[who] = sc.split(';')[0];
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }
-const reg = (u, extra = {}) => api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true, ...extra });
+const reg = (u, extra = {}) => api(u, '/register', { username: u, password: 'kitsune-mask-7', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true, ...extra });
 const ids = {};
 
 test.before(async () => {
@@ -231,17 +231,18 @@ test('модератор удаляет чужое сообщение в чат�
 
 test('сеансы: список, завершение других и уведомление о смене пароля', async () => {
   jars.alice2 = '';
-  await api('alice2', '/login', { username: 'alice', password: 'password123' });
+  await api('alice2', '/login', { username: 'alice', password: 'kitsune-mask-7' });
   const list = (await api('alice', '/me/sessions')).json.sessions;
   assert.equal(list.length, 2);
   assert.equal(list.find((s) => s.current).agent, 'Chrome, Android');
   assert.ok(list.every((s) => s.id.length === 12), 'наружу не отдаётся ключ сеанса');
   assert.equal((await api('alice', '/me/sessions/end-others', {})).json.ended, 1);
   assert.equal((await api('alice2', '/me')).json.user, null, 'другой сеанс завершён');
-  await api('alice2', '/login', { username: 'alice', password: 'password123' });
-  const pw = await api('alice', '/me/password', { current: 'password123', next: 'password456' });
+  await api('alice2', '/login', { username: 'alice', password: 'kitsune-mask-7' });
+  const pw = await api('alice', '/me/password', { current: 'kitsune-mask-7', next: 'password456' });
   assert.equal(pw.json.endedSessions, 1, 'смена пароля завершает другие сеансы');
   assert.ok((await api('alice', '/notifications')).json.items.some((n) => n.type === 'sec_password'));
-  await api('alice', '/me/email', { email: 'alice.new@example.com' });
+  assert.equal((await api('alice', '/me/email', { email: 'alice.new@example.com' })).status, 400, 'без пароля почту не сменить');
+  assert.equal((await api('alice', '/me/email', { email: 'alice.new@example.com', password: 'password456' })).status, 200);
   assert.ok((await api('alice', '/notifications')).json.items.some((n) => n.type === 'sec_email'));
 });

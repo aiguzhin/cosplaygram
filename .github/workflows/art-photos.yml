@@ -18,7 +18,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install --quiet pillow
       - name: Найти изображения со свободной лицензией
-        run: python3 scripts/art_photos.py ${{ github.event.inputs.only }}
+        env:
+          ONLY: ${{ github.event.inputs.only }}
+        run: python3 scripts/art_photos.py $ONLY
       - name: Сохранить в репозиторий
         run: |
           git config user.name "github-actions[bot]"

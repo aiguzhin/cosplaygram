@@ -27,7 +27,7 @@ test.before(async () => {
     srv.stdout.on('data', (d) => { if (/запущен/.test(String(d))) { clearTimeout(t); ok(); } });
     srv.on('exit', (c) => fail(new Error('код ' + c)));
   });
-  await api('/register', { username: 'stab.cos', password: 'password123', email: 'stab@example.com', name: 'Проверка', ageOk: true, termsOk: true });
+  await api('/register', { username: 'stab.cos', password: 'kitsune-mask-7', email: 'stab@example.com', name: 'Проверка', ageOk: true, termsOk: true });
 });
 test.after(() => { srv?.kill(); fs.rmSync(DATA, { recursive: true, force: true }); });
 

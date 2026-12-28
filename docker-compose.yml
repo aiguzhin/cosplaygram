@@ -19,6 +19,9 @@ services:
     build: .
     restart: always
     env_file: .env
+    # программа внутри контейнера не может получить права больше тех, с которыми запущена
+    security_opt:
+      - no-new-privileges:true
     # видео о создании косплея и треки каталога музыки (если не подключено внешнее хранилище)
     volumes:
       - media:/app/data/media

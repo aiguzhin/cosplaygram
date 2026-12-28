@@ -96,4 +96,14 @@ if [ ! -f "$OPS/canonical-com" ]; then
     fi
   fi
 fi
+
+# ---------- 4. Настройки и копии базы читает только root; код переезда больше не нужен ----------
+if [ ! -f "$OPS/hardened" ]; then
+  sed -i '/^MIGRATE_CODE=/d' .env
+  chmod 600 .env
+  chmod 700 "$OPS" && chmod 600 "$OPS"/env.* 2>/dev/null
+  if [ -d /opt/backups ]; then chmod 700 /opt/backups; find /opt/backups -name 'cosplaygram-*' -type f -exec chmod 600 {} +; fi
+  touch "$OPS/hardened"
+  log "Права на .env и резервные копии: только root; код переезда удалён"
+fi
 exit 0

@@ -58,4 +58,7 @@ async function uploadMedia(id, mime, buf) {
   });
 }
 
-module.exports = { enabled, kind, ensureBucket, upload, uploadMedia, MEDIA_EXT };
+// откуда браузер загружает файлы из внешнего хранилища — для разрешения в CSP
+const origin = kind === 'cloudinary' ? 'https://res.cloudinary.com' : kind === 'supabase' ? new URL(SB).origin : '';
+
+module.exports = { enabled, kind, origin, ensureBucket, upload, uploadMedia, MEDIA_EXT };

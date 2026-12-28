@@ -19,14 +19,12 @@ say "3/5 Настройки"
 IP=$(curl -fsS --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')
 if [ ! -f .env ]; then
   DBP=$(openssl rand -hex 16)
-  CODE=$(shuf -i 100000-999999 -n 1)
   umask 077
   cat > .env <<ENV
 DOMAIN=$DOMAIN_ARG, www.$DOMAIN_ARG, http://$IP
 DB_PASSWORD=$DBP
 NEW_DATABASE_URL=postgres://cosplaygram:$DBP@db:5432/cosplaygram
 DATABASE_URL=
-MIGRATE_CODE=$CODE
 ENV
 else
   echo "Файл .env уже есть — оставляю как есть"
@@ -34,6 +32,7 @@ else
 fi
 
 chmod +x deploy/*.sh
+chmod 600 .env
 say "4/5 Запускаю сайт, базу и https"
 docker compose up -d --build
 
@@ -45,12 +44,10 @@ SHELL=/bin/bash
 CRON
 chmod +x deploy/*.sh
 
-CODE=$(grep '^MIGRATE_CODE=' .env | cut -d= -f2)
 say "Готово!"
-echo "Сайт: http://$IP  (через 2–3 минуты, пока собирается)"
+echo "Сайт откроется по адресу домена через 2–3 минуты, пока собирается"
 echo ""
 echo "   IP сервера:     $IP"
-echo "   КОД ПЕРЕЕЗДА:   $CODE"
 echo ""
 if [ -n "$DOMAIN_ARG" ]; then echo "Домен: https://$DOMAIN_ARG — в настройках DNS домена укажите A-записи @ и www → $IP"; fi
 echo "Резервные копии базы: /opt/backups (каждую ночь, хранятся 14 дней)"

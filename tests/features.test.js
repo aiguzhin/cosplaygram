@@ -25,11 +25,13 @@ async function api(who, p, body, method) {
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }
 const listen = (who, url, headers = {}) => fetch(U + url, { headers: { cookie: jars[who] || '', ...headers } });
-const reg = (u) => api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
+const reg = (u) => api(u, '/register', { username: u, password: 'kitsune-mask-7', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
 
 const raw = (who, p, buf, type) => fetch(U + '/api' + p, { method: 'POST', headers: { 'Content-Type': type, cookie: jars[who] || '' }, body: buf })
   .then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
 // Маленькая картинка PNG 1×1 — обложка и фото в тестах
+// первые байты настоящего MP4: сервер проверяет тип по содержимому
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(4096, 7)]);
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-media-'));
 
@@ -48,7 +50,7 @@ test.after(() => { srv?.kill(); for (const d of [DATA, MEDIA]) fs.rmSync(d, { re
 test('видео: загрузка, привязка к образу, теги, просмотры, показ в карточке образа, удаление файла', async () => {
   const look = (await api('ali.cos', '/posts', { kind: 'costume', character: 'Фрирен', fandom: 'Провожающая в последний путь Фрирен', slides: [{ image: PNG }] })).json.post;
   assert.equal((await raw('ali.cos', '/videos', Buffer.from('not a video'), 'text/plain')).status, 400, 'не видео — отказ');
-  const up = await raw('ali.cos', '/videos', Buffer.alloc(4096, 7), 'video/mp4');
+  const up = await raw('ali.cos', '/videos', MP4, 'video/mp4');
   assert.equal(up.status, 200, JSON.stringify(up.json));
   // чужой образ и слишком длинное видео не проходят
   const other = (await api('bota.photo', '/posts', { kind: 'costume', character: 'Мику', slides: [{ image: PNG }] })).json.post;
@@ -94,7 +96,7 @@ test('видео: загрузка, привязка к образу, теги, 
 });
 
 test('музыка: только модератор, только с лицензией и источником; скрытый трек не играет', async () => {
-  const audio = 'data:audio/mpeg;base64,' + Buffer.alloc(2048, 1).toString('base64');
+  const audio = 'data:audio/mpeg;base64,' + Buffer.concat([Buffer.from('ID3'), Buffer.alloc(2048, 1)]).toString('base64');
   const t = { title: 'Лёгкий ветер', artist: 'Тестовый автор', license: 'cc0', sourceUrl: 'https://example.org/track', audio, duration: 30 };
   assert.equal((await api('dina', '/admin/tracks', t)).status, 403);
   assert.equal((await api('mod.aru', '/admin/tracks', { ...t, license: 'cc-by-nc' })).status, 400, 'NC не принимаем');
@@ -103,7 +105,7 @@ test('музыка: только модератор, только с лицен�
   const tr = (await api('mod.aru', '/admin/tracks', t)).json.track;
   assert.ok(tr.id);
   assert.equal((await api('dina', '/tracks')).json.tracks.length, 1);
-  const up = await raw('dina', '/videos', Buffer.alloc(2048, 3), 'video/webm');
+  const up = await raw('dina', '/videos', MP4, 'video/mp4');
   const post = (await api('dina', '/posts', { kind: 'video', videoId: up.json.id, duration: 10, slides: [{ image: PNG }], character: 'Мику', trackId: tr.id, sound: false })).json.post;
   assert.equal(post.video.track.title, 'Лёгкий ветер');
   assert.equal(post.video.sound, false);

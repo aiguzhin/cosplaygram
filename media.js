@@ -38,7 +38,7 @@ function parseTags(...texts) {
 // Из подписи берём только слова с «#»; из поля «Хэштеги» — все слова
 const captionTags = (caption) => [...String(caption || '').matchAll(/#([\p{L}\p{N}_]{2,30})/gu)].map((m) => m[1]).join(' ');
 
-module.exports = function installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl }) {
+module.exports = function installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl, isMedia, visiblePost }) {
   const DIR = process.env.MEDIA_DIR || path.join(__dirname, 'data', 'media');
   fs.mkdirSync(DIR, { recursive: true });
   const fileOf = (p) => path.join(DIR, path.basename(p));
@@ -90,6 +90,7 @@ module.exports = function installMedia({ app, express, q, one, auth, admin, wrap
     const mime = String(req.headers['content-type'] || '').split(';')[0].trim();
     if (!VIDEO_TYPES.includes(mime) || !Buffer.isBuffer(req.body) || !req.body.length)
       throw new HttpError(400, 'Видео должно быть в формате MP4, WEBM или MOV');
+    if (!isMedia(mime, req.body)) throw new HttpError(400, 'Этот файл не похож на видео. Выберите MP4, WEBM или MOV');
     const { n } = await one("SELECT count(*)::int AS n FROM media WHERE owner_id = $1 AND kind = 'video' AND created_at > $2", [req.user.id, now() - 864e5]);
     if (n >= VIDEOS_PER_DAY) throw new HttpError(429, `За сутки можно загрузить до ${VIDEOS_PER_DAY} видео. Попробуйте завтра`);
     res.json({ id: await saveMedia(req.body, mime, req.user.id, 'video') });
@@ -133,8 +134,7 @@ module.exports = function installMedia({ app, express, q, one, auth, admin, wrap
 
   // Просмотр видео: один на человека, автор себе не засчитывает
   app.post('/api/posts/:id/view', auth, wrap(async (req, res) => {
-    const p = await one('SELECT author_id FROM posts WHERE id = $1', [req.params.id]);
-    if (!p) throw new HttpError(404, 'Публикация не найдена');
+    const p = await visiblePost(req);
     if (p.author_id !== req.user.id) await q('INSERT INTO post_views (post_id, user_id, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [req.params.id, req.user.id, now()]);
     const { n } = await one('SELECT count(*)::int AS n FROM post_views WHERE post_id = $1', [req.params.id]);
     res.json({ views: n });
@@ -181,6 +181,7 @@ module.exports = function installMedia({ app, express, q, one, auth, admin, wrap
     const m = /^data:(audio\/(?:mpeg|ogg|mp4|wav))(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)$/.exec(b.audio || '');
     if (!m) throw new HttpError(400, 'Загрузите файл MP3, OGG, M4A или WAV');
     const buf = Buffer.from(m[2], 'base64');
+    if (!isMedia(m[1], buf)) throw new HttpError(400, 'Этот файл не похож на музыку. Загрузите MP3, OGG, M4A или WAV');
     if (buf.length > AUDIO_MAX_MB * 1024 * 1024) throw new HttpError(400, `Файл больше ${AUDIO_MAX_MB} МБ`);
     const mediaId = await saveMedia(buf, m[1], req.user.id, 'track');
     const id = newId();

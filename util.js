@@ -1,7 +1,14 @@
 // Общие мелочи сервера: сессия из cookie, отдача файла по частям, чтение JSON из базы, группировка строк
 
-// sid из cookie; пустая строка, если его нет или он не похож на настоящий
-const sidOf = (req) => /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '')?.[1] || '';
+const crypto = require('crypto');
+
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+// Сеанс из cookie в том виде, в каком он лежит в базе. В базе хранится только отпечаток ключа:
+// кто прочитает базу или резервную копию, войти чужим сеансом не сможет. Нет cookie — пустая строка
+function sidOf(req) {
+  const key = /(?:^|;\s*)sid=([a-f0-9]{48})/.exec(req.headers.cookie || '')?.[1];
+  return key ? sha256(key) : '';
+}
 
 // Ставит заголовки длины и диапазона и возвращает, какой кусок отдать: { start, end } (end включительно).
 // null — диапазон неверный, ответ 416 уже отправлен. Без Range Safari не проигрывает аудио и видео
@@ -41,4 +48,4 @@ function groupBy(rows, key) {
   return out;
 }
 
-module.exports = { sidOf, openRange, parseJson, parseList, groupBy };
+module.exports = { sha256, sidOf, openRange, parseJson, parseList, groupBy };

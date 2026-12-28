@@ -12,4 +12,7 @@ ICity (inclusivecity.uk) снят с сервера 25.12.2026: его файл�
 - После любой правки: `docker exec cosplaygram-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`,
   затем `caddy reload` и проверка ВСЕХ сайтов:
   `for d in cosplaygram.com cosplaygram.kz bilimarena.com; do curl -sk -o /dev/null -w "$d %{http_code}\n" --resolve $d:443:127.0.0.1 https://$d/; done`
+- Переезд на другой сервер: установить сайт там (`deploy/install.sh`), затем восстановить последнюю копию —
+  `gunzip -c /opt/backups/cosplaygram-<дата>.sql.gz | docker compose exec -T db psql -U cosplaygram cosplaygram` — и распаковать архив с видео в том `media`.
+  Копии и `.env` читает только root, передавать их можно только по ssh.
 - Главный адрес — `CANONICAL_URL` в `.env`; все адреса Cosplaygram перечислены в `DOMAIN` (`.env`), Caddy выпускает сертификаты сам.

@@ -39,7 +39,7 @@ async function seed(api) {
   ];
   for (const [u, name, kind] of people) {
     // новые профили по умолчанию видны только участникам; мастера и организатор открывают профиль для всех
-    await api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name, kind, country: 'KZ', city: 'Алматы', ageOk: true, termsOk: true, ...(kind === 'cosplayer' ? {} : { visibility: 'all', cityVisible: true }) });
+    await api(u, '/register', { username: u, password: 'kitsune-mask-7', email: u.replace('.', '') + '@example.com', name, kind, country: 'KZ', city: 'Алматы', ageOk: true, termsOk: true, ...(kind === 'cosplayer' ? {} : { visibility: 'all', cityVisible: true }) });
   }
   // личные сообщения — между взаимными подписчиками
   await api('timur.foto', '/users/dana.cos/follow', {});
@@ -65,9 +65,9 @@ async function seed(api) {
     await seed(api);
 
     // ---- сервер: регистрация без подтверждения возраста и правил не проходит
-    const noAge = await api('x', '/register', { username: 'no.age', password: 'password123', email: 'noage@example.com', termsOk: true });
+    const noAge = await api('x', '/register', { username: 'no.age', password: 'kitsune-mask-7', email: 'noage@example.com', termsOk: true });
     check(noAge.status === 400 && /14/.test(noAge.json.error), 'регистрация без подтверждения возраста отклоняется');
-    const noTerms = await api('x', '/register', { username: 'no.terms', password: 'password123', email: 'noterms@example.com', ageOk: true });
+    const noTerms = await api('x', '/register', { username: 'no.terms', password: 'kitsune-mask-7', email: 'noterms@example.com', ageOk: true });
     check(noTerms.status === 400, 'регистрация без принятия правил отклоняется');
     check((await api('x', '/events')).status === 401, 'гость не получает мероприятия через API');
     const ev = (await api('dana.cos', '/events')).json.events.find((e) => e.title === 'Сходка в парке');
@@ -133,14 +133,18 @@ async function seed(api) {
     check((await p.locator('#auStyle').innerText()).includes('классическое') && await p.evaluate(() => localStorage.getItem('cg-char')) === 'classic', '«Сбросить» возвращает классику');
     await p.goto(U + '/#/forum');
     await p.waitForSelector('#authForm');
-    await p.click('details.visibility summary');
-    check((await p.locator('details.visibility').innerText()).includes('Восстановления пароля по почте пока нет'), 'окно входа заранее объясняет, как восстановить доступ');
+    await p.click('.wl-forgot a');
+    await p.waitForSelector('.wl-title');
+    check((await p.locator('#acBox').innerText()).includes('одноразовая ссылка'), '«Забыли пароль» объясняет, как вернуть доступ');
+    await p.click('.wl-back');
+    await p.waitForSelector('#authForm');
+    check(p.url().includes('next='), 'после «Ко входу» помним, куда шёл человек');
     await p.fill('#au-user', 'dana.cos');
     await p.fill('#au-pass', 'wrong-pass');
     await p.click('#authForm [type=submit]');
     await p.waitForSelector('#authErr:not([hidden])');
     check((await p.locator('#authErr').innerText()).includes('Неверный'), 'неверный пароль — понятная ошибка');
-    await p.fill('#au-pass', 'password123');
+    await p.fill('#au-pass', 'kitsune-mask-7');
     await p.click('#authForm [type=submit]');
     await p.waitForFunction(() => location.hash === '#/forum');
     check(true, 'после входа человек возвращается на страницу, которую открывал');
@@ -234,7 +238,7 @@ async function seed(api) {
     await p.waitForSelector('.wl');
     check(await p.locator('#mtBar').isVisible(), 'видно предупреждение о машинном переводе с кнопкой «Оригинал»');
     check(await p.locator('.wl-panel h1').getAttribute('translate') === 'no', 'название Cosplaygram не отдаётся машинному переводчику');
-    await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
+    await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'kitsune-mask-7' }) }));
     await p.reload();
     await p.waitForSelector('#topNav a');
     await p.evaluate(() => openPicker());
@@ -255,7 +259,7 @@ async function seed(api) {
       const perr = [];
       p.on('pageerror', (e) => perr.push(e.message));
       await p.goto(U + '/');
-      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
+      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'kitsune-mask-7' }) }));
       await p.goto(U + '/#/u/ast.fest');
       await p.reload();
       await p.click('#uMore');
@@ -352,7 +356,7 @@ async function seed(api) {
       const perr = [];
       p.on('pageerror', (e) => perr.push(e.message));
       await p.goto(U + '/');
-      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'password123' }) }));
+      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'dana.cos', password: 'kitsune-mask-7' }) }));
       const noSideScroll = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1);
       const open = async (hash, sel) => { await p.goto(U + '/#/' + hash); await p.reload(); await p.waitForSelector(sel); };
       // лента: полоса «костюм месяца» ниже фото ленты не опускает, подпись работы — целиком
@@ -514,7 +518,7 @@ async function seed(api) {
     check(exp.status === 200 && data.profile.username === 'aru.wigs' && data.services.length === 1, 'копия данных содержит профиль и услуги');
     const wrong = await api('aru.wigs', '/me', { password: 'wrong-password' }, 'DELETE');
     check(wrong.status === 400, 'удаление профиля с неверным паролем отклоняется');
-    const del = await api('aru.wigs', '/me', { password: 'password123' }, 'DELETE');
+    const del = await api('aru.wigs', '/me', { password: 'kitsune-mask-7' }, 'DELETE');
     check(del.status === 200 && (await api('dana.cos', '/users/aru.wigs')).status === 404, 'профиль удаляется после подтверждения паролем');
   } finally {
     await browser.close();

@@ -51,6 +51,8 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; }
 html { scroll-padding-top: calc(var(--header) + 12px); }
+/* длинное слово без пробелов переносится, а не раздвигает страницу */
+h1, h2, h3, p, .what-list { overflow-wrap: break-word; }
 body { background: var(--bg); color: var(--ink); font: 400 15.5px/1.55 var(--font-body); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; transition: background-color .25s; }
 img { max-width: 100%; display: block; }
 a { color: inherit; text-decoration: none; }
@@ -1292,7 +1294,7 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 .wl { display: grid; grid-template-columns: minmax(0, 360px); justify-content: center; align-content: center; gap: 20px; min-height: 100vh; min-height: 100dvh; padding: 24px 20px; }
 
 /* заставка: корона (splash.js). Картинка видна сразу, холст с кадрами ложится поверх неё после загрузки */
-.wl-splash { justify-self: center; align-self: center; width: clamp(150px, 34dvh, 320px); aspect-ratio: 440 / 378; background: url("/splash/crown-still.webp?v=61") center / contain no-repeat; }
+.wl-splash { justify-self: center; align-self: center; width: clamp(150px, 34dvh, 320px); aspect-ratio: 440 / 378; background: url("/splash/crown-still.webp?v=62") center / contain no-repeat; }
 .wl-splash canvas { display: block; width: 100%; height: 100%; opacity: 0; cursor: grab; touch-action: pan-y; }
 .wl-splash canvas:active { cursor: grabbing; }
 .wl-splash.ready { background: none; }
@@ -1318,6 +1320,9 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 .wl-back:hover { color: var(--ink); }
 .wl-swap { color: var(--muted); font-size: .94rem; }
 .wl-swap a { display: inline-block; padding: 8px 2px; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.wl-title { font-family: var(--font-display); font-weight: 400; font-size: 1.35rem; margin: 0; }
+.wl-forgot { margin: 0; text-align: center; }
+.wl-forgot a { display: inline-block; padding: 10px 8px; }
 .wl-age { font-size: var(--t-sm); color: var(--muted); }
 .wl-age b { color: var(--ink); font-weight: 600; }
 .wl-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--t-xs); }

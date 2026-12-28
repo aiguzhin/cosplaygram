@@ -40,7 +40,7 @@ function waitText(ms) {
 }
 
 module.exports = function installSafety(ctx) {
-  const { app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember } = ctx;
+  const { app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember, removePost } = ctx;
 
   // ---------- проверки ----------
   const blockedEither = async (a, b) => !!(a && b && await one(
@@ -298,7 +298,7 @@ module.exports = function installSafety(ctx) {
     const t = now();
     if (type === 'message') await q("UPDATE messages SET text = '', deleted_at = $2, deleted_by = 'mod' WHERE id = $1", [id, t]);
     else if (type === 'comment') await q('DELETE FROM comments WHERE id = $1', [id]);
-    else if (type === 'post') await q('DELETE FROM posts WHERE id = $1', [id]);
+    else if (type === 'post') await removePost(id);
     else if (type === 'thread') await q('DELETE FROM threads WHERE id = $1', [id]);
     else if (type === 'reply') await q('DELETE FROM replies WHERE id = $1', [id]);
     else if (type === 'event') await q('DELETE FROM events WHERE id = $1', [id]);

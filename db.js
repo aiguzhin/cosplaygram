@@ -403,6 +403,30 @@ CREATE UNIQUE INDEX IF NOT EXISTS appeals_once ON appeals(log_id);
 -- Сеансы: браузер и система одной строкой («Chrome, Android») и время последней активности — для списка сеансов
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS seen_at DOUBLE PRECISION;
+-- Ключ сеанса хранится отпечатком sha256 (64 знака). Старые ключи (48 знаков) переводятся один раз, вход у людей сохраняется
+UPDATE sessions SET sid = encode(sha256(convert_to(sid, 'UTF8')), 'hex') WHERE length(sid) = 48;
+-- Как вошёл человек (password, google, telegram, reset) и когда администратор подтвердил себя паролем
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS via TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS confirmed_at DOUBLE PRECISION NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+-- Одноразовые ссылки для сброса пароля: в базе только отпечаток ключа из ссылки
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  expires_at DOUBLE PRECISION NOT NULL,
+  by_id TEXT
+);
+-- Журнал подозрительных входов: видит только разработчик, хранится 30 дней, вместо адреса — сеть (95.56.12.x)
+CREATE TABLE IF NOT EXISTS security_log (
+  id TEXT PRIMARY KEY,
+  at DOUBLE PRECISION NOT NULL,
+  kind TEXT NOT NULL,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  net TEXT NOT NULL DEFAULT '',
+  agent TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS security_log_at ON security_log(at DESC);
 -- Настройки сайта, которые разработчик меняет в админ-панели (ключи входа и т. п.)
 -- ===== Видео о создании косплея и музыка =====
 -- Файлы видео и треков: во внешнем хранилище (url) или на диске сервера (path, папка MEDIA_DIR)
@@ -549,9 +573,10 @@ CREATE TABLE IF NOT EXISTS settings (
 function pgPool(url) {
   const { Pool, types } = require('pg');
   types.setTypeParser(20, (v) => Number(v)); // bigint → number
-  // без SSL: локальная база или база в соседнем контейнере на том же сервере (docker compose)
+  // без SSL: локальная база или база в соседнем контейнере на том же сервере (docker compose).
+  // Удалённая база — только с настоящим сертификатом; DB_SSL_NO_VERIFY=1 отключает проверку, если у базы он самодельный
   const local = /localhost|127\.0\.0\.1|@db[:/]|sslmode=disable/.test(url);
-  const pool = new Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max: 5 });
+  const pool = new Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: process.env.DB_SSL_NO_VERIFY !== '1' }, max: 5 });
   return {
     query: async (sql, params = []) => (await pool.query(sql, params)).rows,
     exec: async (sql) => { await pool.query(sql); },

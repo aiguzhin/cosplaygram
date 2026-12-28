@@ -56,12 +56,17 @@ async function request(path, method, body, opts) {
   }
   const data = await res.json().catch(() => ({}));
   if (leave?.aborted) return new Promise(() => {});
-  const quiet = opts.quiet || path.startsWith('/auth/');
+  const quiet = opts.quiet || /^\/(auth|password)\//.test(path);
   if (res.status === 401 && !state.me && !['/login', '/register', '/me'].includes(path) && !quiet) setTimeout(() => openAuth('register'), 0);
   if (res.status === 401 && state.me && !['/login', '/register', '/me/password'].includes(path) && !quiet) {
     state.me = null;
     toast('Сессия закончилась. Войдите снова.');
     setTimeout(route, 0);
+  }
+  // опасное действие в админ-панели: спрашиваем пароль и повторяем запрос
+  if (data.code === 'confirm' && !opts.confirmed) {
+    await confirmIdentity();
+    return request(path, method, body, { ...opts, confirmed: true });
   }
   if (!res.ok) {
     const e = new Error(data.error || 'Не получилось. Попробуйте ещё раз.');
@@ -305,7 +310,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=61" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=62" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -999,8 +1004,7 @@ function renderAuthPanel(panel, mode) {
         ${consentBlock('au')}` : ''}
       <p class="error" id="authErr" role="alert" hidden></p>
       <button class="btn primary lg block" type="submit">${reg ? 'Зарегистрироваться' : 'Войти'}</button>
-      ${reg ? '' : `<details class="visibility"><summary>Забыли пароль?</summary>
-        <p>Восстановления пароля по почте пока нет. Если к профилю привязан Google или Telegram, войдите через него и задайте новый пароль в настройках, в разделе «Пароль». Если другого способа входа нет, напишите нам с почты, указанной в профиле: адрес есть в <a href="/rules" target="_blank" rel="noopener">правилах сообщества</a>.</p></details>`}
+      ${reg ? '' : '<p class="wl-forgot"><a class="link" href="#/forgot">Забыли пароль?</a></p>'}
     </form>`;
   bindEyes(panel);
   $('#auStyleReset', panel)?.addEventListener('click', () => {
@@ -3603,6 +3607,7 @@ async function pageSettings() {
     <section class="section"><h2 style="margin-bottom:6px">Почта</h2>
       <p class="muted" style="margin-bottom:10px">По почте и паролю можно входить в Cosplaygram. Другие участники её не видят.</p>
       <form class="form" id="emF"><div class="row"><div class="field"><label for="em-v">Почта</label><input class="input" id="em-v" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" required placeholder="name@mail.ru"></div></div>
+        <p class="error" id="emE" role="alert" hidden></p>
         <button class="btn" style="align-self:flex-start">Сохранить почту</button></form></section>
     <section class="section"><h2 style="margin-bottom:12px" id="pwH">Пароль</h2>
       <form class="form" id="pw"><input type="text" name="username" value="${esc(u.username)}" autocomplete="username" hidden>
@@ -3633,7 +3638,14 @@ async function pageSettings() {
   $$('[data-tedit]').forEach((b) => (b.onclick = () => openThemeMaker(CG.get(b.dataset.tedit))));
   // Привязанные способы входа
   Promise.all([getProviders(), api('/me/identities')]).then(([pv, r]) => {
-    if (!r.hasPassword) { $('#pwCur')?.remove(); $('#pwNo').hidden = false; $('#pwH').textContent = 'Задать пароль'; }
+    if (!r.needPassword) $('#pwCur')?.remove();
+    if (!r.hasPassword) { $('#pwNo').hidden = false; $('#pwH').textContent = 'Задать пароль'; }
+    else if (!r.needPassword) { $('#pwNo').hidden = false; $('#pwNo').textContent = 'Вы только что вошли через Google или Telegram, поэтому старый пароль не нужен.'; }
+    // почту меняет только тот, кто знает пароль: на неё приходит ссылка для сброса
+    if (r.needPassword && $('#emF .row')) {
+      $('#emF .row').insertAdjacentHTML('beforeend', `<div class="field"><label for="em-p">Текущий пароль</label>${pwField('em-p', 'password', 'current-password', '')}</div>`);
+      bindEyes($('#emF'));
+    }
     $('#delMe').onclick = () => openDeleteAccount(r.hasPassword);
     if ($('#em-v') && !$('#em-v').value) $('#em-v').value = r.email || '';
     const linked = r.identities.map((x) => x.provider);
@@ -3687,10 +3699,12 @@ async function pageSettings() {
   $('#emF').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      const r = await api('/me/email', { body: { email: $('#em-v').value.trim() } });
+      const r = await api('/me/email', { body: { email: $('#em-v').value.trim(), password: $('#em-p')?.value || '' } });
       $('#em-v').value = r.email;
+      if ($('#em-p')) $('#em-p').value = '';
+      $('#emE').hidden = true;
       toast('Почта сохранена — теперь можно входить по ней');
-    } catch (err) { toast(err.message); }
+    } catch (err) { showErr($('#emE'), err.message); }
   };
   $('#pw').onsubmit = async (e) => {
     e.preventDefault();
@@ -3710,8 +3724,10 @@ async function pageAdmin() {
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Админ-панель</h1><p class="muted">Вы: ${ROLE_LABEL[state.me.role]}. Участники, галочки, жалобы и фото персонажей.</p></div></div>
     <div class="tiles-stats"><div><b class="num">${stats.users}</b><span class="small muted">участников</span></div><div><b class="num">${stats.posts}</b><span class="small muted">публикаций</span></div>
       <div><b class="num">${stats.threads}</b><span class="small muted">тем</span></div><div><b class="num">${stats.messages}</b><span class="small muted">сообщений в чате</span></div><div><b class="num">${stats.appeals}</b><span class="small muted">обжалований</span></div></div>
-    ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Резервная копия</h2><p class="muted small" style="margin-bottom:10px">Все данные сайта одним файлом (без самих фото и паролей). Скачивайте раз в неделю.</p>
-      <a class="btn" href="/api/admin/backup" download>${ic.save}Скачать копию</a></section>` : ''}
+    ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Подозрительные входы</h2><p class="muted small" style="margin-bottom:10px">Подбор паролей, входы администрации с новых устройств, сброс паролей. Хранится 30 дней.</p>
+      <div class="list" id="secL"><div class="skel" style="height:60px"></div></div></section>
+    <section class="section"><h2 style="margin-bottom:6px">Резервная копия</h2><p class="muted small" style="margin-bottom:10px">Профили, публикации, форум, мероприятия и заказы одним файлом. Без паролей, фото и личных переписок: полная копия базы каждую ночь сохраняется на сервере.</p>
+      <button class="btn" type="button" id="bkGo">${ic.save}Скачать копию</button></section>` : ''}
     ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Вход через Google и Telegram</h2>
       <p class="muted small" style="margin-bottom:10px">Кнопки «Продолжить с Google» и «Войти через Telegram» появятся на сайте, как только здесь будут ключи.</p>
       <div id="authAdm"><div class="skel" style="height:90px"></div></div></section>` : ''}
@@ -3735,8 +3751,10 @@ async function pageAdmin() {
         <span class="adm-acts">${locked ? '' : `<button class="btn sm ${u.verified ? '' : 'primary'}" data-ver="${u.id}" data-v="${u.verified ? 0 : 1}">${u.verified ? 'Снять галочку' : '✓ Дать галочку'}</button>`}
           ${locked ? '' : `<select class="input sm" data-uplan="${u.id}" aria-label="Подписка">${PLANS.map((p) => `<option value="${p.id}" ${(u.plan || 'free') === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}</select>`}
           ${dev && !self ? `<select class="input sm" data-role="${u.id}" aria-label="Роль">${[['user', 'Участник'], ['admin', 'Модератор'], ['dev', 'Разработчик']].map(([k, n]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+          ${dev && u.role !== 'dev' ? `<button class="btn sm ghost" data-rlink="${u.id}">Ссылка для пароля</button>` : ''}
           ${!self && u.role !== 'dev' && (dev || u.role !== 'admin') ? `<button class="btn sm ghost danger" data-delu="${u.id}">${ic.trash}Удалить</button>` : ''}</span></span></div>`;
     }).join('') || '<div class="empty"><p>Никого не нашли.</p></div>';
+    $$('[data-rlink]').forEach((b) => (b.onclick = () => adminResetLink(users.find((u) => u.id === b.dataset.rlink)).catch((e) => toast(e.message))));
     $$('[data-ver]').forEach((b) => (b.onclick = async () => { try { await api('/admin/users/' + b.dataset.ver, { body: { verified: b.dataset.v === '1' } }); toast(b.dataset.v === '1' ? 'Галочка выдана' : 'Галочка снята'); loadUsers(); } catch (e) { toast(e.message); } }));
     $$('[data-uplan]').forEach((sel) => (sel.onchange = async () => { try { await api('/admin/users/' + sel.dataset.uplan, { body: { plan: sel.value } }); toast('Подписка изменена'); loadUsers(); } catch (e) { toast(e.message); } }));
     $$('[data-role]').forEach((sel) => (sel.onchange = async () => { try { await api('/admin/users/' + sel.dataset.role, { body: { role: sel.value } }); toast('Роль изменена'); loadUsers(); } catch (e) { toast(e.message); } }));
@@ -3754,10 +3772,16 @@ async function pageAdmin() {
       <div class="field"><label for="ak-t">Telegram — токен бота ${a.telegramToken ? `<span class="pill">включён · @${esc(a.telegramBot)}</span>` : ''}</label>
         <input class="input" id="ak-t" name="telegramToken" type="password" autocomplete="off" spellcheck="false" placeholder="${a.telegramToken ? 'Сохранён. Вставьте новый, чтобы заменить' : '1234567890:AAH…'}">
         <p class="hint">В Telegram: @BotFather → /newbot → скопируйте токен сюда. Потом там же /setdomain → выберите бота → ${esc(location.hostname)}${n('telegram')}</p></div>
-      <p class="hint" id="auR"></p>
+      <fieldset class="socials-f stack"><legend class="label">Письма со ссылкой для сброса пароля ${a.mail ? '<span class="pill">включены</span>' : ''}</legend>
+        <p class="hint">Нужен почтовый ящик, лучше на своём домене. Данные вводите только здесь и сами. Почтовая служба увидит адреса людей, которым уходят письма. Пока ящика нет, ссылку создаёт разработчик в списке участников.</p>
+        <div class="row"><div class="field"><label for="ak-h">Почтовый сервер</label><input class="input" id="ak-h" name="smtpHost" value="${esc(a.smtpHost || '')}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="smtp.mail.ru:465"></div>
+          <div class="field"><label for="ak-u">Адрес ящика</label><input class="input" id="ak-u" name="smtpUser" value="${esc(a.smtpUser || '')}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="help@cosplaygram.com"></div></div>
+        <div class="field"><label for="ak-p">Пароль для приложений</label><input class="input" id="ak-p" name="smtpPass" type="password" autocomplete="off" placeholder="${a.smtpHost ? 'Сохранён. Вставьте новый, чтобы заменить' : ''}"></div></fieldset>
+      <p class="hint" id="auR" role="status"></p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" style="align-self:flex-start">Сохранить</button>
         ${a.google ? '<button type="button" class="btn ghost danger" data-aoff="google">Выключить Google</button>' : ''}
-        ${a.telegramToken ? '<button type="button" class="btn ghost danger" data-aoff="telegram">Выключить Telegram</button>' : ''}</div></form>`;
+        ${a.telegramToken ? '<button type="button" class="btn ghost danger" data-aoff="telegram">Выключить Telegram</button>' : ''}
+        ${a.smtpHost ? '<button type="button" class="btn ghost danger" data-aoff="mail">Выключить письма</button>' : ''}</div></form>`;
     const save = async (body) => {
       const out = $('#auR');
       out.textContent = 'Сохраняю…';
@@ -3783,6 +3807,10 @@ async function pageAdmin() {
     $$('[data-tno]').forEach((b) => (b.onclick = async () => { try { await api('/admin/themes/' + b.dataset.tno, { body: { status: 'rejected' } }); toast('Отклонено'); loadAdThemes(); } catch (e) { toast(e.message); } }));
   };
   loadAdThemes().catch(() => {});
+  if (dev) {
+    drawSecurityLog($('#secL')).catch((e) => { if ($('#secL')) $('#secL').textContent = e.message; });
+    $('#bkGo').onclick = () => adminBackup().catch((e) => toast(e.message));
+  }
   if (dev) api('/admin/auth').then(drawAuth).catch((x) => { const b = $('#authAdm'); if (b) b.textContent = x.message; });
   let tq;
   const loadUsers = async () => drawUsers((await api('/admin/users?q=' + encodeURIComponent($('#auQ').value.trim()))).users);
@@ -3909,7 +3937,7 @@ function pagePlans() {
 
 /* ================= роутер ================= */
 // Куда вернуть после входа: только внутренние адреса вида #/…
-const safeNext = (h) => (/^#\/[\w\-./?=&%:+]*$/.test(h || '') && !/^#\/(login|register)\b/.test(h) ? h : '');
+const safeNext = (h) => (/^#\/[\w\-./?=&%:+]*$/.test(h || '') && !/^#\/(login|register|forgot|reset)\b/.test(h) ? h : '');
 function afterRender(page) {
   for (const k of Object.keys(marks)) if (k.startsWith('tabs:') && k !== 'tabs:' + page) delete marks[k];
   const tabs = $('.ttabs', view());
@@ -3971,6 +3999,7 @@ async function draw() {
   document.body.classList.remove('welcome');
   // Авторы фото — открыто всем: этого требуют лицензии Wikimedia Commons
   if (parts[0] === 'credits') { await pageCredits(); document.title = 'Авторы фото — Cosplaygram'; return; }
+  if (parts[0] === 'reset' && params.get('t')) return pageReset(params.get('t'));
   // Гость видит только стартовый экран. Любая внутренняя ссылка ведёт на экран входа,
   // а после входа человек возвращается туда, куда шёл
   // Сервер не ответил, вошёл человек или нет: не выгоняем его на экран входа, а предлагаем повторить
@@ -3979,8 +4008,9 @@ async function draw() {
     $('#retry').onclick = () => boot();
     return;
   }
+  if (!state.me && parts[0] === 'forgot') return pageForgot();
   if (!state.me) {
-    const auth = parts[0] === 'login' || parts[0] === 'register';
+    const auth = ['login', 'register', 'reset'].includes(parts[0]);
     const next = auth ? safeNext(params.get('next')) : parts[0] ? location.hash : '';
     if (!auth && next) history.replaceState(history.state, '', '#/login?next=' + encodeURIComponent(next));
     state.authNext = next;
@@ -3990,7 +4020,7 @@ async function draw() {
     document.title = parts[0] === 'register' ? 'Регистрация — Cosplaygram' : 'Вход — Cosplaygram';
     return;
   }
-  if (parts[0] === 'login' || parts[0] === 'register') { location.replace(safeNext(params.get('next')) || '#/'); return; }
+  if (['login', 'register', 'reset', 'forgot'].includes(parts[0])) { location.replace(safeNext(params.get('next')) || '#/'); return; }
   if (parts[0] === 'plans') { pagePlans(); document.title = 'Подписки — Cosplaygram'; return; }
   const pages = {
     '': () => pageFeed(params), process: () => pageProcess(params), search: () => pageSearch(params), people: () => pagePeople(params),

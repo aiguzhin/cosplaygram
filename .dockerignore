@@ -1,4 +1,11 @@
 node_modules
 data
 .git
+.github
 .env
+.env.*
+.ops
+tests
+docs
+*.md
+docker-compose*.yml

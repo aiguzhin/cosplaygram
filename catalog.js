@@ -178,9 +178,13 @@ module.exports = function installCatalog({ app, q, one, insertRow, updateRow, au
     if (!r || await safety.blockedEither(req.user.id, r.author_id)) throw new HttpError(404, 'Объявление не найдено. Возможно, автор его снял');
     res.json({ listing: listingView(r) });
   }));
-  async function saveImages(list, userId) {
+  // old — фото, которые уже есть у этого объявления: адрес /img/… принимаем только из их числа.
+  // Чужое фото или посторонняя ссылка под видом «уже загруженного» не пройдёт
+  async function saveImages(list, userId, old = []) {
+    const pick = (Array.isArray(list) ? list : []).slice(0, 5).map(String);
+    if (pick.some((x) => x.startsWith('/img/') && !old.includes(x.slice(5)))) throw new HttpError(400, 'Одно из фото не найдено. Добавьте его заново');
     const out = [];
-    for (const img of (Array.isArray(list) ? list : []).slice(0, 5)) out.push(typeof img === 'string' && img.startsWith('/img/') ? img.slice(5) : await saveImage(img, userId));
+    for (const x of pick) out.push(x.startsWith('/img/') ? x.slice(5) : await saveImage(x, userId));
     return out;
   }
   app.post('/api/listings', auth, wrap(async (req, res) => {
@@ -196,11 +200,11 @@ module.exports = function installCatalog({ app, q, one, insertRow, updateRow, au
   }));
   app.put('/api/listings/:id', auth, wrap(async (req, res) => {
     await owner('listings', req.params.id, req, 'Объявление');
-    const { kind } = await one('SELECT kind FROM listings WHERE id = $1', [req.params.id]);
+    const { kind, images } = await one('SELECT kind, images FROM listings WHERE id = $1', [req.params.id]);
     const v = listingInput(req.body, kind);
     if (Array.isArray(req.body.images)) {
       if (!req.body.images.length) throw new HttpError(400, 'Оставьте хотя бы одно фото');
-      v.images = JSON.stringify(await saveImages(req.body.images, req.user.id));
+      v.images = JSON.stringify(await saveImages(req.body.images, req.user.id, parseList(images)));
     }
     await updateRow('listings', req.params.id, { ...v, updated_at: now() });
     res.json({ ok: true });

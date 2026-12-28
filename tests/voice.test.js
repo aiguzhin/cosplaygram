@@ -11,8 +11,8 @@ const ROOT = path.join(__dirname, '..');
 const PORT = 4500 + Math.floor(Math.random() * 400);
 const U = `http://localhost:${PORT}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-voice-'));
-// Короткий «звук»: содержимое проверяет только формат data-URI, сервер аудио не разбирает
-const AUDIO = Buffer.from('OggS-test-voice-bytes-'.repeat(40));
+// Короткий «звук»: сервер смотрит только на первые байты (WebM), сам звук не разбирает
+const AUDIO = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('test-voice-bytes-'.repeat(40))]);
 const VOICE = { data: 'data:audio/webm;codecs=opus;base64,' + AUDIO.toString('base64'), duration: 3.4, peaks: '123456789'.repeat(6) };
 let srv;
 const jars = {};
@@ -28,7 +28,7 @@ async function api(who, p, body, method) {
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }
 const listen = (who, url, headers = {}) => fetch(U + url, { headers: { cookie: jars[who] || '', ...headers } });
-const reg = (u) => api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
+const reg = (u) => api(u, '/register', { username: u, password: 'kitsune-mask-7', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
 
 test.before(async () => {
   srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DATA, NODE_ENV: 'test', DEV_USERNAMES: '' }, stdio: ['ignore', 'pipe', 'pipe'] });

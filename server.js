@@ -11,13 +11,16 @@ const installSafety = require('./safety');
 const thumbs = require('./thumbs');
 const installMedia = require('./media');
 const installCatalog = require('./catalog');
-const { sidOf, openRange, parseJson, parseList, groupBy } = require('./util');
+const { sha256, sidOf, openRange, parseJson, parseList, groupBy } = require('./util');
+const security = require('./security');
+const createMail = require('./mail');
 
 const PORT = process.env.PORT || 3000;
 // Разработчики платформы: полный доступ и роль, которую не может снять модератор
 const DEVS = ['aiguzhin', ...(process.env.DEV_USERNAMES || '').split(',')].map((s) => s.trim().toLowerCase()).filter(Boolean);
 const ADMINS = (process.env.ADMIN_USERNAMES || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const DAY = 24 * 60 * 60 * 1000;
+const SESSION_MS = 90 * DAY;
 const COLORS = ['lapis', 'turquoise', 'garnet', 'saffron', 'violet', 'jade'];
 const CATEGORIES = ['materials', 'sewing', 'props', 'wigs', 'photo', 'other'];
 const SOURCES = ['anime', 'manga', 'book', 'film', 'game', 'original'];
@@ -48,29 +51,6 @@ const KZ_CITIES = ['Алматы', 'Астана', 'Шымкент', 'Актоб
 const newId = () => crypto.randomBytes(8).toString('hex');
 const now = () => Date.now();
 const clean = (s, max = 2000) => String(s ?? '').trim().slice(0, max);
-
-function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
-  return salt + ':' + crypto.scryptSync(pw, salt, 32).toString('hex');
-}
-function checkPassword(pw, stored) {
-  if (!stored) return false;
-  const [salt, hash] = stored.split(':');
-  const test = crypto.scryptSync(pw, salt, 32);
-  return crypto.timingSafeEqual(test, Buffer.from(hash, 'hex'));
-}
-
-// Защита от подбора: считаем только неудачные входы (10 за 10 минут на IP+ник)
-// и регистрации (30 за час на IP — на фестивалях много людей сидят в одной сети).
-const attempts = new Map();
-function hits(key, windowMs) {
-  const t = now();
-  const list = (attempts.get(key) || []).filter((x) => t - x < windowMs);
-  attempts.set(key, list);
-  return list;
-}
-const tooMany = (key, max, windowMs) => hits(key, windowMs).length >= max;
-const remember = (key) => { (attempts.get(key) || attempts.set(key, []).get(key)).push(now()); };
-setInterval(() => { for (const [k, v] of attempts) if (!v.length || now() - v.at(-1) > 3600e3) attempts.delete(k); }, 600e3).unref();
 
 // Ссылка или @ник → просто ник (буквы, цифры, точка, _ и -)
 function handle(v) {
@@ -109,8 +89,12 @@ function requireConsent(body) {
 
 async function main() {
   if (process.env.RENDER === 'true' && process.env.FULL_APP !== '1') return redirectOnly();
+  security.dropRoot(process.env.MEDIA_DIR || path.join(__dirname, 'data', 'media'));
   const db = await connect();
   const q = db.query;
+  // Защита от подбора: входы, регистрации, пароли и частота запросов
+  const limiter = security.createLimiter();
+  const { tooMany, remember } = limiter;
   const one = async (sql, p) => (await q(sql, p))[0] || null;
   // Вставка и изменение строки по объекту { колонка: значение }; имена таблиц и колонок задаёт только наш код
   const insertRow = (table, row) => {
@@ -138,6 +122,8 @@ async function main() {
   await q('DELETE FROM events WHERE demo = TRUE');
   await q('DELETE FROM users WHERE demo = TRUE');
   if (DEVS.length) await q("UPDATE users SET role = 'dev', verified = TRUE WHERE username = ANY($1)", [DEVS]);
+  // Модераторы из ADMIN_USERNAMES: права получает уже зарегистрированный участник с таким ником
+  if (ADMINS.length) await q("UPDATE users SET role = 'admin' WHERE username = ANY($1) AND role = 'user'", [ADMINS]);
   // Дорамы заменены книгами: старые публикации-дорамы считаем сериалами
   await q("UPDATE posts SET source = 'film' WHERE source = 'drama'");
   // Платформа стала международной: проставляем страну старым записям по известным городам
@@ -156,6 +142,9 @@ async function main() {
     await q('INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, value]);
   }
   if (!settings.auth_secret) await setSetting('auth_secret', crypto.randomBytes(32).toString('hex'));
+  const mail = createMail(settings);
+  const resets = security.createResets({ q, one });
+  const secLog = security.createSecurityLog({ q, newId, agentLabel: installSafety.agentLabel });
   // Ключи входа: переменные окружения важнее настроек из админ-панели
   const authCfg = () => ({
     google: process.env.GOOGLE_CLIENT_ID || settings.google_client_id || '',
@@ -170,10 +159,20 @@ async function main() {
     const m = IMG_RE.exec(dataUri || '');
     if (!m) throw new HttpError(400, 'Фото должно быть в формате JPG, PNG, WEBP или GIF');
     if (m[2].length > 4_000_000) throw new HttpError(400, 'Фото слишком большое: максимум около 3 МБ');
-    return { mime: m[1], data: m[2] };
+    // тип берём из самого файла: под видом фото нельзя сохранить страницу или программу
+    const mime = security.sniff(Buffer.from(m[2].slice(0, 64), 'base64'));
+    if (!mime.startsWith('image/')) throw new HttpError(400, 'Этот файл не похож на фото. Выберите JPG, PNG, WEBP или GIF');
+    return { mime, data: m[2] };
+  }
+  // Не больше max действий одного вида за сутки: защита от заваливания сайта
+  function perDay(userId, what, max, message) {
+    const key = `day:${what}:${userId}`;
+    if (tooMany(key, max, DAY)) throw new HttpError(429, message);
+    remember(key);
   }
   async function saveImage(dataUri, ownerId) {
     const { mime, data } = checkImage(dataUri);
+    perDay(ownerId, 'photo', 300, 'Сегодня вы загрузили уже много фото. Продолжить можно завтра');
     const id = newId();
     let url = '';
     if (storage.enabled) {
@@ -214,8 +213,10 @@ async function main() {
     if (!m) throw new HttpError(400, 'Не удалось прочитать запись. Попробуйте записать ещё раз');
     if (m[2].length > 4_000_000) throw new HttpError(400, 'Запись слишком длинная: максимум 2 минуты');
     const duration = Math.round(Number(v.duration) * 10) / 10;
+    if (!security.isMedia(m[1], Buffer.from(m[2].slice(0, 64), 'base64'))) throw new HttpError(400, 'Не удалось прочитать запись. Попробуйте записать ещё раз');
     if (!(duration >= 0.5)) throw new HttpError(400, 'Запись слишком короткая');
     if (duration > VOICE_MAX_SEC + 2) throw new HttpError(400, 'Запись слишком длинная: максимум 2 минуты');
+    perDay(ownerId, 'voice', 300, 'Сегодня вы отправили уже много голосовых. Продолжить можно завтра');
     const peaks = String(v.peaks || '').replace(/[^0-9]/g, '').slice(0, 48);
     const id = newId();
     await q('INSERT INTO voices (id, owner_id, mime, data, duration, peaks, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, ownerId, m[1], m[2], duration, peaks, now()]);
@@ -238,20 +239,23 @@ async function main() {
   const voiceView = (id) => (id && voiceCache.has(id) ? { url: `/voice/${id}`, ...voiceCache.get(id) } : null);
 
   // ---------- представления ----------
-  const USER_COLS = ['id', 'username', 'name', 'city', 'specialty', 'bio', 'avatar_id', 'color', 'role', 'demo', 'created_at', 'theme', 'country', 'verified', 'socials', 'orders_open', 'plan', 'kind', 'cover_id', 'city_visible'];
+  const USER_COLS = ['id', 'username', 'name', 'city', 'specialty', 'bio', 'avatar_id', 'color', 'role', 'demo', 'created_at', 'theme', 'country', 'verified', 'socials', 'orders_open', 'plan', 'kind', 'cover_id', 'city_visible', 'visibility'];
   const userCols = USER_COLS.map((c) => `u.${c}`).join(', '); // человек — сама строка запроса
   const colsAs = (table, prefix) => USER_COLS.map((c) => `${table}.${c} AS ${prefix}${c}`).join(', '); // человек рядом с другими данными
   const authorCols = colsAs('u', 'a_');
-  const userView = (r, prefix = '') => {
+  // Профиль «только для взаимных подписчиков» везде, кроме своей страницы, отдаётся без описания, качества и соцсетей:
+  // открывать ли их, решает страница профиля (full = true после проверки доступа)
+  const userView = (r, prefix = '', full = false) => {
     const g = (k) => r[prefix + k];
     if (!g('id')) return null;
     const kind = kindOf(g('kind'));
+    const open = full || g('visibility') !== 'friends';
     return {
-      id: g('id'), username: g('username'), name: g('name'), city: g('city_visible') === false ? '' : g('city'), specialty: g('specialty'),
-      bio: g('bio'), avatar: imgUrl(g('avatar_id')), cover: imgUrl(g('cover_id')), color: g('color'), role: g('role'), demo: g('demo'),
+      id: g('id'), username: g('username'), name: g('name'), city: g('city_visible') === false ? '' : g('city'), specialty: open ? g('specialty') : '',
+      bio: open ? g('bio') : '', avatar: imgUrl(g('avatar_id')), cover: open ? imgUrl(g('cover_id')) : null, color: g('color'), role: g('role'), demo: g('demo'),
       createdAt: g('created_at'), theme: g('theme') || '', country: g('country') || '', verified: !!g('verified'),
       kind, ordersOpen: !!g('orders_open') && SELLERS.includes(kind), plan: ['pro', 'max'].includes(g('plan')) ? g('plan') : 'free',
-      socials: parseJson(g('socials'), {}),
+      socials: open ? parseJson(g('socials'), {}) : {},
     };
   };
 
@@ -331,44 +335,12 @@ async function main() {
     if (req.path === '/healthz' || host === CANONICAL_HOST || !OUR_HOST.test(host)) return next();
     res.redirect(req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, CANONICAL + req.originalUrl);
   });
-  // ----- переезд на новый сервер -----
-  // Новый сервер (пустая база) принимает данные один раз — только с кодом, который показал установщик.
-  app.post('/api/migrate/import', express.json({ limit: '500mb' }), wrap(async (req, res) => {
-    const code = String(process.env.MIGRATE_CODE || '');
-    const got = String(req.headers['x-migrate-code'] || '');
-    if (!code || got.length !== code.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(code)))
-      throw new HttpError(403, 'Неверный код переезда');
-    const { n } = await one('SELECT count(*)::int AS n FROM users');
-    if (n > 0) throw new HttpError(409, 'На новом сервере уже есть данные — переезд выполнен раньше');
-    const done = {};
-    try {
-      for (const t of TABLES) {
-        const rows = req.body?.tables?.[t];
-        if (!Array.isArray(rows) || !rows.length) continue;
-        const cols = (await q("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1", [t])).map((r) => r.column_name);
-        for (let i = 0; i < rows.length; i += t === 'images' ? 10 : 300) {
-          const part = rows.slice(i, i + (t === 'images' ? 10 : 300));
-          const use = Object.keys(part[0]).filter((c) => cols.includes(c));
-          const vals = [];
-          const ph = part.map((r, k) => '(' + use.map((c, j) => { vals.push(r[c]); return '$' + (k * use.length + j + 1); }).join(',') + ')').join(',');
-          await q(`INSERT INTO ${t} (${use.join(',')}) VALUES ${ph} ON CONFLICT DO NOTHING`, vals);
-        }
-        done[t] = rows.length;
-      }
-    } catch (e) {
-      await db.exec(`TRUNCATE ${TABLES.join(', ')} CASCADE`).catch(() => {});
-      throw new HttpError(500, 'Перенос не удался: ' + e.message);
-    }
-    if (DEVS.length) await q("UPDATE users SET role = 'dev', verified = TRUE WHERE username = ANY($1)", [DEVS]);
-    console.log('Переезд: данные приняты', done);
-    res.json({ ok: true, done });
-  }));
-  app.use(express.json({ limit: '25mb' }));
-  app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'same-origin');
-    next();
-  });
+  // По IP-адресу сервера https нет, пароль ушёл бы открытым текстом — отправляем на настоящий адрес
+  const IP_HOST = /^(\d{1,3}\.){3}\d{1,3}$|:/;
+  app.use((req, res, next) => (process.env.NODE_ENV === 'production' && IP_HOST.test(req.hostname || '') && req.path !== '/healthz' ? res.redirect(302, CANONICAL + '/') : next()));
+  app.disable('x-powered-by');
+  const INDEX = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+  app.use(security.securityHeaders(INDEX, storage.origin));
   // Файлы с версией (?v=NN) и шрифты не меняются — браузер хранит их год; страницы и service worker проверяет каждый раз
   app.use(express.static(path.join(__dirname, 'public'), {
     maxAge: '1h',
@@ -427,14 +399,21 @@ async function main() {
     if (part) res.end(buf.subarray(part.start, part.end + 1));
   }));
 
-  // сессия
+  // Сеанс живёт 90 дней — столько же, сколько cookie; просроченные удаляются
+  const dropOldSessions = () => q('DELETE FROM sessions WHERE created_at < $1', [now() - SESSION_MS]).catch(() => {});
+  dropOldSessions();
+  setInterval(dropOldSessions, 6 * 3600e3).unref();
   app.use(wrap(async (req, _res, next) => {
     const sid = sidOf(req);
     req.user = null;
     if (sid) {
-      const r = await one(`SELECT ${userCols}, u.city AS own_city, s.seen_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = $1`, [sid]);
+      const r = await one(`SELECT ${userCols}, u.city AS own_city, s.seen_at, s.created_at AS since, s.via, s.confirmed_at FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.sid = $1 AND s.created_at > $2`, [sid, now() - SESSION_MS]);
       // свой город человек видит всегда, даже если скрыл его от других
-      if (r) req.user = { ...userView(r), city: r.own_city };
+      if (r) {
+        req.user = { ...userView(r, '', true), city: r.own_city };
+        req.session = { sid, since: r.since, via: r.via, confirmedAt: r.confirmed_at };
+      }
       // время последней активности сеанса (для списка «Сеансы»), не чаще раза в 10 минут
       if (r && !(r.seen_at > now() - 600e3)) q('UPDATE sessions SET seen_at = $2 WHERE sid = $1', [sid, now()]).catch(() => {});
     }
@@ -443,8 +422,20 @@ async function main() {
   const auth = (req, _res, next) => (req.user ? next() : next(new HttpError(401, 'Войдите, чтобы продолжить')));
   // Сайт закрыт для гостей: без входа доступны только регистрация, вход, проверка сессии и кнопки Google/Telegram.
   // Каталог, профили, работы, мероприятия, форум, чаты и всё остальное — только после входа.
-  const OPEN = new Set(['/register', '/login', '/logout', '/me', '/auth/providers', '/auth/google', '/auth/telegram', '/auth/complete']);
+  const OPEN = new Set(['/register', '/login', '/logout', '/me', '/auth/providers', '/auth/google', '/auth/telegram', '/auth/complete', '/password/forgot', '/password/check', '/password/reset']);
   app.use('/api', (req, _res, next) => (OPEN.has(req.path) || req.user ? next() : next(new HttpError(401, 'Войдите или зарегистрируйтесь, чтобы открыть Cosplaygram'))));
+  // Частота запросов: участник — 900 в минуту, гость — 300 с одного адреса (на фестивале одна сеть на всех)
+  app.use('/api', (req, _res, next) => (limiter.flood(req.user ? 'u:' + req.user.id : 'ip:' + req.ip, req.user ? 900 : 300, 60e3)
+    ? next(new HttpError(429, 'Слишком много запросов подряд. Подождите минуту.')) : next()));
+  app.use('/api', security.sameOriginOnly(HttpError));
+  // Размер запроса: гостю — только форма входа и фото при регистрации, участнику — до 6 МБ, публикациям с несколькими фото — до 25 МБ.
+  // Проверка идёт после входа: чужой не заставит сервер разбирать большие файлы
+  const json = { small: express.json({ limit: '64kb' }), photo: express.json({ limit: '6mb' }), gallery: express.json({ limit: '25mb' }) };
+  app.use('/api', (req, res, next) => {
+    const size = !req.user ? (['/register', '/auth/complete'].includes(req.path) ? 'photo' : 'small')
+      : /^\/(posts|places|listings|admin\/tracks)(\/|$)/.test(req.path) ? 'gallery' : 'photo';
+    json[size](req, res, next);
+  });
   // Защита от спама: не больше 120 действий в минуту от одного участника
   app.use('/api', (req, _res, next) => {
     if (req.method === 'GET' || !req.user || ['/login', '/logout'].includes(req.path)) return next();
@@ -453,22 +444,50 @@ async function main() {
     remember(k);
     next();
   });
+  // Сообщения, комментарии и ответы: до 40 в минуту — человек столько не напишет, а рассыльщика остановит
+  const chatty = (req, _res, next) => {
+    const k = 'say:' + req.user.id;
+    if (tooMany(k, 40, 60e3)) return next(new HttpError(429, 'Слишком много сообщений подряд. Подождите минуту.'));
+    remember(k);
+    next();
+  };
   const isAdmin = (req) => ['admin', 'dev'].includes(req.user?.role);
-  const admin = (req, _res, next) => next(isAdmin(req) ? undefined : new HttpError(403, 'Только для модераторов'));
-  safety = installSafety({ app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember });
-  media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl });
+  const admin = (req, _res, next) => {
+    if (isAdmin(req)) return next();
+    if (!tooMany('denied:' + req.user?.id, 1, 3600e3)) secLog.write(req, 'admin_denied', req.user?.id);
+    remember('denied:' + req.user?.id);
+    next(new HttpError(403, 'Только для модераторов'));
+  };
+  const dev = (req, _res, next) => next(req.user?.role === 'dev' ? undefined : new HttpError(403, 'Только для разработчика'));
+  // Опасные действия (роли, удаление людей, копия базы, ключи) — только если человек подтвердил себя паролем
+  // или вошёл заново не больше получаса назад: чужой с открытой вкладкой администратора их не выполнит
+  const CONFIRM_MS = 30 * 60e3;
+  const confirmed = (req, _res, next) => {
+    const ok = Math.max(req.session.since, req.session.confirmedAt) > now() - CONFIRM_MS;
+    next(ok ? undefined : Object.assign(new HttpError(403, 'Подтвердите, что это вы: введите свой пароль'), { code: 'confirm' }));
+  };
+  safety = installSafety({ app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember, removePost: (id) => removePost(id) });
+  media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl, isMedia: security.isMedia, visiblePost: (req) => visiblePost(req) });
   installCatalog({ app, q, one, insertRow, updateRow, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES });
 
-  async function startSession(req, res, userId) {
-    const sid = crypto.randomBytes(24).toString('hex');
-    await q('INSERT INTO sessions (sid, user_id, created_at, agent, seen_at) VALUES ($1,$2,$3,$4,$3)', [sid, userId, now(), safety.agentLabel(String(req.headers['user-agent'] || ''))]);
-    const secure = req.secure ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 90}${secure}`);
+  const cookie = (req, value, seconds) => `sid=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${req.secure ? '; Secure' : ''}`;
+  // via — как вошли: password, google, telegram, reset
+  async function startSession(req, res, userId, via) {
+    const key = crypto.randomBytes(24).toString('hex'); // сам ключ — только у человека в cookie, в базе — отпечаток
+    const agent = safety.agentLabel(String(req.headers['user-agent'] || ''));
+    const known = await one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE agent = $2)::int AS same, (SELECT role FROM users WHERE id = $1) AS role FROM sessions WHERE user_id = $1`, [userId, agent]);
+    await q('INSERT INTO sessions (sid, user_id, created_at, agent, seen_at, via) VALUES ($1,$2,$3,$4,$3,$5)', [sha256(key), userId, now(), agent, via]);
+    // вход с браузера, которого раньше не было: предупреждаем самого человека, а вход администрации ещё и записываем
+    if (known.n && !known.same) {
+      await safety.systemNote(userId, 'sec_login');
+      if (known.role !== 'user') await secLog.write(req, 'staff_login', userId);
+    }
+    res.setHeader('Set-Cookie', cookie(req, key, SESSION_MS / 1000));
   }
   // Свой профиль: публичные поля + приватные настройки (город, кто может писать, ограничения)
   const meView = async (id) => {
     const r = await one(`SELECT ${userCols}, ${safety.PRIVATE_COLS} FROM users u WHERE u.id = $1`, [id]);
-    return { ...userView(r), ...(await safety.privateView(id, r)) };
+    return { ...userView(r, '', true), ...(await safety.privateView(id, r)) };
   };
 
   // ----- аккаунт -----
@@ -478,12 +497,19 @@ async function main() {
   const emailFree = async (e, except = '') => !(await one('SELECT 1 FROM users WHERE email = $1 AND id <> $2', [e, except]));
 
   // Общее для регистрации по почте и через Google/Telegram
-  const assertRegLimit = (req) => { if (tooMany('reg:' + req.ip, 30, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.'); };
+  const assertRegLimit = (req) => {
+    if (tooMany('reg:' + req.ip, 30, 3600e3) || tooMany('regtry:' + req.ip, 150, 3600e3)) throw new HttpError(429, 'Слишком много регистраций из этой сети. Попробуйте через час.');
+    remember('regtry:' + req.ip);
+  };
+  const assertPassword = (password, who) => { const why = security.passwordProblem(password, who); if (why) throw new HttpError(400, why); };
+  // Ники разработчиков и модераторов из настроек получают права, поэтому на работающем сайте занять такой ник нельзя
+  const RESERVED = new Set([...DEVS, ...ADMINS]);
   const assertUsername = (name) => { if (!/^[a-z0-9_.]{3,30}$/.test(name)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _'); };
   const assertUsernameFree = async (name) => { if (await one('SELECT 1 FROM users WHERE username = $1', [name])) throw new HttpError(409, 'Этот ник уже занят'); };
   // Создаёт профиль и возвращает его id. Первый участник становится модератором; own — ник, имя, пароль и почта
   async function createUser(body, own) {
     const { n } = await one('SELECT count(*)::int AS n FROM users WHERE demo = FALSE');
+    if (n > 0 && RESERVED.has(own.username)) throw new HttpError(409, 'Этот ник уже занят');
     const role = DEVS.includes(own.username) ? 'dev' : ADMINS.includes(own.username) || n === 0 ? 'admin' : 'user';
     const id = newId();
     await insertRow('users', { id, ...own, city: clean(body.city, 40), specialty: clean(body.specialty, 60), color: COLORS[Math.floor(Math.random() * COLORS.length)],
@@ -499,15 +525,15 @@ async function main() {
     requireConsent(req.body);
     if (!okEmail(email)) throw new HttpError(400, 'Укажите почту, например name@mail.ru');
     assertUsername(username);
-    if (password.length < 8) throw new HttpError(400, 'Пароль должен быть не короче 8 символов');
+    assertPassword(password, { username, email });
     if (!(await emailFree(email))) throw new HttpError(409, 'На эту почту уже есть профиль — просто войдите');
     await assertUsernameFree(username);
     if (req.body.avatar) checkImage(req.body.avatar);
-    const id = await createUser(req.body, { username, password: hashPassword(password), name: clean(req.body.name, 60) || username, email });
+    const id = await createUser(req.body, { username, password: await security.hashPassword(password), name: clean(req.body.name, 60) || username, email });
     await safety.initPrivacy(id, req.body);
     if (req.body.avatar) await q('UPDATE users SET avatar_id = $2 WHERE id = $1', [id, await saveImage(req.body.avatar, id)]);
     remember('reg:' + req.ip);
-    await startSession(req, res, id);
+    await startSession(req, res, id, 'password');
     res.json({ user: await meView(id) });
   }));
 
@@ -516,18 +542,84 @@ async function main() {
     const raw = String(req.body.username || req.body.email || '').trim().toLowerCase();
     const byMail = raw.includes('@') && !raw.startsWith('@');
     const name = byMail ? normEmail(raw) : clean(raw, 30).replace(/^@/, '');
-    const key = `login:${req.ip}:${name}`;
-    if (tooMany(key, 10, 600e3)) throw new HttpError(429, 'Слишком много неудачных попыток. Подождите 10 минут.');
-    const u = await one(`SELECT id, password FROM users WHERE ${byMail ? 'email' : 'username'} = $1`, [name]);
-    if (!u || !checkPassword(String(req.body.password || ''), u.password)) { remember(key); throw new HttpError(401, byMail ? 'Неверная почта или пароль' : 'Неверный ник или пароль'); }
-    await startSession(req, res, u.id);
+    const u = await one(`SELECT id, password, role FROM users WHERE ${byMail ? 'email' : 'username'} = $1`, [name]);
+    // три счётчика неудач: этот ник с этого адреса, любые ники с этого адреса, этот профиль со всех адресов
+    const keys = [`login:${req.ip}:${name}`, 'login:' + req.ip, 'login:id:' + (u?.id || name)];
+    if (tooMany(keys[0], 10, 600e3) || tooMany(keys[1], 60, 600e3) || tooMany(keys[2], 60, 3600e3)) {
+      if (!tooMany('logged:' + keys[0], 1, 3600e3)) { remember('logged:' + keys[0]); await secLog.write(req, 'blocked', u?.id); }
+      throw new HttpError(429, 'Слишком много неудачных попыток. Подождите 10 минут или войдите через Google или Telegram.');
+    }
+    // попытку засчитываем до проверки пароля: иначе лимит обошли бы сотней одновременных запросов
+    keys.forEach(remember);
+    const { ok, stale } = await security.checkPassword(String(req.body.password || ''), u?.password);
+    if (!ok) {
+      if (limiter.count(keys[2], 3600e3) === 5) await secLog.write(req, 'fails', u?.id);
+      throw new HttpError(401, byMail ? 'Неверная почта или пароль' : 'Неверный ник или пароль');
+    }
+    limiter.undo(keys[1]);
+    if (limiter.count(keys[2], 3600e3) > 5) { await secLog.write(req, 'after_fails', u.id); await safety.systemNote(u.id, 'sec_guess'); }
+    limiter.clear(keys[0]);
+    limiter.clear(keys[2]);
+    if (stale) await q('UPDATE users SET password = $2 WHERE id = $1', [u.id, await security.hashPassword(String(req.body.password))]);
+    await startSession(req, res, u.id, 'password');
+    res.json({ user: await meView(u.id) });
+  }));
+
+  // ----- сброс пароля одноразовой ссылкой -----
+  const resetLink = (token) => `${CANONICAL}/#/reset?t=${token}`;
+  // Ответ всегда одинаковый: по нему нельзя узнать, есть ли на сайте такая почта
+  app.post('/api/password/forgot', wrap(async (req, res) => {
+    if (!mail.enabled()) throw new HttpError(400, 'Письма со ссылкой пока не отправляются. Войдите через Google или Telegram либо напишите в поддержку');
+    const email = normEmail(req.body.email);
+    if (!okEmail(email)) throw new HttpError(400, 'Укажите почту, например name@mail.ru');
+    if (tooMany('forgot:' + req.ip, 20, 3600e3)) throw new HttpError(429, 'Слишком много запросов. Попробуйте через час.');
+    remember('forgot:' + req.ip);
+    // отвечаем сразу, письмо готовим после: время ответа тоже не выдаёт, есть ли профиль
+    res.json({ ok: true });
+    sendReset(req, email).catch((e) => console.error('Письмо со ссылкой не ушло:', e.message));
+  }));
+  async function sendReset(req, email) {
+    const u = await one('SELECT id, username FROM users WHERE email = $1', [email]);
+    if (!u || tooMany('forgot:id:' + u.id, 3, 3600e3)) return;
+    remember('forgot:id:' + u.id);
+    await secLog.write(req, 'reset_asked', u.id);
+    const link = resetLink(await resets.create(u.id));
+    await mail.send(email, 'Новый пароль для Cosplaygram', `Здравствуйте!
+
+Кто-то попросил сменить пароль профиля @${u.username} на Cosplaygram. Если это вы, откройте ссылку и задайте новый пароль:
+
+${link}
+
+Ссылка работает один раз и действует час. Если вы ничего не просили, просто удалите это письмо — пароль останется прежним.`);
+  }
+  const assertResetLimit = (req) => { if (tooMany('reset:' + req.ip, 20, 600e3)) throw new HttpError(429, 'Слишком много попыток. Подождите 10 минут.'); };
+  const deadLink = async (req) => { remember('reset:' + req.ip); await secLog.write(req, 'reset_bad'); throw new HttpError(410, 'Ссылка уже использована или устарела. Попросите новую'); };
+  // Действует ли ссылка и чей это профиль — чтобы человек видел, какой пароль меняет
+  app.post('/api/password/check', wrap(async (req, res) => {
+    assertResetLimit(req);
+    const u = await resets.owner(req.body.token) || await deadLink(req);
+    res.json({ username: u.username });
+  }));
+  app.post('/api/password/reset', wrap(async (req, res) => {
+    assertResetLimit(req);
+    const u = await resets.owner(req.body.token) || await deadLink(req);
+    const password = String(req.body.password || '');
+    assertPassword(password, u);
+    const hash = await security.hashPassword(password);
+    if (!(await resets.take(req.body.token))) await deadLink(req);
+    await q('UPDATE users SET password = $2 WHERE id = $1', [u.id, hash]);
+    await q('DELETE FROM sessions WHERE user_id = $1', [u.id]); // выход на всех устройствах
+    limiter.clear('login:id:' + u.id);
+    await secLog.write(req, 'reset_done', u.id);
+    await safety.systemNote(u.id, 'sec_password');
+    await startSession(req, res, u.id, 'reset');
     res.json({ user: await meView(u.id) });
   }));
 
   app.post('/api/logout', wrap(async (req, res) => {
     const sid = sidOf(req);
     if (sid) await q('DELETE FROM sessions WHERE sid = $1', [sid]);
-    res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
+    res.setHeader('Set-Cookie', cookie(req, '', 0));
     res.json({ ok: true });
   }));
 
@@ -575,14 +667,26 @@ async function main() {
     res.json({ user: await meView(req.user.id) });
   }));
 
+  // Свой пароль перед важным изменением: не больше 10 ошибок за 10 минут
+  async function assertOwnPassword(req, stored, password, message) {
+    const key = 'own:' + req.user.id;
+    if (tooMany(key, 10, 600e3)) throw new HttpError(429, 'Слишком много неудачных попыток. Подождите 10 минут.');
+    remember(key);
+    if (!(await security.checkPassword(String(password || ''), stored)).ok) throw new HttpError(400, message);
+    limiter.clear(key);
+  }
+  // Человек только что вошёл через Google или Telegram — этим он уже подтвердил, что профиль его
+  const justSocial = (req) => ['google', 'telegram'].includes(req.session.via) && req.session.since > now() - 15 * 60e3;
   app.post('/api/me/password', auth, wrap(async (req, res) => {
-    const u = await one('SELECT password FROM users WHERE id = $1', [req.user.id]);
-    // Кто зарегистрировался через Google/Telegram, задаёт пароль впервые — без текущего
-    if (u.password && !checkPassword(String(req.body.current || ''), u.password)) throw new HttpError(400, 'Текущий пароль указан неверно');
-    if (String(req.body.next || '').length < 8) throw new HttpError(400, 'Новый пароль должен быть не короче 8 символов');
-    await q('UPDATE users SET password = $2 WHERE id = $1', [req.user.id, hashPassword(String(req.body.next))]);
+    const u = await one('SELECT username, email, password FROM users WHERE id = $1', [req.user.id]);
+    // без текущего пароля: если его ещё нет или человек забыл его и вошёл через Google/Telegram
+    if (u.password && !justSocial(req)) await assertOwnPassword(req, u.password, req.body.current, 'Текущий пароль указан неверно');
+    const next = String(req.body.next || '');
+    assertPassword(next, { username: u.username, email: u.email || '' });
+    await q('UPDATE users SET password = $2 WHERE id = $1', [req.user.id, await security.hashPassword(next)]);
     // после смены пароля все другие сеансы завершаются: если пароль узнал кто-то ещё, он потеряет доступ
-    const ended = await q('DELETE FROM sessions WHERE user_id = $1 AND sid <> $2 RETURNING 1', [req.user.id, sidOf(req)]);
+    const ended = await q('DELETE FROM sessions WHERE user_id = $1 AND sid <> $2 RETURNING 1', [req.user.id, req.session.sid]);
+    await resets.drop(req.user.id);
     await safety.systemNote(req.user.id, 'sec_password');
     res.json({ ok: true, endedSessions: ended.length });
   }));
@@ -598,7 +702,7 @@ async function main() {
       posts: await pick('SELECT id, character, fandom, caption, materials, hours, kind, created_at FROM posts WHERE author_id = $1 ORDER BY created_at'),
       comments: await pick('SELECT id, post_id, text, created_at FROM comments WHERE author_id = $1 ORDER BY created_at'),
       chat_messages: await pick('SELECT id, room, text, voice_id, created_at FROM messages WHERE author_id = $1 ORDER BY created_at'),
-      private_messages: await pick('SELECT id, from_id, to_id, text, voice_id, created_at FROM dms WHERE from_id = $1 OR to_id = $1 ORDER BY created_at'),
+      private_messages: await pick('SELECT id, from_id, to_id, text, voice_id, created_at FROM dms WHERE (from_id = $1 OR (to_id = $1 AND hidden = FALSE)) AND deleted_at IS NULL ORDER BY created_at'),
       voice_messages: await pick('SELECT id, mime, duration, created_at FROM voices WHERE owner_id = $1 ORDER BY created_at'),
       forum_threads: await pick('SELECT id, title, body, created_at FROM threads WHERE author_id = $1 ORDER BY created_at'),
       forum_replies: await pick('SELECT id, thread_id, text, created_at FROM replies WHERE author_id = $1 ORDER BY created_at'),
@@ -615,18 +719,24 @@ async function main() {
     res.type('application/json').send(JSON.stringify(data, null, 2));
   }));
 
+  // Профиль, его фото и файлы видео удаляются вместе — и когда удаляет сам человек, и когда администрация
+  async function deleteAccount(id) {
+    const files = await q('SELECT id FROM media WHERE owner_id = $1 AND kind = $2', [id, 'video']);
+    await q('DELETE FROM images WHERE owner_id = $1', [id]);
+    await q('DELETE FROM users WHERE id = $1', [id]);
+    for (const f of files) await media.dropMedia(f.id);
+  }
   // Удаление профиля: необратимо. Подтверждение — пароль, а у профилей без пароля (Google/Telegram) — ник.
   // Связанные записи удаляются каскадом (см. db.js), загруженные фото — по владельцу.
   app.delete('/api/me', auth, wrap(async (req, res) => {
     const u = await one('SELECT id, username, password, role FROM users WHERE id = $1', [req.user.id]);
     if (u.password) {
-      if (!checkPassword(String(req.body.password || ''), u.password)) throw new HttpError(400, 'Пароль указан неверно');
+      await assertOwnPassword(req, u.password, req.body.password, 'Пароль указан неверно');
     } else if (String(req.body.confirm || '').trim().toLowerCase().replace(/^@/, '') !== u.username) {
       throw new HttpError(400, 'Введите свой ник, чтобы подтвердить удаление');
     }
-    await q('DELETE FROM images WHERE owner_id = $1', [u.id]);
-    await q('DELETE FROM users WHERE id = $1', [u.id]);
-    res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
+    await deleteAccount(u.id);
+    res.setHeader('Set-Cookie', cookie(req, '', 0));
     res.json({ ok: true });
   }));
 
@@ -635,9 +745,14 @@ async function main() {
     const email = normEmail(req.body.email);
     if (!okEmail(email)) throw new HttpError(400, 'Укажите почту, например name@mail.ru');
     if (!(await emailFree(email, req.user.id))) throw new HttpError(409, 'Эта почта уже привязана к другому профилю');
-    const old = await one('SELECT email FROM users WHERE id = $1', [req.user.id]);
-    await q('UPDATE users SET email = $2 WHERE id = $1', [req.user.id, email]);
-    if (old?.email !== email) await safety.systemNote(req.user.id, 'sec_email');
+    const old = await one('SELECT email, password FROM users WHERE id = $1', [req.user.id]);
+    if (old.email !== email) {
+      // на почту приходит ссылка для сброса пароля, поэтому сменить её может только тот, кто знает пароль
+      if (old.password && !justSocial(req)) await assertOwnPassword(req, old.password, req.body.password, 'Чтобы сменить почту, введите текущий пароль');
+      await q('UPDATE users SET email = $2 WHERE id = $1', [req.user.id, email]);
+      await resets.drop(req.user.id);
+      await safety.systemNote(req.user.id, 'sec_email');
+    }
     res.json({ ok: true, email });
   }));
 
@@ -693,7 +808,7 @@ async function main() {
       return res.json({ user: await meView(req.user.id), linked: true });
     }
     if (known) {
-      await startSession(req, res, known.user_id);
+      await startSession(req, res, known.user_id, p.provider);
       return res.json({ user: await meView(known.user_id) });
     }
     res.json({ signup: { ticket: signTicket(p), provider: p.provider, name: p.name, avatar: /^https:\/\//.test(p.avatar || '') ? p.avatar : null, username: await freeUsername(p.suggest) } });
@@ -707,7 +822,7 @@ async function main() {
   app.get('/api/auth/providers', (_req, res) => {
     const c = authCfg();
     const tg = c.tgToken && c.tgBot ? c.tgBot : null;
-    res.json({ google: c.google || null, telegram: tg, telegramId: tg ? String(c.tgToken).split(':')[0] : null });
+    res.json({ google: c.google || null, telegram: tg, telegramId: tg ? String(c.tgToken).split(':')[0] : null, mail: mail.enabled() });
   });
 
   app.post('/api/auth/google', wrap(async (req, res) => {
@@ -724,7 +839,8 @@ async function main() {
     if (!p || p.aud !== google || !['accounts.google.com', 'https://accounts.google.com'].includes(p.iss) || !(Number(p.exp) * 1000 > now()) || !p.sub)
       throw new HttpError(401, 'Google не подтвердил вход. Попробуйте ещё раз.');
     await socialDone(req, res, {
-      provider: 'google', subject: String(p.sub), label: clean(p.email, 120), name: clean(p.name || p.given_name, 60),
+      // почту берём, только если Google её подтвердил
+      provider: 'google', subject: String(p.sub), label: String(p.email_verified) === 'true' ? clean(p.email, 120) : '', name: clean(p.name || p.given_name, 60),
       avatar: clean(p.picture, 500), suggest: String(p.email || '').split('@')[0],
     });
   }));
@@ -770,7 +886,7 @@ async function main() {
     // своё фото важнее фото из Google/Telegram
     const av = req.body.avatar ? await saveImage(req.body.avatar, id) : t.avatar ? await fetchAvatar(t.avatar, id) : null;
     if (av) await q('UPDATE users SET avatar_id = $2 WHERE id = $1', [id, av]);
-    await startSession(req, res, id);
+    await startSession(req, res, id, t.provider);
     res.json({ user: await meView(id) });
   }));
 
@@ -778,7 +894,7 @@ async function main() {
   app.get('/api/me/identities', auth, wrap(async (req, res) => {
     const rows = await q('SELECT provider, label, created_at FROM identities WHERE user_id = $1 ORDER BY created_at', [req.user.id]);
     const u = await one('SELECT password, email FROM users WHERE id = $1', [req.user.id]);
-    res.json({ identities: rows.map((r) => ({ provider: r.provider, label: r.label, createdAt: r.created_at })), hasPassword: !!u.password, email: u.email || '' });
+    res.json({ identities: rows.map((r) => ({ provider: r.provider, label: r.label, createdAt: r.created_at })), hasPassword: !!u.password, needPassword: !!u.password && !justSocial(req), email: u.email || '' });
   }));
   app.delete('/api/me/identities/:provider', auth, wrap(async (req, res) => {
     const rows = await q('SELECT provider FROM identities WHERE user_id = $1', [req.user.id]);
@@ -791,15 +907,43 @@ async function main() {
   }));
 
   // Ключи входа — только разработчик
-  app.get('/api/admin/auth', auth, admin, wrap(async (req, res) => {
-    if (req.user.role !== 'dev') throw new HttpError(403, 'Только для разработчика');
+  // Подтвердить себя паролем — на полчаса открывает опасные действия админ-панели
+  app.post('/api/admin/confirm', auth, admin, wrap(async (req, res) => {
+    const u = await one('SELECT password FROM users WHERE id = $1', [req.user.id]);
+    if (!u.password) throw new HttpError(400, 'У вашего профиля нет пароля. Выйдите и войдите снова через Google или Telegram — или задайте пароль в настройках');
+    await assertOwnPassword(req, u.password, req.body.password, 'Пароль указан неверно');
+    await q('UPDATE sessions SET confirmed_at = $2 WHERE sid = $1', [req.session.sid, now()]);
+    res.json({ ok: true });
+  }));
+  app.get('/api/admin/security', auth, admin, dev, wrap(async (_req, res) => res.json({ log: await secLog.list() })));
+  // Одноразовая ссылка для человека, который написал в поддержку. Для профилей администрации — нельзя
+  app.post('/api/admin/users/:id/reset', auth, admin, dev, confirmed, wrap(async (req, res) => {
+    const t = await one('SELECT id, role FROM users WHERE id = $1', [req.params.id]);
+    if (!t) throw new HttpError(404, 'Участник не найден');
+    if (t.role === 'dev') throw new HttpError(403, 'Для разработчика ссылку создать нельзя: он меняет пароль сам');
+    const link = resetLink(await resets.create(t.id, req.user.id));
+    await safety.logAction(req.user.id, 'reset_link', { userId: t.id });
+    await safety.systemNote(t.id, 'sec_reset');
+    res.json({ link });
+  }));
+  app.get('/api/admin/auth', auth, admin, dev, wrap(async (req, res) => {
     const c = authCfg();
     const counts = Object.fromEntries((await q('SELECT provider, count(*)::int AS n FROM identities GROUP BY provider')).map((r) => [r.provider, r.n]));
-    res.json({ google: c.google, telegramBot: c.tgBot, telegramToken: !!c.tgToken, counts, origin: `${req.protocol}://${req.hostname}` });
+    res.json({ google: c.google, telegramBot: c.tgBot, telegramToken: !!c.tgToken, counts, origin: `${req.protocol}://${req.hostname}`, mail: mail.enabled(), smtpHost: settings.smtp_host || '', smtpUser: settings.smtp_user || '' });
   }));
-  app.post('/api/admin/auth', auth, admin, wrap(async (req, res) => {
-    if (req.user.role !== 'dev') throw new HttpError(403, 'Только для разработчика');
+  app.post('/api/admin/auth', auth, admin, dev, confirmed, wrap(async (req, res) => {
     const b = req.body || {};
+    await safety.logAction(req.user.id, 'auth_keys');
+    if (b.clear === 'mail') for (const k of ['smtp_host', 'smtp_user', 'smtp_pass']) await setSetting(k, '');
+    if (typeof b.smtpHost === 'string' && b.smtpHost.trim()) {
+      const host = b.smtpHost.trim().toLowerCase(), user = normEmail(b.smtpUser), pass = String(b.smtpPass || '').trim() || (user === settings.smtp_user ? settings.smtp_pass : '');
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}(:\d{2,5})?$/.test(host)) throw new HttpError(400, 'Почтовый сервер выглядит так: smtp.mail.ru:465');
+      if (!okEmail(user) || !pass) throw new HttpError(400, 'Укажите адрес ящика и пароль для приложений');
+      if (host !== settings.smtp_host || user !== settings.smtp_user || b.smtpPass) {
+        await mail.check(host, user, pass).catch((e) => { throw new HttpError(400, 'Почтовый сервер не принял эти данные: ' + clean(e.message, 160)); });
+        for (const [k, v] of [['smtp_host', host], ['smtp_user', user], ['smtp_pass', pass]]) await setSetting(k, v);
+      }
+    }
     if (b.clear === 'google') await setSetting('google_client_id', '');
     if (b.clear === 'telegram') { await setSetting('telegram_token', ''); await setSetting('telegram_bot', ''); }
     if (typeof b.google === 'string' && b.google.trim()) {
@@ -820,7 +964,7 @@ async function main() {
       await setSetting('telegram_bot', bot.username);
     }
     const c = authCfg();
-    res.json({ google: c.google, telegramBot: c.tgBot, telegramToken: !!c.tgToken });
+    res.json({ google: c.google, telegramBot: c.tgBot, telegramToken: !!c.tgToken, mail: mail.enabled(), smtpHost: settings.smtp_host || '', smtpUser: settings.smtp_user || '' });
   }));
 
   // ----- посты -----
@@ -859,6 +1003,7 @@ async function main() {
     const slides = (Array.isArray(req.body.slides) ? req.body.slides : []).slice(0, isVideo ? 1 : 10);
     if (!slides.length) throw new HttpError(400, isVideo ? 'Не удалось сделать обложку видео. Выберите другой кадр' : 'Добавьте хотя бы одно фото');
     const v = isVideo ? await media.videoInput(req) : null;
+    perDay(req.user.id, 'post', 60, 'За сутки можно опубликовать до 60 работ. Попробуйте завтра');
     const id = newId();
     const materials = clean(req.body.materials, 300).split(',').map((s) => s.trim()).filter(Boolean).slice(0, 12);
     const caption = clean(req.body.caption, 2200);
@@ -907,20 +1052,31 @@ async function main() {
   }));
 
   app.delete('/api/posts/:id', auth, wrap(async (req, res) => {
-    const p = await one('SELECT author_id, video_id FROM posts WHERE id = $1', [req.params.id]);
+    const p = await one('SELECT author_id FROM posts WHERE id = $1', [req.params.id]);
     if (!p) throw new HttpError(404, 'Публикация не найдена');
     if (p.author_id !== req.user.id && !isAdmin(req)) throw new HttpError(403, 'Удалить можно только свою публикацию');
     if (p.author_id !== req.user.id) await safety.logAction(req.user.id, 'remove', { userId: p.author_id, type: 'post', id: req.params.id, category: req.body?.category });
-    const imgs = await q('SELECT image_id FROM post_images WHERE post_id = $1', [req.params.id]);
-    await q('DELETE FROM posts WHERE id = $1', [req.params.id]);
-    const own = imgs.map((r) => r.image_id).filter((x) => !x.startsWith('/'));
-    if (own.length) await q('DELETE FROM images WHERE id = ANY($1)', [own]);
-    await media.dropMedia(p.video_id);
-    // видео, привязанные к удалённому образу, остаются, но без ссылки на него
-    await q("UPDATE posts SET look_id = '' WHERE look_id = $1", [req.params.id]);
-    await q('DELETE FROM notifications WHERE post_id = $1', [req.params.id]);
+    await removePost(req.params.id);
     res.json({ ok: true });
   }));
+  // Публикация удаляется вместе с фото и файлом видео: по старой ссылке их больше не открыть
+  async function removePost(id) {
+    const p = await one('SELECT video_id FROM posts WHERE id = $1', [id]);
+    const imgs = await q('SELECT image_id FROM post_images WHERE post_id = $1', [id]);
+    await q('DELETE FROM posts WHERE id = $1', [id]);
+    const own = imgs.map((r) => r.image_id).filter((x) => !x.startsWith('/'));
+    if (own.length) await q('DELETE FROM images WHERE id = ANY($1)', [own]);
+    await media.dropMedia(p?.video_id);
+    // видео, привязанные к удалённому образу, остаются, но без ссылки на него
+    await q("UPDATE posts SET look_id = '' WHERE look_id = $1", [id]);
+    await q('DELETE FROM notifications WHERE post_id = $1', [id]);
+  }
+  // Публикация, которую этот участник вправе видеть: закрытые работы и работы заблокированных — как будто их нет
+  async function visiblePost(req) {
+    const p = await one(`SELECT p.author_id, u.id, u.comment_policy FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $1 AND $2::text <> '' AND ${safety.visibleSql(2, isAdmin(req))}`, [req.params.id, req.user.id]);
+    if (!p) throw new HttpError(404, 'Публикация не найдена');
+    return p;
+  }
 
   async function toggle(table, postId, userId) {
     const del = await q(`DELETE FROM ${table} WHERE post_id = $1 AND user_id = $2 RETURNING 1`, [postId, userId]);
@@ -930,8 +1086,7 @@ async function main() {
   }
 
   app.post('/api/posts/:id/like', auth, wrap(async (req, res) => {
-    const p = await one('SELECT author_id FROM posts WHERE id = $1', [req.params.id]);
-    if (!p) throw new HttpError(404, 'Публикация не найдена');
+    const p = await visiblePost(req);
     const liked = await toggle('likes', req.params.id, req.user.id);
     if (liked) await notify(p.author_id, req.user.id, 'like', { postId: req.params.id });
     const { n } = await one('SELECT count(*)::int AS n FROM likes WHERE post_id = $1', [req.params.id]);
@@ -939,7 +1094,7 @@ async function main() {
   }));
 
   app.post('/api/posts/:id/save', auth, wrap(async (req, res) => {
-    if (!(await one('SELECT 1 FROM posts WHERE id = $1', [req.params.id]))) throw new HttpError(404, 'Публикация не найдена');
+    await visiblePost(req);
     res.json({ saved: await toggle('saves', req.params.id, req.user.id) });
   }));
 
@@ -947,10 +1102,9 @@ async function main() {
     res.json({ posts: await loadPosts('WHERE p.id IN (SELECT post_id FROM saves WHERE user_id = $1)', [req.user.id], req.user.id, { limit: 100 }) });
   }));
 
-  app.post('/api/posts/:id/comments', auth, wrap(async (req, res) => {
-    const p = await one('SELECT p.author_id, u.id, u.comment_policy FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $1', [req.params.id]);
+  app.post('/api/posts/:id/comments', auth, chatty, wrap(async (req, res) => {
+    const p = await visiblePost(req);
     const text = clean(req.body.text, 500);
-    if (!p) throw new HttpError(404, 'Публикация не найдена');
     if (!text) throw new HttpError(400, 'Комментарий пустой');
     await safety.assertCanWrite(req);
     await safety.assertCanComment(req.user.id, p);
@@ -987,7 +1141,7 @@ async function main() {
        ORDER BY u.created_at DESC LIMIT 400`, [me.id]);
     const city = String(me.city || '').trim().toLowerCase();
     const scored = rows.map((r) => {
-      const sameCity = city && String(r.city || '').trim().toLowerCase() === city;
+      const sameCity = city && r.city_visible && String(r.city || '').trim().toLowerCase() === city;
       const sameCountry = me.country && r.country === me.country;
       const score = (r.follows_me ? 6 : 0) + Math.min(r.mutual, 5) * 2 + (sameCity ? 4 : sameCountry ? 2 : 0) + (r.verified ? 2 : 0)
         + Math.min(r.followers, 50) * 0.08 + Math.min(r.posts, 30) * 0.12 + (r.avatar_id ? 0.5 : 0) + (r.orders_open ? 0.5 : 0);
@@ -1030,13 +1184,13 @@ async function main() {
   app.get('/api/users/:username', wrap(async (req, res) => {
     const me = req.user?.id || '';
     const r = await one(
-      `SELECT ${userCols}, u.visibility,
+      `SELECT ${userCols},
          EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = u.id) AS blocked,
          EXISTS (SELECT 1 FROM mutes WHERE user_id = $2 AND target_id = u.id) AS muted,
          EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id) AS is_following
        FROM users u WHERE u.username = $1`, [req.params.username.toLowerCase(), me]);
     if (!r) throw new HttpError(404, 'Пользователь не найден');
-    const user = userView(r);
+    const user = userView(r, '', true);
     const relation = me && me !== user.id ? { blocked: r.blocked, muted: r.muted } : null;
     // Закрытый профиль: видно имя, фото и роль, но не работы, описание и услуги
     if (!(await safety.canView(req.user, r))) {
@@ -1246,6 +1400,7 @@ async function main() {
     const title = clean(req.body.title, 140);
     const body = clean(req.body.body, 4000);
     if (!title || !body) throw new HttpError(400, 'Заполните заголовок и текст');
+    perDay(req.user.id, 'thread', 30, 'За сутки можно открыть до 30 тем. Попробуйте завтра');
     const id = newId();
     await q('INSERT INTO threads (id, author_id, category, city, title, body, created_at, country) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [
       id, req.user.id, CATEGORIES.includes(req.body.category) ? req.body.category : 'other', clean(req.body.city, 40), title, body, now(),
@@ -1253,7 +1408,7 @@ async function main() {
     ]);
     res.json({ thread: await loadThread(id, req.user.id) });
   }));
-  app.post('/api/forum/:id/replies', auth, wrap(async (req, res) => {
+  app.post('/api/forum/:id/replies', auth, chatty, wrap(async (req, res) => {
     await safety.assertCanWrite(req);
     const t = await one('SELECT author_id FROM threads WHERE id = $1', [req.params.id]);
     const text = clean(req.body.text, 2000);
@@ -1403,6 +1558,7 @@ async function main() {
   app.post('/api/events', auth, wrap(async (req, res) => {
     await safety.assertCanWrite(req);
     const v = eventInput(req.body);
+    perDay(req.user.id, 'event', 30, 'За сутки можно добавить до 30 мероприятий. Попробуйте завтра');
     const id = newId();
     await insertRow('events', { ...v, id, author_id: req.user.id, created_at: now(), updated_at: now(),
       country: 'country' in req.body ? COUNTRIES.valid(req.body.country) : req.user.country, major: isAdmin(req) && !!req.body.major,
@@ -1480,7 +1636,7 @@ async function main() {
       `SELECT DISTINCT ON (p.char_id) p.char_id, pi.image_id, p.id AS post_id, u.username,
          (SELECT count(*)::int FROM likes l WHERE l.post_id = p.id) AS lk
        FROM posts p JOIN post_images pi ON pi.post_id = p.id AND pi.idx = 0 JOIN users u ON u.id = p.author_id
-       WHERE p.char_id <> '' ORDER BY p.char_id, lk DESC, p.created_at DESC`);
+       WHERE p.char_id <> '' AND u.visibility <> 'friends' ORDER BY p.char_id, lk DESC, p.created_at DESC`);
     const counts = await q("SELECT char_id, count(*)::int AS n FROM posts WHERE char_id <> '' GROUP BY char_id");
     const fans = await q("SELECT theme, count(*)::int AS n FROM users WHERE theme <> '' GROUP BY theme");
     // только обложки с подтверждённым происхождением: фото косплея, автор, лицензия, источник
@@ -1677,7 +1833,7 @@ async function main() {
       gone: recent.filter((r) => r.deleted_at).map((r) => r.id), canWrite: !!access.mode, why: access.why, request: incoming, outgoingRequest: access.mode === 'request',
       seenAt: seen?.t || 0, relation: { blocked: other.blocked, muted: other.muted }, reactions, theme });
   }));
-  app.post('/api/dm/:username', auth, wrap(async (req, res) => {
+  app.post('/api/dm/:username', auth, chatty, wrap(async (req, res) => {
     const other = await byUsername(req, 'id, username, dm_policy, dm_requests, orders_open');
     if (other.id === req.user.id) throw new HttpError(400, 'Нельзя написать самому себе');
     const { text, hasVoice } = msgInput(req, 2000);
@@ -1739,7 +1895,7 @@ async function main() {
       reactions, theme,
     });
   }));
-  app.post('/api/chat/:room', auth, wrap(async (req, res) => {
+  app.post('/api/chat/:room', auth, chatty, wrap(async (req, res) => {
     if (!ROOMS.includes(req.params.room)) throw new HttpError(404, 'Нет такой комнаты');
     const { text, hasVoice } = msgInput(req, 1000);
     await safety.assertCanWrite(req);
@@ -1863,9 +2019,11 @@ async function main() {
     if (!term) return res.json({ users: [], posts: [] });
     const like = `%${term.replace(/[%_\\]/g, '\\$&')}%`;
     const users = await q(
-      `SELECT ${userCols} FROM users u WHERE lower(u.username) LIKE $1 OR lower(u.name) LIKE $1
-       OR lower(u.specialty) LIKE $1 OR lower(u.city) LIKE $1 OR lower(u.bio) LIKE $1 OR u.country = ANY($2) LIMIT 30`,
-      [like, term.length >= 3 ? COUNTRIES.LIST.filter(([, n]) => n.toLowerCase().startsWith(term)).map(([c]) => c) : []]
+      // скрытый город и описание закрытого профиля в поиске не участвуют: иначе их можно было бы угадать по выдаче
+      `SELECT ${userCols} FROM users u WHERE (lower(u.username) LIKE $1 OR lower(u.name) LIKE $1 OR (u.city_visible AND lower(u.city) LIKE $1) OR u.country = ANY($2)
+         OR (u.visibility <> 'friends' AND (lower(u.specialty) LIKE $1 OR lower(u.bio) LIKE $1)))
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $3 AND b.blocked_id = u.id) LIMIT 30`,
+      [like, term.length >= 3 ? COUNTRIES.LIST.filter(([, n]) => n.toLowerCase().startsWith(term)).map(([c]) => c) : [], req.user?.id || '']
     );
     const posts = await loadPosts(
       `WHERE lower(p.character) LIKE $1 OR lower(p.fandom) LIKE $1 OR lower(p.caption) LIKE $1 OR lower(p.materials) LIKE $1`,
@@ -1911,33 +2069,17 @@ async function main() {
     res.json({ ok: true, id });
   }));
   // Резервная копия (без самих фото и сессий) — только для разработчика
-  app.get('/api/admin/backup', auth, admin, wrap(async (req, res) => {
-    if (req.user.role !== 'dev') throw new HttpError(403, 'Только для разработчика');
+  // Личные переписки, голосовые и способы входа сюда не попадают: полная копия базы каждую ночь делается на самом сервере
+  const NOT_IN_BACKUP = ['sessions', 'settings', 'dms', 'voices', 'dm_accepted', 'dm_cleared', 'identities'];
+  app.get('/api/admin/backup', auth, admin, dev, confirmed, wrap(async (req, res) => {
+    await safety.logAction(req.user.id, 'backup');
     const out = { createdAt: new Date().toISOString(), tables: {} };
-    for (const t of TABLES.filter((x) => x !== 'sessions' && x !== 'settings')) {
+    for (const t of TABLES.filter((x) => !NOT_IN_BACKUP.includes(x))) {
       out.tables[t] = t === 'images' ? await q('SELECT id, mime, owner_id, created_at, url FROM images') : t === 'users'
         ? await q('SELECT id, username, name, city, country, specialty, bio, avatar_id, color, role, verified, socials, theme, orders_open, created_at FROM users') : await q(`SELECT * FROM ${t}`);
     }
     res.setHeader('Content-Disposition', `attachment; filename="cosplaygram-backup-${out.createdAt.slice(0, 10)}.json"`);
     res.json(out);
-  }));
-  // Старый сервер отправляет все данные на новый (только разработчик)
-  app.post('/api/admin/migrate/push', auth, admin, wrap(async (req, res) => {
-    if (req.user.role !== 'dev') throw new HttpError(403, 'Только для разработчика');
-    let target = clean(req.body.target, 200).replace(/\/+$/, '');
-    if (!/^https?:\/\//.test(target)) target = 'https://' + target;
-    if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(target)) throw new HttpError(400, 'Адрес нового сервера: например, https://cosplaygram.kz');
-    const tables = {};
-    for (const t of TABLES) tables[t] = await q(`SELECT * FROM ${t}`);
-    let r;
-    try {
-      r = await fetch(target + '/api/migrate/import', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-migrate-code': clean(req.body.code, 20) }, body: JSON.stringify({ tables }),
-      });
-    } catch (e) { throw new HttpError(502, 'Новый сервер не отвечает: ' + e.message); }
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new HttpError(400, j.error || 'Новый сервер ответил ошибкой ' + r.status);
-    res.json(j);
   }));
   app.get('/api/admin/users', auth, admin, wrap(async (req, res) => {
     const term = clean(req.query.q, 60).toLowerCase();
@@ -1945,32 +2087,34 @@ async function main() {
     const rows = await q(
       `SELECT ${userCols}, (SELECT count(*)::int FROM posts p WHERE p.author_id = u.id) AS posts FROM users u
        ${term ? 'WHERE lower(u.username) LIKE $1 OR lower(u.name) LIKE $1' : ''} ORDER BY u.created_at DESC LIMIT 200`, term ? [like] : []);
-    res.json({ users: rows.map((r) => ({ ...userView(r), posts: r.posts })) });
+    res.json({ users: rows.map((r) => ({ ...userView(r, '', true), posts: r.posts })) });
   }));
-  app.post('/api/admin/users/:id', auth, admin, wrap(async (req, res) => {
+  app.post('/api/admin/users/:id', auth, admin, (req, res, next) => ('role' in req.body ? confirmed(req, res, next) : next()), wrap(async (req, res) => {
+    const b = req.body;
     const t = await one('SELECT id, role FROM users WHERE id = $1', [req.params.id]);
     if (!t) throw new HttpError(404, 'Участник не найден');
     if (t.role === 'dev' && req.user.role !== 'dev') throw new HttpError(403, 'Разработчика может менять только разработчик');
-    if ('verified' in req.body) await q('UPDATE users SET verified = $2 WHERE id = $1', [t.id, !!req.body.verified]);
     // Подписка (Бесплатный / Про / Макс): пока оплаты нет, её включает модератор
-    if ('plan' in req.body) {
-      if (!['free', 'pro', 'max'].includes(req.body.plan)) throw new HttpError(400, 'Неизвестная подписка');
-      await q('UPDATE users SET plan = $2 WHERE id = $1', [t.id, req.body.plan]);
-    }
-    if ('role' in req.body) {
+    if ('plan' in b && !['free', 'pro', 'max'].includes(b.plan)) throw new HttpError(400, 'Неизвестная подписка');
+    if ('role' in b) {
       if (req.user.role !== 'dev') throw new HttpError(403, 'Роли назначает только разработчик');
       if (t.id === req.user.id) throw new HttpError(400, 'Свою роль менять нельзя');
-      if (!['user', 'admin', 'dev'].includes(req.body.role)) throw new HttpError(400, 'Неизвестная роль');
-      await q('UPDATE users SET role = $2 WHERE id = $1', [t.id, req.body.role]);
+      if (!['user', 'admin', 'dev'].includes(b.role)) throw new HttpError(400, 'Неизвестная роль');
     }
-    res.json({ user: userView(await one(`SELECT ${userCols} FROM users u WHERE u.id = $1`, [t.id])) });
+    // каждое изменение попадает в журнал модераторов
+    const set = async (col, value, action) => { await updateRow('users', t.id, { [col]: value }); await safety.logAction(req.user.id, action, { userId: t.id }); };
+    if ('verified' in b) await set('verified', !!b.verified, b.verified ? 'verify' : 'unverify');
+    if ('plan' in b) await set('plan', b.plan, 'plan_' + b.plan);
+    if ('role' in b) await set('role', b.role, 'role_' + b.role);
+    res.json({ user: userView(await one(`SELECT ${userCols} FROM users u WHERE u.id = $1`, [t.id]), '', true) });
   }));
-  app.delete('/api/admin/users/:id', auth, admin, wrap(async (req, res) => {
+  app.delete('/api/admin/users/:id', auth, admin, confirmed, wrap(async (req, res) => {
     const t = await one('SELECT id, role FROM users WHERE id = $1', [req.params.id]);
     if (!t) throw new HttpError(404, 'Участник не найден');
     if (t.id === req.user.id) throw new HttpError(400, 'Себя удалить нельзя');
     if (t.role === 'dev' || (t.role === 'admin' && req.user.role !== 'dev')) throw new HttpError(403, 'Этого участника удалить нельзя');
-    await q('DELETE FROM users WHERE id = $1', [t.id]);
+    await deleteAccount(t.id);
+    await safety.logAction(req.user.id, 'delete_user', { type: 'user', id: t.id });
     res.json({ ok: true });
   }));
 
@@ -1979,7 +2123,6 @@ async function main() {
   app.get('/i', (_req, res) => { res.type('text/plain'); res.sendFile(path.join(__dirname, 'deploy', 'install.sh')); });
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Нет такого адреса API')));
   // Красивые ссылки с превью для Instagram, Telegram и поисковиков: /u/ник, /p/работа, /e/мероприятие
-  const INDEX = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
   const escH = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const origin = (req) => `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
   function page(req, res, meta) {
@@ -2016,7 +2159,7 @@ async function main() {
   app.use((err, _req, res, _next) => {
     const status = err.status || (err.type === 'entity.too.large' ? 413 : 500);
     if (status >= 500) console.error(err);
-    res.status(status).json({ error: status === 413 ? 'Файлы слишком большие' : status >= 500 ? 'Ошибка сервера. Попробуйте ещё раз.' : err.message });
+    res.status(status).json({ ...(err.code === 'confirm' ? { code: err.code } : {}), error: status === 413 ? 'Файлы слишком большие' : status >= 500 ? 'Ошибка сервера. Попробуйте ещё раз.' : err instanceof HttpError ? err.message : 'Запрос не удалось прочитать' });
   });
 
   app.listen(PORT, () => {

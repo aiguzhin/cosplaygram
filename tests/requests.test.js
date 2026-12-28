@@ -25,7 +25,7 @@ async function api(who, p, body, method) {
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }
 const listen = (who, url, headers = {}) => fetch(U + url, { headers: { cookie: jars[who] || '', ...headers } });
-const reg = (u) => api(u, '/register', { username: u, password: 'password123', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
+const reg = (u) => api(u, '/register', { username: u, password: 'kitsune-mask-7', email: u.replace('.', '') + '@example.com', name: u, ageOk: true, termsOk: true });
 
 test.before(async () => {
   srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DATA, NODE_ENV: 'test', DEV_USERNAMES: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -38,7 +38,7 @@ test.before(async () => {
 });
 test.after(() => { srv?.kill(); fs.rmSync(DATA, { recursive: true, force: true }); });
 
-const VOICE = { data: 'data:audio/webm;base64,' + Buffer.from('voice'.repeat(50)).toString('base64'), duration: 2, peaks: '' };
+const VOICE = { data: 'data:audio/webm;base64,' + Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('voice'.repeat(50))]).toString('base64'), duration: 2, peaks: '' };
 const conv = async (who, other) => (await api(who, '/dm')).json.conversations.find((c) => c.user.username === other);
 const counts = async (who) => { const { json } = await api(who, '/me'); return { dm: json.unreadDm, rq: json.requests }; };
 
