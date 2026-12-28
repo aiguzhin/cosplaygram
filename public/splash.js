@@ -4,7 +4,7 @@
 window.CGSplash = (() => {
   'use strict';
   // Кадры поворота на четверть круга: дальше рисунок короны повторяется, поэтому круг замкнут
-  const SHEET = '/splash/crown.webp?v=63';
+  const SHEET = '/splash/crown.webp?v=64';
   const FRAMES = 60, COLS = 8, W = 440, H = 378;
   const IDLE = 13;          // кадров в секунду в покое, это 20 градусов
   const MAX = 150;          // предел скорости, чтобы корона не мелькала

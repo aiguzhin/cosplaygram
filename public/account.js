@@ -1,6 +1,6 @@
 // Доступ к профилю: «Забыли пароль», новый пароль по одноразовой ссылке, подтверждение опасных действий
 // в админ-панели и журнал подозрительных входов. Вызывается из app.js.
-const SUPPORT_MAIL = 'asikfreehouse@gmail.com';
+const SUPPORT_MAIL = 'help@cosplaygram.com';
 const PASSWORD_RULE = ['[name=password]', (v) => v.length >= 8, 'Пароль должен быть не короче 8 символов'];
 
 // Экран в том же виде, что и вход: корона сверху, под ней форма
@@ -18,12 +18,13 @@ async function pageForgot() {
   const pv = await getProviders();
   const social = [pv.google && 'Google', pv.telegram && 'Telegram'].filter(Boolean).join(' или ');
   const viaSocial = social ? `<p><b>Привязан ${social}?</b> Войдите через него и в течение 15 минут задайте новый пароль в настройках — старый не понадобится.</p>` : '';
+  const noLetter = `<p class="muted">Почты в профиле нет или письмо не приходит? Напишите на <a class="link" href="mailto:${SUPPORT_MAIL}?subject=${encodeURIComponent('Cosplaygram: забыли пароль')}">${SUPPORT_MAIL}</a>.</p>`;
   const viaMail = `<p><b>${social ? 'Другого входа нет?' : 'Напишите нам.'}</b> Письмо отправьте с почты, указанной в профиле, на <a class="link" href="mailto:${SUPPORT_MAIL}?subject=${encodeURIComponent('Cosplaygram: забыли пароль')}">${SUPPORT_MAIL}</a>. В ответ придёт одноразовая ссылка. Пароль и коды не присылайте.</p>`;
   const box = accessScreen('Забыли пароль', pv.mail ? `<form class="form" id="fgF" novalidate>
       <div class="field"><label for="fg-m">Почта, указанная в профиле</label><input class="input" id="fg-m" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" required placeholder="name@mail.ru"></div>
       <p class="error" id="fgE" role="alert" hidden></p>
       <button class="btn primary lg block" type="submit">Прислать ссылку</button></form>
-    ${viaSocial}` : viaSocial + viaMail);
+    ${viaSocial}${noLetter}` : viaSocial + viaMail);
   const form = $('#fgF', box);
   if (!form) return;
   form.onsubmit = async (e) => {
