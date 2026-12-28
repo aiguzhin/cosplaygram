@@ -16,3 +16,4 @@ ICity (inclusivecity.uk) снят с сервера 25.12.2026: его файл�
   `gunzip -c /opt/backups/cosplaygram-<дата>.sql.gz | docker compose exec -T db psql -U cosplaygram cosplaygram` — и распаковать архив с видео в том `media`.
   Копии и `.env` читает только root, передавать их можно только по ssh.
 - Главный адрес — `CANONICAL_URL` в `.env`; все адреса Cosplaygram перечислены в `DOMAIN` (`.env`), Caddy выпускает сертификаты сам.
+- Смена главного адреса не выкидывает людей из профилей: старый адрес выдаёт одноразовый пропуск на минуту, новый меняет его на тот же сеанс (`move.js`).

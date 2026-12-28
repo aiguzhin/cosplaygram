@@ -268,3 +268,53 @@ test('частота запросов гостя ограничена', async ()
   const r = await Promise.all(Array.from({ length: 330 }, () => api('nobody', '/me', null, { ip: '10.9.9.9' })));
   assert.equal(r.filter((x) => x.status === 429).length, 30);
 });
+
+test('переезд на другой адрес: вход переносится один раз, чужой пропуск не впускает', async () => {
+  const http = require('http');
+  // запрос на любой из адресов сайта; UA и сеть — как у одного и того же браузера
+  const go = (host, p, { cookie, ip = '10.0.0.7', ua = 'Firefox', method = 'GET', accept = 'text/html' } = {}) => new Promise((ok, bad) => {
+    http.request({ host: 'localhost', port: PORT, path: p, method, headers: { Host: host, Accept: accept, 'User-Agent': ua, 'X-Forwarded-For': ip, ...(cookie ? { cookie } : {}) } }, (r) => {
+      let body = ''; r.on('data', (d) => (body += d)); r.on('end', () => ok({ status: r.statusCode, to: r.headers.location, cookie: r.headers['set-cookie']?.[0], cache: r.headers['cache-control'], body }));
+    }).on('error', bad).end();
+  });
+  const OLD = 'cosplaygram.com', NEW = 'cosplaygram.kz'; // в тестах главный адрес — .kz, старым считается второй
+  const pass = async (cookie, p = '/') => { const r = await go(OLD, p, { cookie }); assert.equal(r.status, 302); assert.match(r.cache, /no-store/); return r.to.replace('https://' + NEW, ''); };
+  const me = async (cookie) => JSON.parse((await go(NEW, '/api/me', { cookie })).body).user?.username;
+  await api('lena', '/login', { username: 'lena', password: PASS });
+  const old = jars.lena;
+
+  // гость и неверная cookie — обычная пересылка без пропуска
+  for (const cookie of [undefined, 'sid=' + 'a'.repeat(48)]) {
+    const r = await go(OLD, '/p/abc?x=1', { cookie });
+    assert.deepEqual([r.status, r.to], [301, 'https://cosplaygram.kz/p/abc?x=1']);
+  }
+  // открытому приложению — понятный ответ, а не пересылка на чужой для него домен
+  const moved = await go(OLD, '/api/me', { cookie: old, accept: '*/*' });
+  assert.equal(moved.status, 409);
+  assert.equal(JSON.parse(moved.body).code, 'moved');
+
+  // пропуск из другой сети или другого браузера не действует и сгорает
+  for (const other of [{ ip: '10.9.9.9' }, { ua: 'Chrome' }]) {
+    const link = await pass(old);
+    assert.equal((await go(NEW, link, other)).cookie, undefined);
+    assert.equal((await go(NEW, link)).cookie, undefined, 'пропуск одноразовый');
+  }
+  assert.equal(await me(old), 'lena', 'неудачная попытка сеанс не трогает');
+
+  // тот же браузер: сеанс переехал, страница та же, старый ключ больше не подходит
+  const link = await pass(old, '/p/abc?x=1');
+  const r = await go(NEW, link);
+  assert.deepEqual([r.status, r.to], [302, '/p/abc?x=1']);
+  for (const flag of ['HttpOnly', 'SameSite=Lax']) assert.ok(r.cookie.includes(flag), flag);
+  jars.lena = r.cookie.split(';')[0];
+  assert.equal(await me(jars.lena), 'lena');
+  assert.equal(await me(old), undefined);
+  assert.equal((await go(NEW, link)).cookie, undefined, 'второй раз ссылка не впускает');
+
+  // уже вошедшего ссылка с чужим пропуском не перебрасывает в другой профиль
+  await api('oleg', '/login', { username: 'oleg', password: PASS });
+  assert.equal((await go(NEW, await pass(jars.oleg), { cookie: jars.lena })).cookie, undefined);
+
+  // /enter не пересылает на другие сайты
+  for (const bad of ['//evil.example', '/\\evil.example', 'https://evil.example', '/enter?to=/enter', 'javascript:1']) assert.equal((await go(NEW, '/enter?to=' + encodeURIComponent(bad))).to, '/', bad);
+});

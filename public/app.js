@@ -63,6 +63,14 @@ async function request(path, method, body, opts) {
     toast('Сессия закончилась. Войдите снова.');
     setTimeout(route, 0);
   }
+  // Сайт переехал на другой адрес, а страница открыта со старого: обновляем её, и сервер перенесёт вместе со входом.
+  // Фоновые запросы и отправку формы не трогаем, чтобы не стереть то, что человек пишет
+  if (data.code === 'moved' && get && (!opts.keep || !window.CGReady)) {
+    let again = true;
+    try { again = !!sessionStorage.getItem('cg-moved'); sessionStorage.setItem('cg-moved', '1'); } catch {}
+    if (again) location.replace(data.to + location.pathname + location.search + location.hash); else location.reload();
+    return new Promise(() => {});
+  }
   // опасное действие в админ-панели: спрашиваем пароль и повторяем запрос
   if (data.code === 'confirm' && !opts.confirmed) {
     await confirmIdentity();
@@ -310,7 +318,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=62" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=63" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 

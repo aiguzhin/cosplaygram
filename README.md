@@ -182,8 +182,8 @@ curl -sL cosplaygram.kz/i | sudo bash
 
 Кнопки «Продолжить с Google» и «Войти через Telegram» появляются в окнах входа и регистрации, как только разработчик вставит ключи в «Админ-панель → Вход через Google и Telegram» (или задаст переменные `GOOGLE_CLIENT_ID`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_NAME`).
 
-- **Google**: Google Cloud → APIs & Services → Credentials → OAuth client ID (Web application), в «Authorized JavaScript origins» — `https://cosplaygram.kz`. Нужен только Client ID, секрет не нужен: сервер проверяет вход через Google.
-- **Telegram**: @BotFather → `/newbot` → токен в админ-панель (сервер сам узнает имя бота), затем `/setdomain` → `cosplaygram.kz`.
+- **Google**: Google Cloud → APIs & Services → Credentials → OAuth client ID (Web application), в «Authorized JavaScript origins» — `https://cosplaygram.com` и `https://cosplaygram.kz`. Нужен только Client ID, секрет не нужен: сервер проверяет вход через Google.
+- **Telegram**: @BotFather → `/newbot` → токен в админ-панель (сервер сам узнает имя бота), затем `/setdomain` → главный адрес сайта, `cosplaygram.com` (домен у бота один).
 - Первый вход создаёт профиль: человек выбирает ник, страну и город, пароль не нужен (задать его можно потом в настройках). В настройках можно привязать или отвязать Google и Telegram к уже существующему профилю.
 - Instagram для входа на сторонних сайтах больше не годится: Meta закрыла Instagram Basic Display API 4 декабря 2024 года.
 

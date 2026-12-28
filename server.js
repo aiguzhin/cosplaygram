@@ -14,6 +14,7 @@ const installCatalog = require('./catalog');
 const { sha256, sidOf, openRange, parseJson, parseList, groupBy } = require('./util');
 const security = require('./security');
 const createMail = require('./mail');
+const { installMove } = require('./move');
 
 const PORT = process.env.PORT || 3000;
 // Разработчики платформы: полный доступ и роль, которую не может снять модератор
@@ -325,16 +326,12 @@ async function main() {
   const app = express();
   app.set('trust proxy', 1);
   // Главный адрес сайта — CANONICAL_URL (на сервере его включает deploy/ops.sh, когда cosplaygram.com готов).
-  // Остальные адреса Cosplaygram (www, второй домен, старый адрес на Render) пересылают туда: вход через
-  // Telegram и Google привязан к одному адресу. /healthz отвечает на любом адресе — по нему проверяют сервер.
+  // Остальные адреса Cosplaygram (www, второй домен, старый адрес на Render) пересылают туда и переносят вход — move.js:
+  // Telegram и Google привязаны к одному адресу.
   const CANONICAL = (process.env.CANONICAL_URL || 'https://cosplaygram.kz').replace(/\/+$/, '');
-  const CANONICAL_HOST = new URL(CANONICAL).hostname.toLowerCase();
-  const OUR_HOST = /^(www\.)?cosplaygram\.(kz|com)$|\.onrender\.com$/i;
-  app.use((req, res, next) => {
-    const host = (req.hostname || '').toLowerCase();
-    if (req.path === '/healthz' || host === CANONICAL_HOST || !OUR_HOST.test(host)) return next();
-    res.redirect(req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, CANONICAL + req.originalUrl);
-  });
+  const cookie = (req, value, seconds) => `sid=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${req.secure ? '; Secure' : ''}`;
+  const newKey = () => crypto.randomBytes(24).toString('hex'); // сам ключ — только у человека в cookie, в базе — отпечаток
+  installMove({ app, q, one, wrap, canonical: CANONICAL, ourHost: /^(www\.)?cosplaygram\.(kz|com)$|\.onrender\.com$/i, sessionMs: SESSION_MS, cookie, newKey, now });
   // По IP-адресу сервера https нет, пароль ушёл бы открытым текстом — отправляем на настоящий адрес
   const IP_HOST = /^(\d{1,3}\.){3}\d{1,3}$|:/;
   app.use((req, res, next) => (process.env.NODE_ENV === 'production' && IP_HOST.test(req.hostname || '') && req.path !== '/healthz' ? res.redirect(302, CANONICAL + '/') : next()));
@@ -470,10 +467,9 @@ async function main() {
   media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl, isMedia: security.isMedia, visiblePost: (req) => visiblePost(req) });
   installCatalog({ app, q, one, insertRow, updateRow, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES });
 
-  const cookie = (req, value, seconds) => `sid=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${req.secure ? '; Secure' : ''}`;
   // via — как вошли: password, google, telegram, reset
   async function startSession(req, res, userId, via) {
-    const key = crypto.randomBytes(24).toString('hex'); // сам ключ — только у человека в cookie, в базе — отпечаток
+    const key = newKey();
     const agent = safety.agentLabel(String(req.headers['user-agent'] || ''));
     const known = await one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE agent = $2)::int AS same, (SELECT role FROM users WHERE id = $1) AS role FROM sessions WHERE user_id = $1`, [userId, agent]);
     await q('INSERT INTO sessions (sid, user_id, created_at, agent, seen_at, via) VALUES ($1,$2,$3,$4,$3,$5)', [sha256(key), userId, now(), agent, via]);

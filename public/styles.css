@@ -1294,7 +1294,7 @@ body.welcome .main { max-width: none; margin: 0; padding: 0; }
 .wl { display: grid; grid-template-columns: minmax(0, 360px); justify-content: center; align-content: center; gap: 20px; min-height: 100vh; min-height: 100dvh; padding: 24px 20px; }
 
 /* заставка: корона (splash.js). Картинка видна сразу, холст с кадрами ложится поверх неё после загрузки */
-.wl-splash { justify-self: center; align-self: center; width: clamp(150px, 34dvh, 320px); aspect-ratio: 440 / 378; background: url("/splash/crown-still.webp?v=62") center / contain no-repeat; }
+.wl-splash { justify-self: center; align-self: center; width: clamp(150px, 34dvh, 320px); aspect-ratio: 440 / 378; background: url("/splash/crown-still.webp?v=63") center / contain no-repeat; }
 .wl-splash canvas { display: block; width: 100%; height: 100%; opacity: 0; cursor: grab; touch-action: pan-y; }
 .wl-splash canvas:active { cursor: grabbing; }
 .wl-splash.ready { background: none; }

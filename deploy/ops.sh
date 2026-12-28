@@ -78,6 +78,15 @@ fi
 # Переключаем, только когда .com уже смотрит на этот сервер и у него есть настоящий сертификат https.
 if [ ! -f "$OPS/canonical-com" ]; then
   DNS=$(getent ahostsv4 cosplaygram.com 2>/dev/null | awk '{print $1; exit}')
+  # Пока домен не работал, Caddy всё реже пробовал получить сертификат (пауза доходит до нескольких часов).
+  # Домен заработал, а сертификата ещё нет — перезапускаем Caddy, чтобы он попробовал сразу; не чаще раза в час
+  if [ -n "$IP" ] && [ "$DNS" = "$IP" ] && ! https_ok cosplaygram.com /healthz && [ -z "$(find "$OPS/com-cert-try" -mmin -60 2>/dev/null)" ]; then
+    touch "$OPS/com-cert-try"
+    log "cosplaygram.com смотрит на сервер: прошу сертификат"
+    docker compose restart caddy >/dev/null 2>&1
+    for i in $(seq 1 18); do https_ok cosplaygram.com /healthz && break; sleep 5; done
+    for d in cosplaygram.kz bilimarena.com; do https_ok "$d" / || log "Внимание: после перезапуска Caddy не отвечает $d"; done
+  fi
   if [ -n "$IP" ] && [ "$DNS" = "$IP" ] && https_ok cosplaygram.com /healthz; then
     cp -a .env "$OPS/env.before-canonical"
     env_set CANONICAL_URL https://cosplaygram.com
