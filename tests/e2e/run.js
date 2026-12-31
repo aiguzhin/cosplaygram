@@ -349,6 +349,7 @@ async function seed(api) {
     await api('dana.cos', '/posts', { kind: 'costume', character: 'Фрирен', fandom: 'Провожающая в последний путь Фрирен', source: 'anime', hours: 40, slides: [{ image: PX }] });
     await api('dana.cos', '/posts', { kind: 'process', character: longTitle, slides: [{ image: PX, caption: 'Грунт' }, { image: PX, caption: 'Базовый слой' }] });
     await api('dana.cos', '/stories', { image: PX });
+    await api('ast.fest', '/stories', { image: PX });
     await api('ast.fest', '/events', { title: 'Фестиваль с обложкой', date: d2(12), city: 'Алматы', country: 'KZ', type: 'festival', cover: PX });
     for (const [w, h] of [[320, 640], [390, 844], [1280, 900]]) {
       const tag = `${w}px`;
@@ -370,6 +371,19 @@ async function seed(api) {
       // история: просмотр открывается, автору доступно удаление; новое фото сначала видно целиком в кадре 9:16
       await p.locator('.st.own .st-open').click();
       check(await p.locator('.story [data-delstory]').waitFor().then(() => p.evaluate(() => getComputedStyle(document.querySelector('.story > img')).objectFit === 'contain')), `${tag}: своя история открывается, фото видно целиком`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#overlay', { state: 'hidden' });
+      // чужая история: ответ, «нравится» и отправка внизу, пока человек пишет — отсчёт стоит
+      await p.locator('button.st', { hasText: 'ast.fest' }).click();
+      await p.waitForSelector('.st-reply input');
+      check(await p.evaluate(() => { const s = document.querySelector('.story').getBoundingClientRect(); return [...document.querySelectorAll('.st-reply, .st-foot .pa')].every((x) => { const r = x.getBoundingClientRect(); return r.height >= 44 && r.right <= s.right && r.bottom <= s.bottom && r.top > s.top + s.height * 0.7; }) && document.querySelectorAll('.st-foot .pa').length === 2; }), `${tag}: под чужой историей поле ответа, «нравится» и отправка`);
+      const heart = p.locator('[data-stlike]'), before = await heart.getAttribute('aria-pressed');
+      await heart.click();
+      check(await p.waitForFunction((was) => { const x = document.querySelector('[data-stlike]'); return x && !x.disabled && x.getAttribute('aria-pressed') !== was; }, before).then(() => true, () => false), `${tag}: историю можно отметить`);
+      await p.locator('.st-reply input').fill('Какая ткань?');
+      check(await p.locator('[data-stgo]').isVisible() && await p.evaluate(() => document.querySelector('.story .bar i').getAnimations().every((x) => x.playState === 'paused')), `${tag}: пока пишешь ответ, история стоит на месте`);
+      await p.locator('.st-reply input').fill('');
+      await p.keyboard.press('Escape'); // сначала уходит из поля, потом закрывает историю
       await p.keyboard.press('Escape');
       await p.waitForSelector('#overlay', { state: 'hidden' });
       await p.locator('.st.own button.st-plus').click();

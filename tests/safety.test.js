@@ -246,3 +246,51 @@ test('сеансы: список, завершение других и увед�
   assert.equal((await api('alice', '/me/email', { email: 'alice.new@example.com', password: 'password456' })).status, 200);
   assert.ok((await api('alice', '/notifications')).json.items.some((n) => n.type === 'sec_email'));
 });
+
+test('истории: «нравится», ответ автору и пересылка; кто отметил, видит только автор', async () => {
+  for (const u of ['st.author', 'st.friend', 'st.third']) ids[u] = (await reg(u)).json.user.id;
+  for (const [a, b] of [['st.author', 'st.friend'], ['st.friend', 'st.author'], ['st.friend', 'st.third'], ['st.third', 'st.friend']]) await follow(a, b);
+  const { id } = (await api('st.author', '/stories', { image: PNG })).json.story;
+  const mineOf = async (who) => (await api(who, '/stories')).json.groups.find((g) => g.author.id === ids['st.author'])?.items[0];
+  assert.equal((await mineOf('st.friend')).liked, false);
+  assert.equal((await api('st.friend', `/stories/${id}/like`, {})).json.liked, true);
+  assert.equal((await api('st.author', `/stories/${id}/like`, {})).status, 400, 'свою историю не отмечают');
+  assert.deepEqual((await mineOf('st.author')).likers.map((u) => u.username), ['st.friend']);
+  const seen = await mineOf('st.friend');
+  assert.ok(seen.liked && !('likers' in seen), 'чужому список отметивших не отдаётся');
+  assert.ok((await api('st.author', '/notifications')).json.items.some((n) => n.type === 'story_like' && n.actor.username === 'st.friend'));
+  assert.equal((await api('st.friend', `/stories/${id}/like`, {})).json.liked, false, 'повторное нажатие снимает');
+
+  const reply = await api('st.friend', '/dm/st.author', { text: 'Как ты сделал парик?', storyId: id });
+  assert.equal(reply.status, 200, JSON.stringify(reply.json));
+  assert.equal(reply.json.message.story.author, 'st.author');
+  const got = (await api('st.author', '/dm/st.friend')).json.messages.at(-1);
+  assert.ok(got.text === 'Как ты сделал парик?' && got.story.own && got.story.image);
+
+  assert.equal((await api('st.friend', '/dm/st.third', { storyId: id })).status, 200, 'историю можно переслать без текста');
+  const sent = async () => (await api('st.third', '/dm/st.friend')).json.messages.at(-1).story;
+  assert.equal((await sent()).author, 'st.author');
+  assert.equal((await api('st.third', '/dm')).json.conversations[0].last, 'История');
+  assert.equal((await api('st.friend', '/dm/st.third', { text: '' })).status, 400, 'пустое сообщение без истории не уходит');
+  assert.equal((await api('st.friend', '/dm/st.author', { text: 'привет', storyId: 'нет-такой' })).status, 404);
+
+  // автор закрыл профиль: переславший её друг не раскрывает историю постороннему
+  await api('st.author', '/me/privacy', { visibility: 'friends' });
+  assert.deepEqual(await sent(), { id, image: null }, 'ни фото, ни автора');
+  assert.equal((await api('st.third', `/stories/${id}/like`, {})).status, 404);
+  assert.equal((await api('st.third', '/dm/st.friend', { storyId: id })).status, 404);
+  // удалённая история пропадает и из переписки, текст ответа остаётся
+  await api('st.author', '/stories/' + id, undefined, 'DELETE');
+  const after = (await api('st.author', '/dm/st.friend')).json.messages.at(-1);
+  assert.ok(after.text && after.story.image === null);
+});
+
+test('истории: незнакомому человеку чужую историю переслать нельзя, ответ автору уходит запросом', async () => {
+  await reg('st.new');
+  const { id } = (await api('st.author', '/stories', { image: PNG })).json.story;
+  await api('st.author', '/me/privacy', { visibility: 'all' });
+  assert.equal((await api('st.new', '/dm/st.third', { storyId: id })).status, 400);
+  const r = await api('st.new', '/dm/st.author', { text: 'Классный образ', storyId: id });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.request, true);
+});

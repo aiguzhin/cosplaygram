@@ -318,7 +318,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=66" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=67" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -2348,6 +2348,8 @@ function bindReacts(ml) {
     const msg = e.target.closest('.msg[data-mid]');
     if (!msg || msg.classList.contains('deleted')) return;
     if (e.target.closest('[data-react]')) return openReactPick(msg, e.detail === 0);
+    const st = e.target.closest('[data-dmstory]');
+    if (st && !longFired) return openStoryById(st.dataset.dmstory);
     const rc = e.target.closest('[data-rc]');
     if (rc) { if (rc.classList.contains('mine')) sendReact(msg, rc.dataset.rc); else openReactPick(msg); return; }
     if (!e.target.closest('.bubble') || longFired) { longFired = false; return; }
@@ -2587,7 +2589,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr, draf
       const mine = mineOf(m);
       // data-* нужны меню сообщения (safety.js): чьё сообщение и где оно
       const meta = `data-at="${m.createdAt}" data-mid="${esc(m.id)}" data-kind="${kind}" data-mine="${mine ? 1 : 0}" data-uid="${esc(m.authorId || '')}" data-uname="${esc(a?.username || '')}"`;
-      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : m.voice ? voiceHtml(m.voice) : msgText(m.text);
+      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : m.voice ? voiceHtml(m.voice) : (m.story ? dmStory(m.story, mine, m.text) : '') + msgText(m.text);
       html += `<div class="msg ${mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''} ${m.voice && !m.deleted ? 'voice' : ''}" ${meta}>${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${body}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me && !m.deleted ? `<button type="button" class="react-btn" data-react aria-label="Реакция и действия">${REACT_ICON}</button>` : ''}</div>`;
     }
     ml.insertAdjacentHTML('beforeend', html);
@@ -2731,7 +2733,7 @@ function openNewMessage() {
 }
 
 /* ================= уведомления ================= */
-const NTEXT = { theme_ok: 'одобрил(а) вашего персонажа — теперь он в общем каталоге', theme_no: 'не одобрил(а) вашего персонажа для общего каталога — он остался у вас', order: 'отправил(а) вам заявку на заказ', order_accepted: 'принял(а) ваш заказ в работу', order_declined: 'отклонил(а) ваш заказ', order_done: 'отметил(а) заказ выполненным — оставьте отзыв', order_cancelled: 'отменил(а) заказ', order_deadline: 'изменил(а) срок выполнения заказа', review: 'оставил(а) отзыв о вашей работе', like: 'отметил(а) вашу работу', comment: 'прокомментировал(а) вашу работу', follow: 'подписался(-ась) на вас', reply: 'ответил(а) в вашей теме' };
+const NTEXT = { theme_ok: 'одобрил(а) вашего персонажа — теперь он в общем каталоге', theme_no: 'не одобрил(а) вашего персонажа для общего каталога — он остался у вас', order: 'отправил(а) вам заявку на заказ', order_accepted: 'принял(а) ваш заказ в работу', order_declined: 'отклонил(а) ваш заказ', order_done: 'отметил(а) заказ выполненным — оставьте отзыв', order_cancelled: 'отменил(а) заказ', order_deadline: 'изменил(а) срок выполнения заказа', review: 'оставил(а) отзыв о вашей работе', like: 'отметил(а) вашу работу', story_like: 'отметил(а) вашу историю', comment: 'прокомментировал(а) вашу работу', follow: 'подписался(-ась) на вас', reply: 'ответил(а) в вашей теме' };
 async function pageNotifications() {
   const { items } = await api('/notifications');
   view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Уведомления</h1></div></div>
@@ -2744,7 +2746,7 @@ async function pageNotifications() {
         <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.eventTitle || 'Мероприятие')}</b>: ${eventNewsText(n.note) || 'есть изменения'}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
       const inner = `${ava(n.actor, 42)}<span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.actor?.name)}</b> ${NTEXT[n.type] || ''}${n.threadTitle ? ` «${esc(n.threadTitle)}»` : ''}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span>
         ${n.postImage ? `<img class="thumb" src="${esc(S.thumb(n.postImage, 160))}" alt="" loading="lazy" decoding="async">` : '<span></span>'}`;
-      return n.postId ? `<button class="item" data-open="${n.postId}">${inner}</button>` : `<a class="item" href="${n.type === 'review' ? userLink(state.me) : n.type.startsWith('order') ? '#/orders' : n.threadId ? '#/forum/' + n.threadId : userLink(n.actor)}">${inner}</a>`;
+      return n.postId ? `<button class="item" data-open="${n.postId}">${inner}</button>` : `<a class="item" href="${n.type === 'review' ? userLink(state.me) : n.type === 'story_like' ? '#/' : n.type.startsWith('order') ? '#/orders' : n.threadId ? '#/forum/' + n.threadId : userLink(n.actor)}">${inner}</a>`;
     }).join('') || '<div class="empty"><h2>Пока тихо</h2><p>Здесь появятся отметки, комментарии, подписки, ответы на форуме и новости мероприятий, за которыми вы следите.</p></div>'}</div></div>`;
   bindCards(view());
   if (state.unread) { await api('/notifications/read', { method: 'POST' }).catch(() => {}); state.unread = 0; renderChrome(); }

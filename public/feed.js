@@ -165,18 +165,22 @@ function openShare(p) {
   const o = openOverlay(sheet('Поделиться', `<div class="act-list">
     <button type="button" class="act" id="shCopy">${ic.link}<b>Скопировать ссылку</b></button>
     ${navigator.share ? `<button type="button" class="act" id="shApp">${ic.share}<b>Отправить через другое приложение</b></button>` : ''}</div>
-    <h3 class="sh-h">Отправить в сообщениях</h3><div class="sh-list" id="shList"><p class="muted small">Загружаем переписки…</p></div>`));
+    <h3 class="sh-h">Отправить в сообщениях</h3><div class="sh-list" id="shList"></div>`));
   $('#shCopy', o).onclick = () => { copyText(url); closeOverlay(); };
   $('#shApp', o)?.addEventListener('click', () => navigator.share({ title: p.character || 'Cosplaygram', url }).then(() => closeOverlay()).catch(() => {}));
-  const list = $('#shList', o);
-  api('/dm').then(({ conversations }) => {
-    const people = conversations.filter((c) => !c.request).slice(0, 12).map((c) => c.user);
+  shareTargets($('#shList', o), (to) => api('/dm/' + encodeURIComponent(to), { body: { text: url } }));
+}
+// Список последних собеседников с кнопкой «Отправить» у каждого. send(ник) отправляет сообщение; except — кого не показывать
+function shareTargets(list, send, except = '') {
+  list.innerHTML = '<p class="muted small">Загружаем переписки…</p>';
+  return api('/dm').then(({ conversations }) => {
+    const people = conversations.filter((c) => !c.request && c.user.username !== except).slice(0, 12).map((c) => c.user);
     list.innerHTML = people.map((u) => `<div class="item">${ava(u, 44)}<span class="sh-u"><b>${esc(u.name)}${vmark(u)}</b><span class="meta">@${esc(u.username)}</span></span>
       <button type="button" class="btn sm" data-to="${esc(u.username)}" aria-label="Отправить: ${esc(u.name)}">Отправить</button></div>`).join('')
       || '<p class="muted small">Переписок пока нет. Напишите кому-нибудь, и здесь появится этот человек.</p>';
     $$('[data-to]', list).forEach((b) => (b.onclick = async () => {
       b.disabled = true;
-      try { await api('/dm/' + encodeURIComponent(b.dataset.to), { body: { text: url } }); b.textContent = 'Отправлено'; }
+      try { await send(b.dataset.to); b.textContent = 'Отправлено'; }
       catch (e) { b.disabled = false; toast(e.message); }
     }));
   }).catch((e) => { list.innerHTML = `<p class="error">${esc(e.message)}</p>`; });

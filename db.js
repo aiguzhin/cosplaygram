@@ -357,6 +357,14 @@ CREATE TABLE IF NOT EXISTS dm_cleared (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS dm_requests BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE dms ADD COLUMN IF NOT EXISTS voice_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS voice_id TEXT NOT NULL DEFAULT '';
+-- История в личном сообщении: ответ её автору или пересылка другому человеку
+ALTER TABLE dms ADD COLUMN IF NOT EXISTS story_id TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS story_likes (
+  story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (story_id, user_id)
+);
 -- Жалобы: категория, приоритет, снимок содержимого на момент жалобы (виден только модераторам), итог
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'other';
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
@@ -608,7 +616,7 @@ async function connect() {
 }
 
 // Перенос всех данных из старой базы в новую (по порядку, чтобы не сломать связи между таблицами)
-const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories',
+const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories', 'story_likes',
   'threads', 'replies', 'events', 'event_going', 'event_watch', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
   'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks', 'places', 'listings'];

@@ -323,7 +323,7 @@ async function main() {
     if (!userId || userId === actorId) return;
     // от заблокированных и от тех, кому включён режим «без звука», уведомлений нет
     if (await safety.blockedEither(userId, actorId) || await safety.muted(userId, actorId)) return;
-    if (type === 'like' || type === 'follow')
+    if (['like', 'follow', 'story_like'].includes(type)) // повторная отметка заменяет прежнее уведомление
       await q('DELETE FROM notifications WHERE user_id = $1 AND actor_id = $2 AND type = $3 AND post_id IS NOT DISTINCT FROM $4', [userId, actorId, type, extra.postId || null]);
     await q(
       'INSERT INTO notifications (id, user_id, actor_id, type, post_id, thread_id, event_id, note, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
@@ -1353,15 +1353,24 @@ ${link}
 
   // ----- истории (24 часа) -----
   app.get('/api/stories', wrap(async (req, res) => {
+    const me = req.user?.id || '';
     const rows = await q(
-      `SELECT s.*, ${authorCols} FROM stories s JOIN users u ON u.id = s.author_id
+      `SELECT s.*, ${authorCols}, EXISTS (SELECT 1 FROM story_likes sl WHERE sl.story_id = s.id AND sl.user_id = $2) AS liked
+       FROM stories s JOIN users u ON u.id = s.author_id
        WHERE s.created_at > $1 AND ${safety.visibleSql(2)} ORDER BY s.created_at`,
-      [now() - DAY, req.user?.id || '']
+      [now() - DAY, me]
     );
+    // кто отметил историю, видит только её автор
+    const mine = rows.filter((r) => r.author_id === me).map((r) => r.id);
+    const likers = groupBy(mine.length ? await q(
+      `SELECT sl.story_id, ${authorCols} FROM story_likes sl JOIN users u ON u.id = sl.user_id
+       WHERE sl.story_id = ANY($1) AND NOT EXISTS (SELECT 1 FROM blocks bk WHERE bk.blocker_id = $2 AND bk.blocked_id = u.id)
+       ORDER BY sl.created_at DESC`, [mine, me]) : [], 'story_id');
     const groups = new Map();
     for (const r of rows) {
       if (!groups.has(r.author_id)) groups.set(r.author_id, { author: userView(r, 'a_'), items: [] });
-      groups.get(r.author_id).items.push({ id: r.id, image: imgUrl(r.image_id), createdAt: r.created_at });
+      groups.get(r.author_id).items.push({ id: r.id, image: imgUrl(r.image_id), createdAt: r.created_at,
+        ...(r.author_id === me ? { likers: (likers.get(r.id) || []).map((u) => userView(u, 'a_')) } : { liked: r.liked }) });
     }
     const list = [...groups.values()].sort((a, b) => b.items.at(-1).createdAt - a.items.at(-1).createdAt);
     res.json({ groups: list });
@@ -1372,6 +1381,23 @@ ${link}
     const id = newId();
     await q('INSERT INTO stories (id, author_id, image_id, created_at) VALUES ($1,$2,$3,$4)', [id, req.user.id, imageId, now()]);
     res.json({ story: { id } });
+  }));
+  // История, которую участник сейчас может открыть: не старше суток и видна ему по настройкам автора
+  async function openStoryFor(id, me) {
+    const s = await one(`SELECT s.id, s.author_id FROM stories s JOIN users u ON u.id = s.author_id
+      WHERE s.id = $1 AND s.created_at > $3 AND ${safety.visibleSql(2)}`, [String(id), me, now() - DAY]);
+    if (!s) throw new HttpError(404, 'История больше недоступна');
+    return s;
+  }
+  app.post('/api/stories/:id/like', auth, wrap(async (req, res) => {
+    const s = await openStoryFor(req.params.id, req.user.id);
+    if (s.author_id === req.user.id) throw new HttpError(400, 'Свою историю отметить нельзя');
+    const off = await q('DELETE FROM story_likes WHERE story_id = $1 AND user_id = $2 RETURNING 1', [s.id, req.user.id]);
+    if (!off.length) {
+      await q('INSERT INTO story_likes (story_id, user_id, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [s.id, req.user.id, now()]);
+      await notify(s.author_id, req.user.id, 'story_like');
+    }
+    res.json({ liked: !off.length });
   }));
   app.delete('/api/stories/:id', auth, wrap(async (req, res) => {
     const s = await one('SELECT author_id, image_id FROM stories WHERE id = $1', [req.params.id]);
@@ -1774,12 +1800,20 @@ ${link}
 
   // ----- личные сообщения -----
   // Сообщение для ленты: удалённое показываем отметкой «Сообщение удалено», без текста
+  // Истории внутри личных сообщений. Когда история пропала или закрыта для зрителя, фото и автора не отдаём
+  async function storyViews(ids, me) {
+    const list = [...new Set(ids.filter(Boolean))];
+    const rows = list.length ? await q(`SELECT s.id, s.image_id, s.author_id = $2 AS own, u.username, (s.created_at > $3 AND ${safety.visibleSql(2)}) AS open
+      FROM stories s JOIN users u ON u.id = s.author_id WHERE s.id = ANY($1)`, [list, me, now() - DAY]) : [];
+    const found = new Map(rows.filter((r) => r.open).map((r) => [r.id, { id: r.id, image: imgUrl(r.image_id), own: r.own, author: r.username }]));
+    return (id) => (id ? found.get(id) || { id, image: null } : null);
+  }
   const msgView = (m, extra) => ({ id: m.id, text: m.deleted_at ? '' : m.text, voice: m.deleted_at ? null : voiceView(m.voice_id), createdAt: m.created_at, deleted: !!m.deleted_at, ...extra });
   // Текст или голосовое из запроса; голосовое сохраняется только после всех проверок доступа
-  const msgInput = (req, max) => {
+  const msgInput = (req, max, mayBeEmpty = false) => {
     const text = clean(req.body.text, max);
     const hasVoice = !!req.body.voice;
-    if (!text && !hasVoice) throw new HttpError(400, 'Сообщение пустое');
+    if (!text && !hasVoice && !mayBeEmpty) throw new HttpError(400, 'Сообщение пустое');
     return { text: hasVoice ? '' : text, hasVoice };
   };
   // Личные сообщения. hidden — сообщение от того, кого получатель заблокировал: видно только отправителю.
@@ -1794,13 +1828,13 @@ ${link}
   app.get('/api/dm', auth, wrap(async (req, res) => {
     const me = req.user.id;
     const rows = await q(
-      `SELECT x.other_id, x.text, x.voice_id, x.created_at, x.from_id, x.deleted_at, ${authorCols},
+      `SELECT x.other_id, x.text, x.voice_id, x.story_id, x.created_at, x.from_id, x.deleted_at, ${authorCols},
          (SELECT count(*)::int FROM dms d WHERE d.from_id = x.other_id AND d.to_id = $1 AND d.read = FALSE AND d.hidden = FALSE AND d.deleted_at IS NULL) AS unread,
          EXISTS (SELECT 1 FROM mutes m WHERE m.user_id = $1 AND m.target_id = x.other_id) AS muted,
          NOT EXISTS (SELECT 1 FROM dm_accepted a WHERE a.user_id = $1 AND a.other_id = x.other_id) AS request
        FROM (
-         SELECT DISTINCT ON (other_id) other_id, text, voice_id, created_at, from_id, deleted_at FROM (
-           SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END AS other_id, text, voice_id, created_at, from_id, deleted_at
+         SELECT DISTINCT ON (other_id) other_id, text, voice_id, story_id, created_at, from_id, deleted_at FROM (
+           SELECT CASE WHEN from_id = $1 THEN to_id ELSE from_id END AS other_id, text, voice_id, story_id, created_at, from_id, deleted_at
            FROM dms WHERE from_id = $1 OR (to_id = $1 AND hidden = FALSE)
          ) t ORDER BY other_id, created_at DESC
        ) x JOIN users u ON u.id = x.other_id
@@ -1808,7 +1842,7 @@ ${link}
          AND NOT EXISTS (SELECT 1 FROM dm_cleared c WHERE c.user_id = $1 AND c.other_id = x.other_id AND c.before >= x.created_at)
        ORDER BY x.created_at DESC LIMIT 150`, [me]);
     res.json({
-      conversations: rows.map((r) => ({ user: userView(r, 'a_'), last: r.deleted_at ? 'Сообщение удалено' : r.voice_id ? 'Голосовое сообщение' : r.text, mine: r.from_id === me,
+      conversations: rows.map((r) => ({ user: userView(r, 'a_'), last: r.deleted_at ? 'Сообщение удалено' : r.voice_id ? 'Голосовое сообщение' : r.text || (r.story_id ? 'История' : ''), mine: r.from_id === me,
         createdAt: r.created_at, unread: r.muted || r.request ? 0 : r.unread, unreadRequest: r.request ? r.unread : 0, muted: r.muted,
         // запрос — только если написал собеседник; свой неотвеченный диалог остаётся в «Чатах»
         request: r.request && r.from_id !== me })),
@@ -1836,7 +1870,8 @@ ${link}
     // входящий запрос: пока человек не принял его, отправитель не видит «Просмотрено»
     const incoming = !!asked;
     if (!incoming) await q('UPDATE dms SET read = TRUE WHERE from_id = $1 AND to_id = $2 AND read = FALSE', [other.id, me]);
-    const [seen, access, reactions, theme] = await Promise.all([
+    const [stories, seen, access, reactions, theme] = await Promise.all([
+      storyViews(rows.map((m) => m.story_id), me),
       incoming ? null : one('SELECT max(created_at) AS t FROM dms WHERE from_id = $1 AND to_id = $2 AND read = TRUE AND deleted_at IS NULL', [me, other.id]),
       // можно ли сейчас написать этому человеку (и почему нет) — чтобы показать объяснение вместо поля ввода
       safety.dmAccess({ id: me }, other).then((mode) => ({ mode, why: '' }), (e) => ({ mode: '', why: e.message })),
@@ -1844,25 +1879,29 @@ ${link}
       themesFor('dm:' + [me, other.id].sort().join(':'), me),
       voiceMeta(rows.map((m) => m.voice_id)),
     ]);
-    res.json({ user: userView(other), messages: rows.map((m) => msgView(m, { mine: m.from_id === me })),
+    res.json({ user: userView(other), messages: rows.map((m) => msgView(m, { mine: m.from_id === me, story: m.deleted_at ? null : stories(m.story_id) })),
       gone: recent.filter((r) => r.deleted_at).map((r) => r.id), canWrite: !!access.mode, why: access.why, request: incoming, outgoingRequest: access.mode === 'request',
       seenAt: seen?.t || 0, relation: { blocked: other.blocked, muted: other.muted }, reactions, theme });
   }));
   app.post('/api/dm/:username', auth, chatty, wrap(async (req, res) => {
     const other = await byUsername(req, 'id, username, dm_policy, dm_requests, orders_open');
     if (other.id === req.user.id) throw new HttpError(400, 'Нельзя написать самому себе');
-    const { text, hasVoice } = msgInput(req, 2000);
+    // к сообщению можно приложить историю: ответ её автору — с текстом, пересылка другому человеку — без него
+    const story = req.body.storyId ? await openStoryFor(req.body.storyId, req.user.id) : null;
+    const { text, hasVoice } = msgInput(req, 2000, !!story);
     await safety.assertCanWrite(req);
     // если получатель заблокировал отправителя, сообщение сохраняется скрытым: отправитель видит его как обычно, получатель — нет
     const mode = await safety.dmAccess(req.user, other);
     if (mode === 'request' && hasVoice) throw new HttpError(400, 'В запросе можно отправить только текст. Голосовые — после того, как собеседник примет запрос.');
+    if (mode === 'request' && story && story.author_id !== other.id) throw new HttpError(400, 'Переслать историю можно, когда собеседник примет ваш запрос.');
     const hidden = mode === 'hide';
     // кто пишет, тот принимает ответы; если отправитель может писать напрямую — переписка у получателя сразу в «Чатах»
     await safety.accept(req.user.id, other.id);
     if (mode === 'ok') await safety.accept(other.id, req.user.id);
     const voiceId = hasVoice ? await saveVoice(req.body.voice, req.user.id) : '';
-    const m = { id: newId(), text, voice: voiceView(voiceId), createdAt: now(), mine: true, deleted: false };
-    await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden, voice_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [m.id, req.user.id, other.id, text, m.createdAt, hidden, voiceId]);
+    const storyId = story?.id || '';
+    const m = { id: newId(), text, voice: voiceView(voiceId), createdAt: now(), mine: true, deleted: false, story: (await storyViews([storyId], req.user.id))(storyId) };
+    await q('INSERT INTO dms (id, from_id, to_id, text, created_at, hidden, voice_id, story_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [m.id, req.user.id, other.id, text, m.createdAt, hidden, voiceId, storyId]);
     res.json({ message: m, request: mode === 'request' });
   }));
   // Принять запрос: переписка переходит в «Чаты», собеседник может писать дальше и видит «Просмотрено»
@@ -1885,7 +1924,7 @@ ${link}
     const m = await one('SELECT from_id, voice_id FROM dms WHERE id = $1', [req.params.id]);
     if (!m) throw new HttpError(404, 'Сообщение не найдено');
     if (m.from_id !== req.user.id) throw new HttpError(403, 'Удалить можно только своё сообщение');
-    await q("UPDATE dms SET text = '', voice_id = '', deleted_at = $2, deleted_by = 'author' WHERE id = $1", [req.params.id, now()]);
+    await q("UPDATE dms SET text = '', voice_id = '', story_id = '', deleted_at = $2, deleted_by = 'author' WHERE id = $1", [req.params.id, now()]);
     await dropVoice(m.voice_id);
     await q('DELETE FROM msg_reactions WHERE msg_id = $1', [req.params.id]);
     res.json({ ok: true });

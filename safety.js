@@ -211,7 +211,7 @@ module.exports = function installSafety(ctx) {
     switch (type) {
       case 'message': r = await pick("SELECT author_id AS uid, text, voice_id, room AS place, created_at AS at FROM messages WHERE id = $1"); if (r) r.place = 'Чат: ' + r.place; break;
       case 'dm': {
-        r = await pick('SELECT from_id AS uid, to_id, text, voice_id, created_at AS at FROM dms WHERE id = $1');
+        r = await pick('SELECT from_id AS uid, to_id, text, voice_id, story_id, created_at AS at FROM dms WHERE id = $1');
         if (r && r.to_id !== me && r.uid !== me) throw new HttpError(403, 'Это не ваш диалог');
         if (r) r.place = 'Личные сообщения';
         break;
@@ -226,7 +226,7 @@ module.exports = function installSafety(ctx) {
     }
     if (!r) throw new HttpError(404, 'Не нашли, на что жалоба. Возможно, это уже удалили.');
     // голосовое: в жалобе — ссылка на запись, модератор может её прослушать
-    return { uid: r.uid, text: String(r.text || (r.voice_id ? 'Голосовое сообщение' : '')).slice(0, 2000), voice: r.voice_id || '', place: r.place, ref: r.ref || '', at: r.at };
+    return { uid: r.uid, text: String(r.text || (r.voice_id ? 'Голосовое сообщение' : r.story_id ? 'История без текста' : '')).slice(0, 2000), voice: r.voice_id || '', place: r.place, ref: r.ref || '', at: r.at };
   }
   app.post('/api/reports', auth, wrap(async (req, res) => {
     const type = TARGETS.includes(req.body.type) ? req.body.type : null;
