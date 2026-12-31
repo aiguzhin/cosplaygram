@@ -348,6 +348,7 @@ async function seed(api) {
     const d2 = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
     await api('dana.cos', '/posts', { kind: 'costume', character: 'Фрирен', fandom: 'Провожающая в последний путь Фрирен', source: 'anime', hours: 40, slides: [{ image: PX }] });
     await api('dana.cos', '/posts', { kind: 'process', character: longTitle, slides: [{ image: PX, caption: 'Грунт' }, { image: PX, caption: 'Базовый слой' }] });
+    await api('dana.cos', '/stories', { image: PX });
     await api('ast.fest', '/events', { title: 'Фестиваль с обложкой', date: d2(12), city: 'Алматы', country: 'KZ', type: 'festival', cover: PX });
     for (const [w, h] of [[320, 640], [390, 844], [1280, 900]]) {
       const tag = `${w}px`;
@@ -364,6 +365,23 @@ async function seed(api) {
       check(await noSideScroll(), `${tag}: лента без прокрутки вбок`);
       check(await p.evaluate(() => document.querySelector('.post .pc-media').getBoundingClientRect().top < innerHeight), `${tag}: первое фото ленты видно на первом экране`);
       check(await p.evaluate(() => { const first = document.querySelector('.posts').firstElementChild, m = document.querySelector('.month'); return first.matches('.post') && (!m || !!m.closest(innerWidth >= 1100 ? '.side-col' : '.posts')); }), `${tag}: лента начинается с публикации, «костюм месяца» — сбоку или между публикациями`);
+      // своя история живёт на своём круге: второго круга с тем же ником рядом нет
+      check(await p.evaluate(() => { const own = document.querySelectorAll('.st.own.has'), n = own[0]?.querySelector('.st-n'); return own.length === 1 && n.textContent === 'Ваша история' && n.scrollWidth <= n.clientWidth && ![...document.querySelectorAll('button.st .st-n')].some((x) => x.textContent === 'dana.cos'); }), `${tag}: своя история — кольцо на своём круге с подписью «Ваша история»`);
+      // история: просмотр открывается, автору доступно удаление; новое фото сначала видно целиком в кадре 9:16
+      await p.locator('.st.own .st-open').click();
+      check(await p.locator('.story [data-delstory]').waitFor().then(() => p.evaluate(() => getComputedStyle(document.querySelector('.story > img')).objectFit === 'contain')), `${tag}: своя история открывается, фото видно целиком`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#overlay', { state: 'hidden' });
+      await p.locator('.st.own button.st-plus').click();
+      await p.setInputFiles('#crFiles', { name: 'wide.png', mimeType: 'image/png', buffer: Buffer.from(await p.evaluate(() => { const k = document.createElement('canvas'); k.width = 160; k.height = 90; return k.toDataURL('image/png').split(',')[1]; }), 'base64') });
+      await p.waitForFunction(() => document.querySelector('.se-frame img')?.style.width);
+      const crop = () => p.evaluate(() => { const f = document.querySelector('.se-frame').getBoundingClientRect(), i = document.querySelector('.se-frame img').getBoundingClientRect(); return { w: i.width / f.width, h: i.height / f.height }; });
+      const whole = await crop();
+      await p.locator('[data-fill]').click();
+      const filled = await crop();
+      check(Math.abs(whole.w - 1) < 0.02 && whole.h < 0.5 && Math.abs(filled.h - 1) < 0.02 && filled.w > 2, `${tag}: фото истории сначала целиком, потом заполняет кадр`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#overlay', { state: 'hidden' });
       // ряд кнопок под фото: «нравится», комментарии, «поделиться», сохранение
       const post = p.locator('.post[data-post]').first();
       check(await post.evaluate((x) => { const r = [...x.querySelectorAll('.pc-acts .pa')].map((b) => b.getBoundingClientRect()); return r.length === 4 && r.every((b) => b.height >= 44 && b.width >= 40 && Math.abs(b.top - r[0].top) < 1) && r[0].top >= x.querySelector('.pc-media').getBoundingClientRect().bottom; }), `${tag}: четыре кнопки в одном ряду под фото`);

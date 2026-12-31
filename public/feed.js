@@ -1,5 +1,5 @@
-/* Cosplaygram — главная: круги историй, публикации одной колонкой с кнопками под фото,
-   справа — рекомендации, костюм месяца и ближайшее мероприятие.
+/* Cosplaygram — главная: публикации одной колонкой с кнопками под фото, справа — рекомендации,
+   костюм месяца и ближайшее мероприятие. Истории живут в story.js.
    Пользуется помощниками из app.js (api, $, $$, esc, ic, ava, sheet…), но загружается раньше него:
    на верхнем уровне здесь только функции и простые значения. */
 
@@ -17,29 +17,6 @@ function feedQuery(f, before) {
   else if (f) q.set('source', f);
   if (before) q.set('before', before);
   return '/feed?' + q;
-}
-
-/* ---------- истории ---------- */
-// Круги с кольцом: новая история — цветное, просмотренная — серое. Первым стоит свой круг с плюсом
-async function storiesRow() {
-  const { groups } = await api('/stories');
-  state.groups = groups;
-  const seen = seenMap();
-  return `<section class="stories" aria-label="Истории участников"><div class="st-row">
-    <button class="st own" data-act="create-story" aria-label="Добавить историю"><span class="st-ring">${ava(state.me, 64)}<i class="st-plus">${ic.plus}</i></span><span class="st-n">Добавить</span></button>
-    ${groups.map((g, i) => `<button class="st ${seen[g.author.id] === g.items.at(-1).id ? 'seen' : ''}" data-story="${i}" aria-label="История: ${esc(g.author.username)}">
-      <span class="st-ring">${ava(g.author, 64)}</span><span class="st-n notranslate" translate="no">${esc(g.author.username)}</span></button>`).join('')}
-    </div><button class="st-go" aria-label="Листать истории дальше" hidden>${ic.right}</button></section>`;
-}
-function bindStories(root) {
-  $$('[data-story]', root).forEach((b) => (b.onclick = () => openStory(+b.dataset.story)));
-  const row = $('.st-row', root), go = $('.st-go', root);
-  if (!row) return;
-  // стрелка нужна, только когда круги не поместились и дальше что-то есть
-  const draw = () => { go.hidden = row.scrollWidth - row.clientWidth - Math.abs(row.scrollLeft) < 8; };
-  row.addEventListener('scroll', draw, { passive: true });
-  go.onclick = () => row.scrollBy({ left: row.clientWidth * 0.8, behavior: reducedMotion() ? 'auto' : 'smooth' });
-  draw();
 }
 
 /* ---------- публикация ---------- */
@@ -143,7 +120,7 @@ function bindPosts(root, posts) {
       timer = setTimeout(() => { timer = 0; openPost(id, { at }); }, 260);
     }));
   });
-  $$('[data-talk]', root).forEach((b) => (b.onclick = () => openPost(b.dataset.talk, { talk: true })));
+  $$('[data-talk]', root).forEach((b) => (b.onclick = () => openPost(b.dataset.talk, { talk: true, at: ($('.pc-cur', b.closest('.post'))?.textContent || 1) - 1 })));
   $$('[data-pmenu]', root).forEach((b) => (b.onclick = () => openPostMenu(byId.get(b.dataset.pmenu))));
   $$('[data-send]', root).forEach((b) => (b.onclick = () => openShare(byId.get(b.dataset.send))));
   bindCards(root);

@@ -1361,7 +1361,7 @@ ${link}
     const groups = new Map();
     for (const r of rows) {
       if (!groups.has(r.author_id)) groups.set(r.author_id, { author: userView(r, 'a_'), items: [] });
-      groups.get(r.author_id).items.push({ id: r.id, image: imgUrl(r.image_id), text: r.text, createdAt: r.created_at });
+      groups.get(r.author_id).items.push({ id: r.id, image: imgUrl(r.image_id), createdAt: r.created_at });
     }
     const list = [...groups.values()].sort((a, b) => b.items.at(-1).createdAt - a.items.at(-1).createdAt);
     res.json({ groups: list });
@@ -1370,8 +1370,16 @@ ${link}
     await safety.assertCanWrite(req);
     const imageId = await saveImage(req.body.image, req.user.id);
     const id = newId();
-    await q('INSERT INTO stories (id, author_id, image_id, text, created_at) VALUES ($1,$2,$3,$4,$5)', [id, req.user.id, imageId, clean(req.body.text, 120), now()]);
+    await q('INSERT INTO stories (id, author_id, image_id, created_at) VALUES ($1,$2,$3,$4)', [id, req.user.id, imageId, now()]);
     res.json({ story: { id } });
+  }));
+  app.delete('/api/stories/:id', auth, wrap(async (req, res) => {
+    const s = await one('SELECT author_id, image_id FROM stories WHERE id = $1', [req.params.id]);
+    if (!s) throw new HttpError(404, 'История не найдена');
+    if (s.author_id !== req.user.id) throw new HttpError(403, 'Удалить можно только свою историю');
+    await q('DELETE FROM stories WHERE id = $1', [req.params.id]);
+    await q('DELETE FROM images WHERE id = $1 AND owner_id = $2', [s.image_id, req.user.id]);
+    res.json({ ok: true });
   }));
 
   // ----- форум -----

@@ -318,7 +318,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=65" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=66" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -731,7 +731,6 @@ function closeOverlay({ fromPop = false, silent = false } = {}) {
   o.hidden = true;
   o.innerHTML = '';
   document.body.style.overflow = '';
-  clearTimeout(state.timers.story);
   const cb = overlayCb;
   overlayCb = null;
   if (cb) cb();
@@ -1595,6 +1594,7 @@ const sourceSelect = (val = '') => `<select class="input" id="cr-src" name="sour
 
 function openCreate(kind = 'costume') {
   const shots = [];
+  let storyImage = null; // готовый кадр истории из storyEditor
   const o = openOverlay(sheet('Новая публикация', `<form class="form" id="crF" novalidate>
       <div class="seg" role="tablist">
         <button type="button" data-kind="costume">Костюм</button>
@@ -1615,11 +1615,15 @@ function openCreate(kind = 'costume') {
         <div class="row"><div class="field"><label for="cr-ma">Материалы через запятую</label><input class="input" id="cr-ma" name="materials" maxlength="300" placeholder="EVA 10 мм, бархат"></div>
           <div class="field" style="flex:0 1 130px"><label for="cr-ho">Часов работы</label><input class="input num" id="cr-ho" name="hours" type="number" inputmode="numeric" min="0" max="5000" placeholder="40"></div></div>
       </div>
-      <div id="storyF" class="field" hidden><label for="cr-st">Подпись</label><input class="input" id="cr-st" name="text" maxlength="120" placeholder="Крашу шлем, день 3"></div>
       <p class="error" id="crE" role="alert" hidden></p>
       <button class="btn primary lg block" type="submit" id="crB">Опубликовать</button>
     </form>`));
   const draw = () => {
+    const story = kind === 'story';
+    $('#drop', o).hidden = shots.length >= (story ? 1 : 10);
+    $('#crFiles', o).multiple = !story;
+    storyImage = story && shots.length ? storyEditor($('#shots', o), shots[0].image, () => $('#crFiles', o).click()) : null;
+    if (storyImage) return;
     $('#shots', o).innerHTML = shots.map((s, i) => `<div class="shot"><img src="${s.image}" alt="Фото ${i + 1}">
       ${kind === 'process' ? `<input class="input" data-cap="${i}" value="${esc(s.caption)}" maxlength="300" placeholder="Шаг ${i + 1}: что происходит?" aria-label="Подпись к шагу ${i + 1}">` : `<span class="small muted">${i ? 'Фото ' + (i + 1) : 'Обложка'}</span>`}
       <span class="ctrls">${i ? `<button type="button" class="iconbtn" data-up="${i}" aria-label="Переместить выше">${ic.up}</button>` : ''}
@@ -1627,9 +1631,6 @@ function openCreate(kind = 'costume') {
     $$('[data-cap]', o).forEach((inp) => inp.addEventListener('input', () => (shots[+inp.dataset.cap].caption = inp.value)));
     $$('[data-rm]', o).forEach((b) => (b.onclick = () => { shots.splice(+b.dataset.rm, 1); draw(); }));
     $$('[data-up]', o).forEach((b) => (b.onclick = () => { const i = +b.dataset.up; [shots[i - 1], shots[i]] = [shots[i], shots[i - 1]]; draw(); }));
-    const max = kind === 'story' ? 1 : 10;
-    $('#drop', o).hidden = shots.length >= max;
-    $('#crFiles', o).multiple = kind !== 'story';
   };
   const setKind = (k) => {
     // видео — отдельная форма: файл ролика, обложка, образ, теги и музыка
@@ -1637,15 +1638,19 @@ function openCreate(kind = 'costume') {
     kind = k;
     $$('[data-kind]', o).forEach((b) => b.classList.toggle('on', b.dataset.kind === k));
     $('#postF', o).hidden = k === 'story';
-    $('#storyF', o).hidden = k !== 'story';
     $('#crHint', o).textContent = k === 'process' ? 'Добавьте фото по порядку (до 10) и подпишите каждый шаг.'
-      : k === 'story' ? 'Одно фото незаконченной работы. История пропадёт через сутки.' : 'До 10 фото. Первое станет обложкой.';
+      : k === 'story' ? 'Одно фото, его можно двигать и увеличивать. История пропадёт через сутки.' : 'До 10 фото. Первое станет обложкой.';
     if (k === 'story') shots.splice(1);
     draw();
   };
   const add = async (files) => {
-    const limit = kind === 'story' ? 1 : 10;
+    const limit = 10;
     const list = [...files];
+    if (kind === 'story') { // одно фото: новое заменяет прежнее. Берём крупнее — его могут увеличить
+      if (!list.length) return;
+      try { shots.splice(0, 1, { image: await readImage(list[0], 2160), caption: '' }); } catch (e) { return toast(e.message); }
+      return draw();
+    }
     if (list.length > limit - shots.length) toast(`Можно добавить ещё ${limit - shots.length} фото`);
     for (const f of list.slice(0, limit - shots.length)) {
       try { shots.push({ image: await readImage(f), caption: '' }); } catch (e) { toast(e.message); }
@@ -1667,7 +1672,7 @@ function openCreate(kind = 'costume') {
     const fd = Object.fromEntries(new FormData(e.target));
     try {
       if (kind === 'story') {
-        await api('/stories', { body: { image: shots[0].image, text: fd.text } });
+        await api('/stories', { body: { image: await storyImage() } });
         toast('История опубликована');
       } else {
         await api('/posts', { body: { ...fd, kind, slides: shots, charId: $('#crF', o).dataset.charId || '' } });
@@ -1715,38 +1720,6 @@ function openEdit(p) {
       if (curKey() !== 'p') openPost(p.id);
     } catch (err) { showErr($('#edE', o), err.message); }
   };
-}
-
-/* ================= истории ================= */
-function seenMap() { try { return JSON.parse(localStorage.getItem('cg-seen') || '{}'); } catch { return {}; } }
-function openStory(gi, ii = 0) {
-  const g = state.groups[gi];
-  if (!g) return closeOverlay();
-  const s = g.items[ii];
-  if (ii === g.items.length - 1) {
-    const m = seenMap();
-    m[g.author.id] = s.id;
-    try { localStorage.setItem('cg-seen', JSON.stringify(m)); } catch {}
-  }
-  const o = openOverlay(`<div class="story" role="dialog" aria-modal="true" aria-label="Работа в процессе: ${esc(g.author.username)}">
-    <img src="${esc(s.image)}" alt="">
-    <div class="bars">${g.items.map((_, i) => `<span class="bar"><i style="width:${i < ii ? 100 : 0}%"></i></span>`).join('')}</div>
-    <a class="sh" href="${userLink(g.author)}">${ava(g.author, 32)}<b>${esc(g.author.username)}</b><span class="small" style="opacity:.85">${ago(s.createdAt)}</span></a>
-    ${s.text ? `<div class="txt">${esc(s.text)}</div>` : ''}
-    <button class="zone l" aria-label="Назад"></button><button class="zone r" aria-label="Дальше"></button>
-    <button class="iconbtn x" data-close aria-label="Закрыть">${ic.close}</button></div>`, {
-    full: true,
-    onClose: () => $$('[data-story]').forEach((b) => { const gg = state.groups[+b.dataset.story]; if (gg && seenMap()[gg.author.id] === gg.items.at(-1).id) b.classList.add('seen'); }),
-  });
-  const next = () => (ii + 1 < g.items.length ? openStory(gi, ii + 1) : gi + 1 < state.groups.length ? openStory(gi + 1) : closeOverlay());
-  const prev = () => (ii > 0 ? openStory(gi, ii - 1) : gi > 0 ? openStory(gi - 1) : null);
-  $('.zone.r', o).onclick = next;
-  $('.zone.l', o).onclick = prev;
-  const bar = $$('.bar i', o)[ii];
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(() => { bar.style.transition = 'width 5s linear'; bar.style.width = '100%'; });
-  else bar.style.width = '100%';
-  clearTimeout(state.timers.story);
-  state.timers.story = setTimeout(next, 5000);
 }
 
 /* ================= стартовый экран ================= */

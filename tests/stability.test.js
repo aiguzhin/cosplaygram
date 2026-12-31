@@ -48,6 +48,22 @@ test('фото: уменьшенная копия легче, закрыта д�
   await api('/posts/' + posts[0].id, undefined, 'DELETE');
   assert.equal((await get(src)).status, (await get(src + '?w=160')).status, 'после удаления публикации копия ведёт себя как исходник');
 });
+test('история: видна без подписи, автор удаляет её вместе с фото, чужую удалить нельзя', async () => {
+  const image = 'data:image/jpeg;base64,' + PHOTO.toString('base64');
+  const { id } = (await api('/stories', { image, text: 'подпись' })).json.story;
+  const item = (await api('/stories')).json.groups[0].items.find((x) => x.id === id);
+  assert.ok(item.image && !('text' in item), 'у историй нет подписей');
+  const mine = jar;
+  jar = '';
+  assert.equal((await api('/stories/' + id, undefined, 'DELETE')).status, 401, 'гость не удаляет');
+  await api('/register', { username: 'stab.other', password: 'kitsune-mask-7', email: 'stab2@example.com', name: 'Другой', ageOk: true, termsOk: true });
+  assert.equal((await api('/stories/' + id, undefined, 'DELETE')).status, 403, 'чужую историю удалить нельзя');
+  jar = mine;
+  assert.equal((await api('/stories/' + id, undefined, 'DELETE')).status, 200);
+  assert.equal((await api('/stories/' + id, undefined, 'DELETE')).status, 404);
+  assert.equal((await api('/stories')).json.groups.length, 0);
+  assert.notEqual((await get(item.image)).status, 200, 'фото удалено вместе с историей');
+});
 test('файлы: версия кэшируется надолго, страница и service worker — нет, несуществующий файл — 404', async () => {
   const html = await (await get('/')).text();
   const v = /app\.js\?v=(\d+)/.exec(html)[1];
