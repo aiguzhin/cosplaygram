@@ -360,10 +360,31 @@ async function seed(api) {
       const noSideScroll = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1);
       const open = async (hash, sel) => { await p.goto(U + '/#/' + hash); await p.reload(); await p.waitForSelector(sel); };
       // лента: полоса «костюм месяца» ниже фото ленты не опускает, подпись работы — целиком
-      await open('', '#cards .card');
+      await open('', '.post[data-post]');
       check(await noSideScroll(), `${tag}: лента без прокрутки вбок`);
-      check(await p.evaluate(() => document.querySelector('#cards .card-img').getBoundingClientRect().top < innerHeight), `${tag}: первое фото ленты видно на первом экране`);
-      check(await p.evaluate(() => { const m = document.querySelector('.month'); return !m || m.getBoundingClientRect().height <= 260; }), `${tag}: «костюм месяца» — узкая полоса`);
+      check(await p.evaluate(() => document.querySelector('.post .pc-media').getBoundingClientRect().top < innerHeight), `${tag}: первое фото ленты видно на первом экране`);
+      check(await p.evaluate(() => { const first = document.querySelector('.posts').firstElementChild, m = document.querySelector('.month'); return first.matches('.post') && (!m || !!m.closest(innerWidth >= 1100 ? '.side-col' : '.posts')); }), `${tag}: лента начинается с публикации, «костюм месяца» — сбоку или между публикациями`);
+      // ряд кнопок под фото: «нравится», комментарии, «поделиться», сохранение
+      const post = p.locator('.post[data-post]').first();
+      check(await post.evaluate((x) => { const r = [...x.querySelectorAll('.pc-acts .pa')].map((b) => b.getBoundingClientRect()); return r.length === 4 && r.every((b) => b.height >= 44 && b.width >= 40 && Math.abs(b.top - r[0].top) < 1) && r[0].top >= x.querySelector('.pc-media').getBoundingClientRect().bottom; }), `${tag}: четыре кнопки в одном ряду под фото`);
+      const like = post.locator('[data-like]'), liked = await like.getAttribute('aria-pressed');
+      await like.click();
+      await p.waitForFunction((was) => document.querySelector('.post [data-like]').getAttribute('aria-pressed') !== was, liked);
+      await like.click();
+      await p.waitForFunction((was) => document.querySelector('.post [data-like]').getAttribute('aria-pressed') === was, liked);
+      check(true, `${tag}: «нравится» ставится и снимается из ленты`);
+      await post.locator('[data-send]').click();
+      check(await p.locator('#overlay #shCopy').isVisible(), `${tag}: «Поделиться» предлагает скопировать ссылку`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#overlay', { state: 'hidden' });
+      await post.locator('[data-pmenu]').click();
+      check(await p.locator('#overlay .act-list .act').count() >= 3, `${tag}: меню публикации открывается`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#overlay', { state: 'hidden' });
+      await post.locator('.pc-acts [data-talk]').click();
+      check(await p.locator('#overlay .detail #cForm').waitFor().then(() => true), `${tag}: значок комментариев открывает публикацию`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#overlay', { state: 'hidden' });
       if (w < 800) check(await p.evaluate(() => [...document.querySelectorAll('#bottomNav a > span:not(.badge), #bottomNav button > span:last-child')].every((x) => x.textContent.trim() && x.scrollWidth <= x.clientWidth + 1)), `${tag}: подписи нижней панели не обрезаны`);
       // мастерская: полное название, этапы по шагам
       await open('process', '.procs .proc');

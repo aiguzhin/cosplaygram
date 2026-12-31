@@ -318,7 +318,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=64" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=65" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -791,7 +791,7 @@ function renderChrome() {
   // гостю разделы не показываем: всё внутри сайта — после входа
   $('#topNav').innerHTML = me || wait
     ? NAV.map((n, i) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}${n.own && !NAV[i - 1].own ? ' own-first' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
-      + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}Опубликовать</button>`
+      + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}<span>Опубликовать</span></button>`
     : '';
   setHtml($('#headerActions'), wait ? '<span class="me-btn" aria-hidden="true"><i class="skel" style="width:32px;height:32px"></i></span>' : me
     ? `<a class="iconbtn" href="#/search" aria-label="Поиск">${ic.search}</a>
@@ -808,6 +808,8 @@ function renderChrome() {
     <button class="create" data-act="create"><span class="pl">${ic.plus}</span><span>Создать</span></button>
     <a href="#/events" class="${k === 'events' ? 'active' : ''}"${k === 'events' ? ' aria-current="page"' : ''}>${ic.calendar}<span>Мероприятия</span></a>
     <a href="#/messages" class="${k === 'messages' ? 'active' : ''}"${k === 'messages' ? ' aria-current="page"' : ''}>${ic.mail}<span>Сообщения</span>${badge(state.unreadDm)}</a>`);
+  const unread = $('.msg-pill .mp-n');
+  if (unread) setHtml(unread, badge(state.unreadDm));
   if (me || wait) moveMark($('#topNav'), 'nav');
   const mb = $('#meBtn');
   if (mb) mb.onclick = (e) => { e.stopPropagation(); if ($('#menuRoot').innerHTML) closeMenu(); else openMenu(); };
@@ -1227,8 +1229,6 @@ const suggItem = (u) => `<div class="item sugg-item"><a href="${userLink(u)}" da
   <span style="min-width:0;flex:1"><a href="${userLink(u)}" data-close><h3>${esc(u.name)}${vmark(u)}</h3></a>
     <span class="meta">@${esc(u.username)} · ${esc(u.reason)}</span></span>
   <button class="btn sm" data-fol="${esc(u.username)}">Подписаться</button></div>`;
-const suggCard = (u) => `<div class="sugg-card"><a href="${userLink(u)}">${ava(u, 64)}<b>${esc(u.name)}${vmark(u)}</b><span class="meta">${esc(u.reason)}</span></a>
-  <button class="btn sm" data-fol="${esc(u.username)}">Подписаться</button></div>`;
 async function openFollowSuggest(onboarding = false) {
   let r;
   try { r = await api('/suggestions?limit=15'); } catch { return; }
@@ -1245,9 +1245,6 @@ async function openFollowSuggest(onboarding = false) {
     toast('Вы подписались');
   };
 }
-const SUGG_KEY = 'cg-sugg-hide';
-const suggHidden = () => { try { return Date.now() - Number(localStorage.getItem(SUGG_KEY) || 0) < 7 * 864e5; } catch { return false; } };
-
 async function logout() {
   await api('/logout', { method: 'POST' }).catch(() => {});
   S.wipe();
@@ -1281,7 +1278,6 @@ async function refreshBadges() {
 
 /* ================= карточки и просмотр ================= */
 const likeBtn = (p) => `<button class="like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}" aria-label="Нравится">${ic.heart}<span class="num" data-likes="${p.id}">${p.likeCount}</span></button>`;
-const saveBtn = (p) => `<button class="iconbtn save ${p.saved ? 'on' : ''}" data-save="${p.id}" aria-pressed="${p.saved}" aria-label="${p.saved ? 'Убрать из сохранённого' : 'Сохранить'}">${ic.save}</button>`;
 // Подпись к работе — как бирка: персонаж, откуда он, кто сделал и сколько часов ушло
 const sourceLine = (p) => {
   const work = p.fandom && p.fandom !== p.character ? nt(p.fandom) : '';
@@ -1347,6 +1343,7 @@ function procCard(p) {
 function rollNumber(el, n) {
   const up = n > Number(el.textContent);
   el.textContent = n;
+  if ('n' in el.dataset) el.dataset.n = n;
   if (!reducedMotion()) el.animate([{ transform: `translateY(${up ? 60 : -60}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
 const liking = new Set();
@@ -1379,7 +1376,7 @@ function bindCards(root) {
   $$('[data-save]', root).forEach((b) => (b.onclick = () => requireAuth(async () => {
     try {
       const r = await api(`/posts/${b.dataset.save}/save`, { method: 'POST' });
-      $$(`[data-save="${b.dataset.save}"]`).forEach((x) => { x.classList.toggle('on', r.saved); x.setAttribute('aria-pressed', String(r.saved)); });
+      $$(`[data-save="${b.dataset.save}"]`).forEach((x) => { x.classList.toggle('on', r.saved); x.setAttribute('aria-pressed', String(r.saved)); x.setAttribute('aria-label', r.saved ? 'Убрать из сохранённого' : 'Сохранить'); });
       toast(r.saved ? 'Сохранено в «Сохранённое»' : 'Убрано из сохранённого');
     } catch (e) { toast(e.message); }
   })));
@@ -1391,7 +1388,7 @@ function carousel(p) {
   return `<div class="carousel ${step ? 'has-step' : ''}" data-i="0" data-n="${n}">
     <div class="track">${p.slides.map((s, i) => `<div class="slide"><img src="${esc(s.image)}" alt="${esc(p.character || 'Фото')}, фото ${i + 1}" draggable="false">${
       s.caption ? `<div class="step">${p.kind === 'process' ? `<b>Шаг ${i + 1} из ${n}</b>` : ''}${esc(s.caption)}</div>` : ''}</div>`).join('')}</div>
-    ${n > 1 ? `<button class="nav prev" aria-label="Предыдущее фото" hidden>‹</button><button class="nav next" aria-label="Следующее фото">›</button>
+    ${n > 1 ? `<button class="nav prev" aria-label="Предыдущее фото" hidden>${ic.left}</button><button class="nav next" aria-label="Следующее фото">${ic.right}</button>
       <div class="dots">${p.slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}
     <div class="heart">${ic.heart}</div>
   </div>`;
@@ -1429,6 +1426,9 @@ function bindCarousel(c, onDouble) {
   return go;
 }
 
+// Ссылки на страницы Cosplaygram внутри сообщений открываются здесь же; остальные адреса остаются текстом
+const msgText = (text) => esc(text).replace(/https?:\/\/([\w.:-]+)\/([pue])\/([\w.%-]*[\w%-])/g, (all, host, kind, id) => (host === location.host || /^(www\.)?cosplaygram\.(com|kz)$/.test(host)
+  ? `<a class="msg-link" href="#/${kind}/${id}">${{ p: 'Публикация', u: 'Профиль', e: 'Мероприятие' }[kind]} на Cosplaygram</a>` : all));
 const commentHtml = (c, p) => {
   const can = state.me && (state.me.id === c.authorId || state.me.id === p.authorId || isMod(state.me));
   return `<div class="comment">${ava(c.author, 30)}<div class="t"><a href="${userLink(c.author)}"><b>${esc(c.author?.username)}</b></a><span ${ugcAttr}>${esc(c.text)}</span>
@@ -1446,7 +1446,6 @@ function detailHtml(p, page, extra = {}) {
     <div class="side">
       <div class="top">${page ? `<a class="iconbtn" href="#/" aria-label="В ленту">${ic.back}</a>` : ''}
         <div style="flex:1;min-width:0">${who(p.author, ago(p.createdAt))}</div>
-        <button class="iconbtn" data-share aria-label="Поделиться">${ic.share}</button>
         ${own ? `<button class="iconbtn" data-edit aria-label="Изменить">${ic.edit}</button><button class="iconbtn" data-delpost aria-label="Удалить">${ic.trash}</button>`
           : `<button class="iconbtn" data-report="post:${p.id}" aria-label="Пожаловаться">${ic.flag}</button>`}
         ${page ? '' : `<button class="iconbtn" data-close aria-label="Закрыть">${ic.close}</button>`}
@@ -1464,13 +1463,21 @@ function detailHtml(p, page, extra = {}) {
         <div class="hr"></div>
         <div id="cmts" class="stack" style="gap:12px">${p.comments.map((c) => commentHtml(c, p)).join('') || '<p class="muted small" id="noC">Пока без комментариев. Спросите про материалы или технику.</p>'}</div>
       </div>
-      <div class="bar">${likeBtn(p)}<button class="iconbtn" data-focusc aria-label="Комментировать">${ic.comment}</button><span class="grow"></span>${saveBtn(p)}</div>
+      ${postActions(p)}
       <form class="cform" id="cForm"><input class="input" name="text" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Комментарий" aria-label="Комментарий">
         <button class="btn primary" aria-label="Отправить комментарий">${ic.send}</button></form>
     </div></div>`;
 }
 
-function bindDetail(root, p) {
+async function deletePost(id) {
+  await api('/posts/' + id, { method: 'DELETE' });
+  toast('Публикация удалена');
+  closeOverlay({ silent: true });
+  if (curKey() === 'p') location.hash = '#/'; else route();
+}
+// Число комментариев у всех карточек этой публикации на экране
+const countTalk = (id, by) => $$(`[data-talks="${id}"]`).forEach((x) => rollNumber(x, Math.max(0, +x.textContent + by)));
+function bindDetail(root, p, at = 0) {
   const c = $('.carousel', root);
   // у видео вместо листалки — плеер; стрелки клавиатуры перематывает сам плеер
   const stopVideo = p.video ? bindVideo(root, p) : null;
@@ -1480,6 +1487,7 @@ function bindDetail(root, p) {
     const b = $(`[data-like="${p.id}"]`, root);
     if (b && !b.classList.contains('on')) toggleLike(p.id).catch((e) => toast(e.message));
   });
+  if (at) { const t = $('.track', c); t.style.transition = 'none'; go(at); void t.offsetWidth; t.style.transition = ''; }
   const keys = (e) => {
     if (!c || e.target.closest('input, textarea, video')) return;
     if (e.key === 'ArrowRight') go(+c.dataset.i + 1);
@@ -1488,15 +1496,10 @@ function bindDetail(root, p) {
   document.addEventListener('keydown', keys);
   bindCards(root);
   bindReports(root);
-  $('[data-share]', root).onclick = () => share(`#/p/${p.id}`, p.character);
-  $('[data-focusc]', root).onclick = () => $('#cForm input', root).focus();
+  $('[data-send]', root).onclick = () => openShare(p);
+  $('[data-talk]', root).onclick = () => $('#cForm input', root).focus();
   $('[data-edit]', root)?.addEventListener('click', () => openEdit(p));
-  $('[data-delpost]', root)?.addEventListener('click', confirmTwice(async () => {
-    await api('/posts/' + p.id, { method: 'DELETE' });
-    toast('Публикация удалена');
-    closeOverlay({ silent: true });
-    if (curKey() === 'p') location.hash = '#/'; else route();
-  }, 'Нажмите ещё раз, чтобы удалить публикацию'));
+  $('[data-delpost]', root)?.addEventListener('click', confirmTwice(() => deletePost(p.id), 'Нажмите ещё раз, чтобы удалить публикацию'));
   const forgetC = S.keepText($('#cForm input', root), 'comment:' + p.id);
   $('#cForm', root).onsubmit = (e) => {
     e.preventDefault();
@@ -1510,29 +1513,36 @@ function bindDetail(root, p) {
         forgetC();
         $('#noC', root)?.remove();
         $('#cmts', root).insertAdjacentHTML('beforeend', commentHtml(comment, p));
-        bindDelComments(root);
+        bindDelComments(root, p.id);
+        countTalk(p.id, 1);
         bindReports($('#cmts', root));
         $('#cmts', root).lastElementChild.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } catch (err) { toast(err.message); }
     });
   };
-  bindDelComments(root);
+  bindDelComments(root, p.id);
   return () => { document.removeEventListener('keydown', keys); stopVideo?.(); };
 }
-function bindDelComments(root) {
+function bindDelComments(root, postId) {
   $$('[data-delc]', root).forEach((b) => (b.onclick = confirmTwice(async () => {
     await api('/comments/' + b.dataset.delc, { method: 'DELETE' });
     b.closest('.comment').remove();
+    countTalk(postId, -1);
     toast('Комментарий удалён');
   }, 'Нажмите ещё раз, чтобы удалить комментарий')));
 }
 
-async function openPost(id) {
+// talk — открыли ради комментариев: сразу показываем их (с клавиатурой компьютера — и поле ввода)
+// at — с какого фото показать: открываем то, на котором человек остановился в ленте
+async function openPost(id, { talk = false, at = 0 } = {}) {
   let p, extra;
   try { ({ post: p, ...extra } = await api('/posts/' + id)); } catch (e) { return toast(e.message); }
   let off = null;
   const o = openOverlay(detailHtml(p, false, extra), { full: true, onClose: () => off?.() });
-  off = bindDetail(o, p);
+  off = bindDetail(o, p, at);
+  if (!talk) return;
+  $('#cmts', o).scrollIntoView({ block: 'start' });
+  if (!isMobile()) $('#cForm input', o).focus({ preventScroll: true });
 }
 async function pagePost(id) {
   let p, extra;
@@ -1709,16 +1719,6 @@ function openEdit(p) {
 
 /* ================= истории ================= */
 function seenMap() { try { return JSON.parse(localStorage.getItem('cg-seen') || '{}'); } catch { return {}; } }
-async function wipRow() {
-  const { groups } = await api('/stories');
-  state.groups = groups;
-  const seen = seenMap();
-  if (!groups.length) return `<div class="wip-none"><button class="btn sm ghost" data-act="create-story">${ic.plus}Показать работу в процессе</button></div>`;
-  return `<div class="wip" aria-label="Истории участников">
-    <button class="wip-item add" data-act="create-story" aria-label="Добавить работу в процессе"><span class="ring"><span class="add">${ic.plus}</span></span><span class="n">Добавить</span></button>
-    ${groups.map((g, i) => `<button class="wip-item ${seen[g.author.id] === g.items.at(-1).id ? 'seen' : ''}" data-story="${i}" aria-label="Работа в процессе: ${esc(g.author.username)}">
-      <span class="ring"><img src="${esc(S.thumb(g.items.at(-1).image, 160))}" alt="" loading="lazy" decoding="async"></span><span class="n">${esc(g.author.username)}</span></button>`).join('')}</div>`;
-}
 function openStory(gi, ii = 0) {
   const g = state.groups[gi];
   if (!g) return closeOverlay();
@@ -1795,107 +1795,7 @@ async function pageWelcome(mode, { notice = '', mail = false } = {}) {
   }
 }
 
-/* ================= лента ================= */
-const FILTERS = [['', 'Все'], ['following', 'Подписки'], ['near', 'Моя страна'], ['process', 'Процесс'], ['video', 'Видео'], ['anime', 'Аниме'], ['manga', 'Манга'], ['book', 'Книги'], ['film', 'Фильмы'], ['game', 'Игры'], ['original', 'Ориджинал']];
-function feedQuery(f, before) {
-  const q = new URLSearchParams();
-  if (f.startsWith('char:')) q.set('char', f.slice(5));
-  else if (f === 'following') q.set('mode', 'following');
-  else if (f === 'process') q.set('kind', 'process');
-  else if (f === 'video') q.set('kind', 'video');
-  else if (f === 'near') q.set('country', state.me?.country || '');
-  else if (f) q.set('source', f);
-  if (before) q.set('before', before);
-  return '/feed?' + q;
-}
-const monthLabel = (m) => { const s = String(m || '').replace(/\s*г\.?$/, ''); return s.charAt(0).toUpperCase() + s.slice(1); };
-// Часы работы — отрезок сантиметровой ленты: чем дольше шили, тем он длиннее (целая лента — 150 часов)
-const tape = (hours) => `<span class="tape" role="img" aria-label="${hours} ${plural(hours, 'час', 'часа', 'часов')} работы">
-  <span class="tape-l" style="--len:${Math.max(24, Math.min(100, Math.round(hours / 1.5)))}%"><b class="num">${hours}</b></span><small><span class="tp-full">${plural(hours, 'час', 'часа', 'часов')} работы</span><span class="tp-short">ч</span></small></span>`;
-const votes = (n) => `<b class="num">${n}</b> ${plural(n, 'голос', 'голоса', 'голосов')}`;
-// Костюм месяца — узкая полоса над лентой: лидер голосования и следующие места. Лента остаётся главной
-function spotlight(top, month) {
-  const p = top[0];
-  if (!p) return '';
-  return `<section class="month" aria-label="Костюм месяца">
-    <button class="mo-pic" data-open="${p.id}" tabindex="-1" aria-hidden="true"><img src="${esc(S.thumb(p.slides[0]?.image, 480))}" alt=""></button>
-    <div class="mo-body">
-      <p class="mo-kick">Костюм месяца, ${esc(monthLabel(month).toLowerCase())}</p>
-      <h2 class="mo-name notranslate" translate="no"><button type="button" data-open="${p.id}">${esc(p.character)}</button></h2>
-      <div class="mo-meta">${authorLink(p.author || {}, 20)}${p.hours ? tape(p.hours) : ''}</div>
-      <div class="mo-acts"><button class="btn primary sm like ${p.liked ? 'on' : ''}" data-like="${p.id}" aria-pressed="${p.liked}">${ic.heart}<span class="vt">${p.liked ? 'Голос учтён' : 'Голосовать'}</span></button>
-        <span class="votes muted">${votes(p.score)}</span></div>
-    </div>
-    ${top.length > 1 ? `<ol class="mo-rank" start="2" aria-label="Следующие места">${top.slice(1).map((x, i) => `<li><button data-open="${x.id}"><span class="pl num">${i + 2}</span><img src="${esc(S.thumb(x.slides[0]?.image, 160))}" alt="" loading="lazy" decoding="async"><span class="t notranslate" translate="no">${esc(x.character)}</span><span class="v num" aria-label="${x.score} ${plural(x.score, 'голос', 'голоса', 'голосов')}">${x.score}</span></button></li>`).join('')}</ol>` : ''}
-    </section>`;
-}
-
-async function pageFeed(params) {
-  const charF = params.get('char') && CG.get(params.get('char')).id === params.get('char') ? params.get('char') : '';
-  if (charF) return pageCharFeed(charF);
-  if (params.get('tag')) return pageTagFeed(params.get('tag'));
-  const f = FILTERS.some(([k]) => k === params.get('f')) ? params.get('f') : '';
-  const [wip, { posts }, contest, { events }, sugg] = await Promise.all([
-    wipRow().catch(() => ''), api(feedQuery(f)), f ? { top: [] } : api('/contest').catch(() => ({ top: [] })), f ? { events: [] } : api('/events').catch(() => ({ events: [] })),
-    state.me && !f && !suggHidden() ? api('/suggestions?limit=10').catch(() => ({ users: [] })) : { users: [] },
-  ]);
-  const showSugg = sugg.users.length > 0 && sugg.following < 30;
-  const next = events.find((e) => e.date >= todayLocal());
-  const label = FILTERS.find(([k]) => k === f)[1];
-  const empty = {
-    following: ['Здесь будут работы тех, на кого вы подписаны', 'Подпишитесь на косплееров и мастеров — их публикации соберутся здесь.', '<a class="btn" href="#/people">Найти людей</a>'],
-    near: ['В вашей стране пока нет публикаций', 'Опубликуйте свою работу — она появится здесь.', '<button class="btn primary" data-act="create">Опубликовать</button>'],
-    process: ['Пока нет пошаговых публикаций', 'Покажите, как вы делали свой костюм.', '<button class="btn primary" data-act="create-process">Показать процесс</button>'],
-    video: ['Пока нет видео о создании костюмов', 'Снимите, как шьёте или красите, и покажите другим.', '<button class="btn primary" data-act="create-video">Опубликовать видео</button>'],
-  }[f] || [f ? `Пока нет работ в разделе «${label}»` : 'Пока нет публикаций', 'Опубликуйте свою работу — она появится здесь.', '<button class="btn primary" data-act="create">Опубликовать</button>'];
-  // Рекомендации стоят внутри ленты, после первых работ: первый экран остаётся за фотографиями
-  const suggHtml = showSugg ? `<section class="sugg" id="sugg"><div class="sugg-h"><h2>На кого подписаться</h2>
-      <span class="row-acts"><button class="btn sm ghost" id="sgMore">Показать всех</button><button class="iconbtn" id="sgHide" aria-label="Скрыть рекомендации">${ic.close}</button></span></div>
-      <div class="sugg-row">${sugg.users.map(suggCard).join('')}</div></section>` : '';
-  view().innerHTML = `
-    <h1 class="sr-only">Лента работ</h1>
-    ${wip}
-    ${f ? '' : spotlight(contest.top, contest.month)}
-    ${next ? `<a class="next-ev" href="#/events/${next.id}"><span class="k">Ближайшее мероприятие</span><span class="d"><b class="num">${+next.date.slice(8)}</b> ${MONTHS[+next.date.slice(5, 7) - 1]}</span><span class="t"><b>${esc(next.title)}</b><span>${[eventStatus(next, todayLocal()).text.toLowerCase(), esc(next.city), next.goingCount ? `идут ${next.goingCount}` : ''].filter(Boolean).join(', ')}</span></span>${ic.right}</a>` : ''}
-    <div class="filters">${textTabs('Фильтр работ', FILTERS.filter(([k]) => (k !== 'near' || C.valid(state.me?.country)) && ((k !== 'process' && k !== 'video') || k === f)).map(([k, v]) => [`#/${k ? '?f=' + k : ''}`, k === 'near' ? C.name(state.me.country) : v, k === f]))}</div>
-    ${posts.length ? `<div class="grid rhythm" id="cards">${posts.slice(0, 5).map(card).join('')}${suggHtml}${posts.slice(5).map((p, i) => card(p, i + 5)).join('')}</div><div class="more" id="more"></div>`
-      : `${suggHtml}<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p>${empty[2]}</div>`}`;
-  $$('[data-story]').forEach((b) => (b.onclick = () => openStory(+b.dataset.story)));
-  bindCards(view());
-  if (showSugg) {
-    bindFollow($('#sugg'));
-    $('#sgMore').onclick = () => openFollowSuggest(false);
-    $('#sgHide').onclick = () => { try { localStorage.setItem(SUGG_KEY, String(Date.now())); } catch {} $('#sugg').remove(); toast('Скрыли на неделю'); };
-  }
-  if (posts.length >= 20) infinite(posts, f);
-}
-function infinite(posts, f) {
-  const more = $('#more');
-  let busy = false, done = false;
-  const load = async () => {
-    if (busy || done) return false;
-    busy = true;
-    let ok = true;
-    more.innerHTML = '<span class="muted small">Загружаем…</span>';
-    try {
-      const r = await api(feedQuery(f, posts.at(-1).createdAt));
-      const from = posts.length;
-      posts.push(...r.posts);
-      const wrap = document.createElement('div');
-      wrap.innerHTML = r.posts.map((p, i) => card(p, from + i)).join('');
-      bindCards(wrap);
-      $('#cards').append(...wrap.children);
-      if (r.posts.length < 20) { done = true; more.innerHTML = '<span class="muted small">Вы посмотрели всё</span>'; state.observer?.disconnect(); }
-      else more.innerHTML = '';
-    } catch { ok = false; more.innerHTML = '<button class="btn" id="moreB">Показать ещё</button>'; $('#moreB').onclick = load; }
-    busy = false;
-    return ok;
-  };
-  state.more = load;
-  state.observer = new IntersectionObserver((en) => en[0].isIntersecting && load(), { rootMargin: '600px' });
-  state.observer.observe(more);
-}
-
+/* ================= лента по персонажу и мастерская (главная — в feed.js) ================= */
 async function pageCharFeed(id) {
   const t = CG.get(id);
   await loadChars();
@@ -2714,7 +2614,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr, draf
       const mine = mineOf(m);
       // data-* нужны меню сообщения (safety.js): чьё сообщение и где оно
       const meta = `data-at="${m.createdAt}" data-mid="${esc(m.id)}" data-kind="${kind}" data-mine="${mine ? 1 : 0}" data-uid="${esc(m.authorId || '')}" data-uname="${esc(a?.username || '')}"`;
-      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : m.voice ? voiceHtml(m.voice) : esc(m.text);
+      const body = m.deleted ? `<i>${m.deletedBy === 'mod' ? 'Удалено модератором' : 'Сообщение удалено'}</i>` : m.voice ? voiceHtml(m.voice) : msgText(m.text);
       html += `<div class="msg ${mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''} ${m.voice && !m.deleted ? 'voice' : ''}" ${meta}>${a ? `<a href="${userLink(a)}">${ava(a, 28)}</a>` : ''}<div class="mcol"><div translate="no" class="notranslate bubble">${a ? `<span class="w">${esc(a.name)}</span>` : ''}${body}<time>${hhmm(m.createdAt)}</time></div><div class="reacts"></div></div>${state.me && !m.deleted ? `<button type="button" class="react-btn" data-react aria-label="Реакция и действия">${REACT_ICON}</button>` : ''}</div>`;
     }
     ml.insertAdjacentHTML('beforeend', html);

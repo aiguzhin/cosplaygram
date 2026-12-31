@@ -36,6 +36,7 @@ test('фото: уменьшенная копия легче, закрыта д�
   assert.equal(made.status, 200, JSON.stringify(made.json));
   const { posts } = (await api('/feed')).json;
   const src = posts[0].slides[0].image;
+  if (require('../thumbs').enabled()) assert.ok(posts[0].slides[0].ratio > 0, 'у фото известны пропорции — лента не прыгает при загрузке');
   const full = await get(src);
   const small = await get(src + '?w=160');
   assert.equal(small.status, 200);

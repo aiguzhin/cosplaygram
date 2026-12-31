@@ -529,6 +529,8 @@ CREATE TABLE IF NOT EXISTS places (
 CREATE INDEX IF NOT EXISTS places_city ON places(country, city);
 -- Фото залов и видов: [{ id, caption }], первое — обложка (она же в image_id). Теги — для поиска по настроению.
 -- booking_url — Instagram студии или её страница записи
+-- ширина ÷ высота: лента сразу отводит под фото место нужной формы. 0 — ещё не посчитано, -1 — не удалось прочитать
+ALTER TABLE images ADD COLUMN IF NOT EXISTS ratio DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE places ADD COLUMN IF NOT EXISTS photos TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE places ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE places ADD COLUMN IF NOT EXISTS booking_url TEXT NOT NULL DEFAULT '';

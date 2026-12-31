@@ -17,11 +17,12 @@ window.CGStable = (() => {
   const head = `<div class="page-head"><div>${bar('min(220px,60%)', 28)}${bar('min(420px,80%)', 16, 'sk-gap')}</div></div>`;
   const tabs = `<div class="sk-tabs">${times(5, bar('72px', 16))}</div>`;
   const cardSk = `<div class="card"><i class="skel card-img"></i>${bar('60%', 18, 'sk-gap')}${bar('40%', 14, 'sk-gap')}</div>`;
-  const row = `<div class="sk-row">${bar('44px', 44)}<div>${bar('45%', 16)}${bar('70%', 13, 'sk-gap')}</div></div>`;
+  const row = `<div class="sk-row">${bar('44px', 44, 'round')}<div>${bar('45%', 16)}${bar('70%', 13, 'sk-gap')}</div></div>`;
   const KIND = {
-    '': () => `${bar('200px', 40)}<div class="sk-month">${bar('88px', 110)}<div>${bar('140px', 12)}${bar('220px', 26, 'sk-gap')}${bar('130px', 40, 'sk-gap')}</div></div><div class="sk-rank mob-only">${times(3, bar('150px', 44))}</div><div class="sk-next">${bar('min(420px,70%)', 18)}</div>${tabs}<div class="grid rhythm">${times(6, cardSk)}</div>`,
+    '': () => `<div class="home"><div class="home-main"><div class="stories"><div class="st-row">${times(6, `<div class="st">${bar('72px', 72, 'round')}${bar('52px', 10)}</div>`)}</div></div>${tabs}<div class="posts">${times(2, `<div class="post"><div class="sk-row bare">${bar('40px', 40, 'round')}<div>${bar('40%', 14)}${bar('55%', 12, 'sk-gap')}</div></div><i class="skel pc-media" style="--ratio:.8"></i>${bar('50%', 20, 'sk-gap')}</div>`)}</div></div>
+      <div class="side-col"><div class="sk-row bare">${bar('52px', 52, 'round')}<div>${bar('50%', 14)}${bar('35%', 12, 'sk-gap')}</div></div>${times(4, `<div class="sk-row bare">${bar('44px', 44, 'round')}<div>${bar('55%', 14)}${bar('40%', 12, 'sk-gap')}</div></div>`)}</div></div>`,
     process: () => `${head}<div class="mob-only sk-acts">${bar('100%', 44)}</div>${tabs}<div class="procs">${times(4, `<div class="sk-proc">${bar('160px', 200)}<div>${bar('70%', 20)}${bar('50%', 14, 'sk-gap')}${bar('60%', 14, 'sk-gap')}</div></div>`)}</div>`,
-    u: () => `<div class="sk-prof">${bar('96px', 96)}<div>${bar('min(260px,80%)', 30)}${bar('160px', 14, 'sk-gap')}</div></div>${bar('min(420px,90%)', 16)}${bar('min(520px,100%)', 16, 'sk-gap')}<div class="sk-acts">${bar('min(360px,80%)', 20)}</div>${tabs}<div class="works">${times(6, '<i class="skel card-img"></i>')}</div>`,
+    u: () => `<div class="sk-prof">${bar('96px', 96, 'round')}<div>${bar('min(260px,80%)', 30)}${bar('160px', 14, 'sk-gap')}</div></div>${bar('min(420px,90%)', 16)}${bar('min(520px,100%)', 16, 'sk-gap')}<div class="sk-acts">${bar('min(360px,80%)', 20)}</div>${tabs}<div class="works">${times(6, '<i class="skel card-img"></i>')}</div>`,
     p: () => `<div class="sk-post"><i class="skel"></i><div>${bar('60%', 40)}${bar('80%', 20, 'sk-gap')}${bar('50%', 14, 'sk-gap')}</div></div>`,
     saved: () => `${head}<div class="tiles">${times(8, '<i class="skel tile"></i>')}</div>`,
     market: () => `${head}${tabs}<div class="tiles">${times(8, '<i class="skel tile"></i>')}</div>`,

@@ -36,4 +36,13 @@ function make(id, w, mime, base64) {
   pending.set(k, job);
   return job;
 }
-module.exports = { WIDTHS, get, make, enabled: () => !!sharp };
+// Ширина ÷ высота с учётом поворота из EXIF. -1 — прочитать не удалось
+async function ratio(mime, buf) {
+  if (!sharp || !TYPES.includes(mime)) return -1;
+  try {
+    const { width, height, orientation } = await sharp(buf, { limitInputPixels: 50e6 }).metadata();
+    const k = orientation >= 5 ? height / width : width / height;
+    return Number.isFinite(k) && k > 0 ? Math.round(k * 1000) / 1000 : -1;
+  } catch { return -1; }
+}
+module.exports = { WIDTHS, get, make, ratio, enabled: () => !!sharp };

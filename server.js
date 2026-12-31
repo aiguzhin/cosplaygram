@@ -175,13 +175,24 @@ async function main() {
     const { mime, data } = checkImage(dataUri);
     perDay(ownerId, 'photo', 300, 'Сегодня вы загрузили уже много фото. Продолжить можно завтра');
     const id = newId();
+    const file = Buffer.from(data, 'base64');
+    const ratio = await thumbs.ratio(mime, file);
     let url = '';
     if (storage.enabled) {
-      try { url = await storage.upload(id, mime, Buffer.from(data, 'base64')); }
+      try { url = await storage.upload(id, mime, file); }
       catch (e) { console.error('Хранилище фото недоступно, сохраняю в базу:', e.message); }
     }
-    await q('INSERT INTO images (id, mime, data, owner_id, created_at, url) VALUES ($1,$2,$3,$4,$5,$6)', [id, mime, url ? '' : data, ownerId, now(), url]);
+    await q('INSERT INTO images (id, mime, data, owner_id, created_at, url, ratio) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, mime, url ? '' : data, ownerId, now(), url, ratio]);
     return id;
+  }
+  // Фото, загруженные до появления ratio: считаем пропорции один раз, понемногу, не мешая сайту
+  async function measureImages() {
+    if (!thumbs.enabled()) return;
+    for (;;) {
+      const rows = await q("SELECT id, mime, data FROM images WHERE ratio = 0 AND data <> '' AND id IN (SELECT image_id FROM post_images) LIMIT 5");
+      if (!rows.length) return;
+      for (const r of rows) await q('UPDATE images SET ratio = $2 WHERE id = $1', [r.id, await thumbs.ratio(r.mime, Buffer.from(r.data, 'base64'))]);
+    }
   }
   // Старые фото из базы постепенно переезжают во внешнее хранилище; ссылки /img/… продолжают работать
   async function moveImages() {
@@ -283,7 +294,7 @@ async function main() {
     const ids = rows.map((r) => r.id);
     // comments: 0 — все комментарии; иначе только последние: их выбирает база, а не сервер из полного списка
     const [slides, tracks, cms] = await Promise.all([
-      q('SELECT post_id, image_id, caption FROM post_images WHERE post_id = ANY($1) ORDER BY idx', [ids]),
+      q('SELECT pi.post_id, pi.image_id, pi.caption, i.ratio FROM post_images pi LEFT JOIN images i ON i.id = pi.image_id WHERE pi.post_id = ANY($1) ORDER BY pi.idx', [ids]),
       media.tracksFor(rows.map((r) => r.track_id)),
       q(`SELECT c.*, ${authorCols} FROM unnest($1::text[]) AS p(id)
            CROSS JOIN LATERAL (SELECT * FROM comments WHERE post_id = p.id
@@ -301,7 +312,7 @@ async function main() {
       // видео: файл, длина, звук ролика; трек — только пока он есть в каталоге (права могут отозвать)
       video: r.video_id ? { url: `/video/${r.video_id}`, duration: r.video_dur, sound: r.video_sound,
         track: tracks[r.track_id]?.active ? tracks[r.track_id] : null } : null, viewCount: r.view_count,
-      slides: (slidesOf.get(r.id) || []).map((s) => ({ image: imgUrl(s.image_id), caption: s.caption })),
+      slides: (slidesOf.get(r.id) || []).map((s) => ({ image: imgUrl(s.image_id), caption: s.caption, ratio: s.ratio > 0 ? s.ratio : 0 })),
       comments: (commentsOf.get(r.id) || []).map((c) => ({
         id: c.id, text: c.text, createdAt: c.created_at, authorId: c.author_id, author: userView(c, 'a_'),
       })),
@@ -2160,7 +2171,7 @@ ${link}
 
   app.listen(PORT, () => {
     console.log(`Cosplaygram запущен на порту ${PORT}${storage.enabled ? ', фото: ' + storage.kind : ''}`);
-    setTimeout(() => moveImages().catch((e) => console.error(e)), 3000);
+    setTimeout(() => moveImages().then(measureImages).catch((e) => console.error(e)), 3000);
   });
 }
 
