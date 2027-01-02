@@ -222,6 +222,9 @@ module.exports = function installSafety(ctx) {
       case 'reply': r = await pick("SELECT author_id AS uid, text, thread_id AS ref, created_at AS at FROM replies WHERE id = $1"); if (r) r.place = 'Ответ на форуме'; break;
       case 'user': r = await pick("SELECT id AS uid, concat_ws(E'\\n', name, specialty, bio) AS text, created_at AS at FROM users WHERE id = $1"); if (r) r.place = 'Профиль'; break;
       case 'event': r = await pick("SELECT author_id AS uid, concat_ws(E'\\n', title, note) AS text, id AS ref, created_at AS at FROM events WHERE id = $1"); if (r) r.place = 'Мероприятие'; break;
+      case 'story': r = await pick('SELECT author_id AS uid, image_id AS ref, created_at AS at FROM stories WHERE id = $1'); if (r) r.place = 'История'; break;
+      case 'listing': r = await pick("SELECT author_id AS uid, concat_ws(E'\\n', title, description) AS text, id AS ref, images, created_at AS at FROM listings WHERE id = $1"); if (r) r.place = 'Объявление'; break;
+      case 'place': r = await pick("SELECT author_id AS uid, concat_ws(E'\\n', name, description) AS text, id AS ref, photos, image_id, created_at AS at FROM places WHERE id = $1"); if (r) r.place = 'Локация'; break;
       default: r = null;
     }
     if (!r) throw new HttpError(404, 'Не нашли, на что жалоба. Возможно, это уже удалили.');
@@ -289,6 +292,8 @@ module.exports = function installSafety(ctx) {
     await logAction(req.user.id, 'resolve_report', { userId: r.target_user_id, type: r.target_type, id: r.target_id, category: r.category });
     res.json({ ok: true, outcome });
   }));
+  // фото удалённой записи тоже удаляются: по старой ссылке их не открыть
+  const dropImages = (ids) => q('DELETE FROM images WHERE id = ANY($1)', [[...new Set(ids.filter((x) => x && !String(x).startsWith('/')))]]);
   // Удаление чужого содержимого модератором (снимок сохраняется в журнале для обжалования)
   app.post('/api/admin/remove', auth, admin, wrap(async (req, res) => {
     const type = req.body.type, id = clean(req.body.id, 40);
@@ -302,10 +307,13 @@ module.exports = function installSafety(ctx) {
     else if (type === 'thread') await q('DELETE FROM threads WHERE id = $1', [id]);
     else if (type === 'reply') await q('DELETE FROM replies WHERE id = $1', [id]);
     else if (type === 'event') await q('DELETE FROM events WHERE id = $1', [id]);
+    else if (type === 'story') { await q('DELETE FROM stories WHERE id = $1', [id]); await dropImages([snap.ref]); }
+    else if (type === 'listing') { const r = await one('DELETE FROM listings WHERE id = $1 RETURNING images', [id]); await dropImages(parseJson(r?.images, [])); }
+    else if (type === 'place') { const r = await one('DELETE FROM places WHERE id = $1 RETURNING photos, image_id', [id]); await dropImages([r?.image_id, ...parseJson(r?.photos, []).map((x) => x.id)]); }
     else throw new HttpError(400, 'Это нельзя удалить отсюда');
     if (type === 'message') await q('DELETE FROM msg_reactions WHERE msg_id = $1', [id]);
     await logAction(req.user.id, 'remove', { userId: snap.uid, type, id, category, snapshot: snap });
-    if (snap.uid !== req.user.id) await systemNote(snap.uid, 'mod_removed');
+    if (snap.uid && snap.uid !== req.user.id) await systemNote(snap.uid, 'mod_removed');
     res.json({ ok: true });
   }));
   // Временный запрет писать: час, день или неделя

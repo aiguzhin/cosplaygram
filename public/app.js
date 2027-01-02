@@ -267,7 +267,7 @@ const userLink = (u) => `#/u/${encodeURIComponent(u?.username || '')}`;
 const isMod = (u) => ['admin', 'dev'].includes(u?.role);
 const ROLE_LABEL = { dev: 'Разработчик', admin: 'Модератор' };
 const vmark = (u) => (u?.verified || u?.role === 'dev' ? `<span class="vmark" title="Подтверждённый аккаунт" aria-label="Подтверждённый аккаунт">${ic.verified}</span>` : '') +
-  (u?.plan === 'pro' || u?.plan === 'max' ? `<span class="pmark ${u.plan}" title="Подписка «${u.plan === 'max' ? 'Макс' : 'Про'}»">${u.plan === 'max' ? 'Макс' : 'Про'}</span>` : '');
+  (u?.plan && u.plan !== 'free' ? `<span class="pmark ${u.plan === 'max' ? 'max' : 'pro'}" title="Подписка «${esc(planName(u.plan))}»">${esc(planName(u.plan))}</span>` : '');
 const rolePill = (u) => (ROLE_LABEL[u?.role] ? `<span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span>` : '');
 // Роль на сайте: каждый выбирает сам. Заказы принимают только мастера и фотографы
 const KINDS = {
@@ -318,7 +318,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=68" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=69" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -789,7 +789,7 @@ function renderChrome() {
   document.body.classList.toggle('signed', !!me || wait);
   // гостю разделы не показываем: всё внутри сайта — после входа
   $('#topNav').innerHTML = me || wait
-    ? NAV.map((n, i) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}${n.own && !NAV[i - 1].own ? ' own-first' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
+    ? NAV.filter((n) => !sectionOff(PAGE_SECTION[n.k])).map((n, i, list) => `<a href="${n.href}" class="${n.k === k ? 'active' : ''}${n.rail ? ' rail-only' : ''}${n.own && !list[i - 1].own ? ' own-first' : ''}"${n.k === k ? ' aria-current="page"' : ''}>${ic[n.icon]}<span>${n.label}</span>${n.count ? badge(n.count()) : ''}</a>`).join('')
       + `<button class="btn rail-only rail-create" data-act="create">${ic.plus}<span>Опубликовать</span></button>`
     : '';
   setHtml($('#headerActions'), wait ? '<span class="me-btn" aria-hidden="true"><i class="skel" style="width:32px;height:32px"></i></span>' : me
@@ -826,18 +826,18 @@ function openMenu() {
   <nav class="menu" aria-label="Меню профиля"><div class="grab mob-only"></div>
     <div class="mh">${ava(me, 44)}<div style="min-width:0"><b>${esc(me.name)}</b><span>@${esc(me.username)}</span></div></div>
     <a href="${userLink(me)}">${ic.user}Мой профиль</a>
-    <a href="#/orders">${ic.bag}Заказы</a>
+    ${sectionOff('orders') ? '' : `<a href="#/orders">${ic.bag}Заказы</a>`}
     <a href="#/saved">${ic.save}Сохранённое</a>
     <div class="sep mob-only"></div>
-    <a href="#/forum" class="mob-only">${ic.forum}Форум</a>
+    ${sectionOff('forum') ? '' : `<a href="#/forum" class="mob-only">${ic.forum}Форум</a>`}
     <a href="#/people" class="mob-only">${ic.users}Люди</a>
-    <a href="#/market" class="mob-only">${ic.tag}Барахолка и прокат</a>
-    <a href="#/places" class="mob-only">${ic.pin}Локации для съёмок</a>
+    ${sectionOff('market') ? '' : `<a href="#/market" class="mob-only">${ic.tag}Барахолка и прокат</a>`}
+    ${sectionOff('places') ? '' : `<a href="#/places" class="mob-only">${ic.pin}Локации для съёмок</a>`}
     <div class="sep"></div>
     <button class="mi" data-act="picker">${ic.palette}Выбор темы<span class="r notranslate" translate="no">${esc(charName(t))}</span></button>
     <a href="#/settings">${ic.gear}Настройки профиля</a>
     <a href="#/safety">${ic.shield}Безопасность и приватность</a>
-    <a href="#/plans">${ic.verified}Подписка: ${planOf(state.me).name}</a>
+    <a href="#/plans">${ic.verified}Подписка: ${esc(planName(me.plan))}</a>
     <button class="mi" data-act="lang">${ic.globe}Язык<span class="r notranslate" translate="no">${esc(CGLang.name(CGLang.current()))}</span></button>
     ${canInstall ? `<button class="mi" data-act="install">${ic.phone}Установить приложение</button>` : ''}
     ${isMod(me) ? `<a href="#/admin">${ic.shield}Админ-панель</a>` : ''}
@@ -883,6 +883,26 @@ function openLang() {
   if (!isMobile()) setTimeout(() => $('#lgQ', o)?.focus(), 80);
 }
 
+// Объявление от администрации (админ-панель → «Сайт»). Закрытое больше не показываем, пока не сменится текст
+function renderNotice() {
+  const n = state.site?.notice, old = $('#siteBar');
+  let hidden = '';
+  try { hidden = localStorage.getItem('cg-notice') || ''; } catch { /* память браузера закрыта — покажем ещё раз */ }
+  if (!n || hidden === n.id) return old?.remove();
+  if (old?.dataset.id === n.id) return;
+  old?.remove();
+  const bar = document.createElement('div');
+  bar.id = 'siteBar';
+  bar.className = 'mt-bar site-bar';
+  bar.dataset.id = n.id;
+  bar.setAttribute('role', 'note');
+  bar.innerHTML = `<span>${esc(n.text)}${n.link ? ` <a class="link" href="${esc(n.link)}"${n.link.startsWith('#') ? '' : ' target="_blank" rel="noopener"'}>${esc(n.linkText || 'Подробнее')}</a>` : ''}</span><button type="button" class="iconbtn" aria-label="Закрыть объявление">${ic.close}</button>`;
+  $('#view').before(bar);
+  $('button', bar).onclick = () => { try { localStorage.setItem('cg-notice', n.id); } catch { /* закроется до перезагрузки */ } bar.remove(); };
+}
+// Раздел закрыт администрацией: в меню его нет, по прямой ссылке — объяснение
+const sectionOff = (k) => !isMod(state.me) && !!state.site?.off?.includes(k);
+const PAGE_SECTION = { forum: 'forum', market: 'market', places: 'places', chat: 'chat', orders: 'orders' };
 // Полоса над страницей, когда включён машинный перевод: что переведено и как вернуть оригинал
 function renderMtNotice() {
   if ($('#mtBar')) return;
@@ -1257,17 +1277,21 @@ async function refreshMe() {
   try {
     const r = await api('/me', { keep: true });
     state.me = r.user;
+    state.site = r.site || state.site;
     state.meUnknown = false;
     state.unread = r.unread || 0;
     state.unreadDm = r.unreadDm || 0;
     state.requests = r.requests || 0;
   } catch (e) { state.meError = e; } // связи нет: это не «гость», вход не показываем
   renderChrome();
+  renderNotice();
 }
 async function refreshBadges() {
   try {
     const r = await api('/me', { keep: true });
-    const changed = r.unread !== state.unread || r.unreadDm !== state.unreadDm || (r.requests || 0) !== state.requests;
+    const site = JSON.stringify(r.site) !== JSON.stringify(state.site);
+    if (site) { state.site = r.site; renderNotice(); }
+    const changed = site || r.unread !== state.unread || r.unreadDm !== state.unreadDm || (r.requests || 0) !== state.requests;
     state.unread = r.unread || 0;
     state.unreadDm = r.unreadDm || 0;
     state.requests = r.requests || 0;
@@ -2674,6 +2698,9 @@ async function pageNotifications() {
       // уведомления от Cosplaygram: безопасность аккаунта и решения модераторов
       if (SYS_NOTES[n.type]) return `<a class="item sys-note" href="${n.type.startsWith('sec_link') || n.type === 'sec_unlinked' ? '#/settings' : '#/safety'}"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.shield}</span>
         <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>Cosplaygram</b> ${SYS_NOTES[n.type]}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
+      // новость от администрации для всех участников
+      if (n.type === 'news') return `<div class="item sys-note"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.bell}</span>
+        <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>Cosplaygram</b> ${esc(n.note)}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></div>`;
       // новости мероприятия, за которым человек попросил следить
       if (n.type === 'event') return `<a class="item" href="${n.eventTitle ? '#/events/' + n.eventId : '#/events'}"><span class="ava sys" style="--s:42px" aria-hidden="true">${ic.calendar}</span>
         <span style="min-width:0" class="${n.read ? '' : 'unread'}"><b>${esc(n.eventTitle || 'Мероприятие')}</b>: ${eventNewsText(n.note) || 'есть изменения'}<span class="meta" style="display:block">${ago(n.createdAt)}</span></span><span></span></a>`;
@@ -3418,7 +3445,7 @@ async function pageSettings() {
       <p class="muted" style="margin-bottom:10px">Кто видит профиль и может писать, показывать ли город, заблокированные, жалобы, решения модераторов и сеансы входа.</p>
       <a class="btn" href="#/safety">${ic.shield}Открыть</a></section>
     <section class="section"><h2 style="margin-bottom:6px">Подписка</h2>
-      <p class="muted" style="margin-bottom:10px">Сейчас: <b style="color:var(--ink)">${planOf(u).name}</b>. Про и Макс — значок у имени, статистика и больше заметности для мастеров.</p>
+      <p class="muted" style="margin-bottom:10px">Сейчас: <b style="color:var(--ink)">${esc(planName(u.plan))}</b>. Про и Макс — значок у имени, статистика и больше заметности для мастеров.</p>
       <a class="btn" href="#/plans">Сравнить подписки</a></section>
     <section class="section"><h2 style="margin-bottom:6px">Почта</h2>
       <p class="muted" style="margin-bottom:10px">По почте и паролю можно входить в Cosplaygram. Другие участники её не видят.</p>
@@ -3532,141 +3559,20 @@ async function pageSettings() {
   };
 }
 
-/* ================= модерация ================= */
-async function pageAdmin() {
+/* ================= админ-панель ================= */
+// Код панели (admin.js) нужен только администрации, поэтому загружается при первом открытии раздела
+let adminCode = null;
+const loadAdmin = () => (adminCode ??= new Promise((ok, no) => {
+  const el = document.createElement('script');
+  el.src = '/admin.js?v=69';
+  el.onload = ok;
+  el.onerror = () => { adminCode = null; el.remove(); no(new Error('Админ-панель не загрузилась. Проверьте связь и нажмите «Повторить».')); };
+  document.head.append(el);
+}));
+async function openAdmin(params) {
   if (!isMod(state.me)) { view().innerHTML = '<div class="empty"><h2>Раздел только для администрации</h2></div>'; return; }
-  const dev = state.me.role === 'dev';
-  const { stats } = await api('/admin/reports');
-  view().innerHTML = `<div class="narrow"><div class="page-head"><div><h1>Админ-панель</h1><p class="muted">Вы: ${ROLE_LABEL[state.me.role]}. Участники, галочки, жалобы и фото персонажей.</p></div></div>
-    <div class="tiles-stats"><div><b class="num">${stats.users}</b><span class="small muted">участников</span></div><div><b class="num">${stats.posts}</b><span class="small muted">публикаций</span></div>
-      <div><b class="num">${stats.threads}</b><span class="small muted">тем</span></div><div><b class="num">${stats.messages}</b><span class="small muted">сообщений в чате</span></div><div><b class="num">${stats.appeals}</b><span class="small muted">обжалований</span></div></div>
-    ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Подозрительные входы</h2><p class="muted small" style="margin-bottom:10px">Подбор паролей, входы администрации с новых устройств, сброс паролей. Хранится 30 дней.</p>
-      <div class="list" id="secL"><div class="skel" style="height:60px"></div></div></section>
-    <section class="section"><h2 style="margin-bottom:6px">Резервная копия</h2><p class="muted small" style="margin-bottom:10px">Профили, публикации, форум, мероприятия и заказы одним файлом. Без паролей, фото и личных переписок: полная копия базы каждую ночь сохраняется на сервере.</p>
-      <button class="btn" type="button" id="bkGo">${ic.save}Скачать копию</button></section>` : ''}
-    ${dev ? `<section class="section"><h2 style="margin-bottom:6px">Вход через Google и Telegram</h2>
-      <p class="muted small" style="margin-bottom:10px">Кнопки «Продолжить с Google» и «Войти через Telegram» появятся на сайте, как только здесь будут ключи.</p>
-      <div id="authAdm"><div class="skel" style="height:90px"></div></div></section>` : ''}
-    <section class="section"><h2 style="margin-bottom:8px">Участники</h2>
-      <input class="input" id="auQ" type="search" placeholder="Ник или имя" aria-label="Найти участника" style="margin-bottom:8px">
-      <div class="list" id="auL"><div class="skel" style="height:120px"></div></div></section>
-    <div id="modQ" class="section"><div class="skel" style="height:120px"></div></div>
-    <section class="section"><h2 style="margin-bottom:6px">Персонажи от участников</h2><p class="muted small" style="margin-bottom:12px">Свои персонажи, которых участники предложили в общий каталог. После одобрения появятся у всех в выборе стиля.</p>
-      <div class="list" id="adThemes"><div class="skel" style="height:80px"></div></div></section>
-    <section class="section"><h2 style="margin-bottom:6px">Каталог музыки для видео</h2><div id="adTracks"><div class="skel" style="height:80px"></div></div></section>
-    <section class="section"><h2>Обложки персонажей</h2><p class="muted small" style="margin:6px 0 12px">Фото на карточке персонажа. Подходит только фото косплея, на которое есть права: своё, с письменного разрешения автора или под свободной лицензией. Официальные арты, кадры и скриншоты не принимаются. Без автора, лицензии и ссылки на источник обложка не показывается.</p>
-      <div class="char-grid" id="adChars"></div><input type="file" id="adFile" accept="image/*" hidden></section>
-  </div>`;
-  bindCards(view());
-  adminTracks($('#adTracks'));
-  const drawUsers = (users) => {
-    $('#auL').innerHTML = users.map((u) => {
-      const locked = u.role === 'dev' && !dev, self = u.id === state.me.id;
-      return `<div class="item adm-u">${ava(u, 40)}<span style="min-width:0"><a href="${userLink(u)}"><b>${esc(u.name)}</b>${vmark(u)}</a> ${rolePill(u)}
-        <span class="meta" style="display:block">@${esc(u.username)} · ${u.posts} ${plural(u.posts, 'работа', 'работы', 'работ')}${place(u) ? ' · ' + place(u) : ''}</span>
-        <span class="adm-acts">${locked ? '' : `<button class="btn sm ${u.verified ? '' : 'primary'}" data-ver="${u.id}" data-v="${u.verified ? 0 : 1}">${u.verified ? 'Снять галочку' : '✓ Дать галочку'}</button>`}
-          ${locked ? '' : `<select class="input sm" data-uplan="${u.id}" aria-label="Подписка">${PLANS.map((p) => `<option value="${p.id}" ${(u.plan || 'free') === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}</select>`}
-          ${dev && !self ? `<select class="input sm" data-role="${u.id}" aria-label="Роль">${[['user', 'Участник'], ['admin', 'Модератор'], ['dev', 'Разработчик']].map(([k, n]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
-          ${dev && u.role !== 'dev' ? `<button class="btn sm ghost" data-rlink="${u.id}">Ссылка для пароля</button>` : ''}
-          ${!self && u.role !== 'dev' && (dev || u.role !== 'admin') ? `<button class="btn sm ghost danger" data-delu="${u.id}">${ic.trash}Удалить</button>` : ''}</span></span></div>`;
-    }).join('') || '<div class="empty"><p>Никого не нашли.</p></div>';
-    $$('[data-rlink]').forEach((b) => (b.onclick = () => adminResetLink(users.find((u) => u.id === b.dataset.rlink)).catch((e) => toast(e.message))));
-    $$('[data-ver]').forEach((b) => (b.onclick = async () => { try { await api('/admin/users/' + b.dataset.ver, { body: { verified: b.dataset.v === '1' } }); toast(b.dataset.v === '1' ? 'Галочка выдана' : 'Галочка снята'); loadUsers(); } catch (e) { toast(e.message); } }));
-    $$('[data-uplan]').forEach((sel) => (sel.onchange = async () => { try { await api('/admin/users/' + sel.dataset.uplan, { body: { plan: sel.value } }); toast('Подписка изменена'); loadUsers(); } catch (e) { toast(e.message); } }));
-    $$('[data-role]').forEach((sel) => (sel.onchange = async () => { try { await api('/admin/users/' + sel.dataset.role, { body: { role: sel.value } }); toast('Роль изменена'); loadUsers(); } catch (e) { toast(e.message); } }));
-    $$('[data-delu]').forEach((b) => (b.onclick = confirmTwice(async () => { try { await api('/admin/users/' + b.dataset.delu, { method: 'DELETE' }); toast('Аккаунт удалён'); loadUsers(); } catch (e) { toast(e.message); } }, 'Нажмите ещё раз: аккаунт и все его публикации удалятся')));
-  };
-  // Ключи входа через Google и Telegram
-  const drawAuth = (a) => {
-    const box = $('#authAdm');
-    if (!box) return;
-    const n = (k) => (a.counts?.[k] ? ` · привязано профилей: ${a.counts[k]}` : '');
-    box.innerHTML = `<form class="form" id="auF">
-      <div class="field"><label for="ak-g">Google — Client ID ${a.google ? '<span class="pill">включён</span>' : ''}</label>
-        <input class="input" id="ak-g" name="google" value="${esc(a.google || '')}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="1234567890-abc….apps.googleusercontent.com">
-        <p class="hint">Google Cloud → APIs &amp; Services → Credentials → OAuth client ID (Web application). В «Authorized JavaScript origins» добавьте ${esc(location.origin)}${n('google')}</p></div>
-      <div class="field"><label for="ak-t">Telegram — токен бота ${a.telegramToken ? `<span class="pill">включён · @${esc(a.telegramBot)}</span>` : ''}</label>
-        <input class="input" id="ak-t" name="telegramToken" type="password" autocomplete="off" spellcheck="false" placeholder="${a.telegramToken ? 'Сохранён. Вставьте новый, чтобы заменить' : '1234567890:AAH…'}">
-        <p class="hint">В Telegram: @BotFather → /newbot → скопируйте токен сюда. Потом там же /setdomain → выберите бота → ${esc(location.hostname)}${n('telegram')}</p></div>
-      <fieldset class="socials-f stack"><legend class="label">Письма со ссылкой для сброса пароля ${a.mail ? '<span class="pill">включены</span>' : ''}</legend>
-        <p class="hint">Нужен почтовый ящик, лучше на своём домене. Данные вводите только здесь и сами. Почтовая служба увидит адреса людей, которым уходят письма. Пока ящика нет, ссылку создаёт разработчик в списке участников.</p>
-        <div class="row"><div class="field"><label for="ak-h">Почтовый сервер</label><input class="input" id="ak-h" name="smtpHost" value="${esc(a.smtpHost || '')}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="smtp.mail.ru:465"></div>
-          <div class="field"><label for="ak-u">Адрес ящика</label><input class="input" id="ak-u" name="smtpUser" value="${esc(a.smtpUser || '')}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="help@cosplaygram.com"></div></div>
-        <div class="field"><label for="ak-p">Пароль для приложений</label><input class="input" id="ak-p" name="smtpPass" type="password" autocomplete="off" placeholder="${a.smtpHost ? 'Сохранён. Вставьте новый, чтобы заменить' : ''}"></div></fieldset>
-      <p class="hint" id="auR" role="status"></p>
-      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" style="align-self:flex-start">Сохранить</button>
-        ${a.google ? '<button type="button" class="btn ghost danger" data-aoff="google">Выключить Google</button>' : ''}
-        ${a.telegramToken ? '<button type="button" class="btn ghost danger" data-aoff="telegram">Выключить Telegram</button>' : ''}
-        ${a.smtpHost ? '<button type="button" class="btn ghost danger" data-aoff="mail">Выключить письма</button>' : ''}</div></form>`;
-    const save = async (body) => {
-      const out = $('#auR');
-      out.textContent = 'Сохраняю…';
-      try {
-        const r = await api('/admin/auth', { body });
-        providersP = null;
-        drawAuth({ ...a, ...r });
-        toast('Сохранено');
-      } catch (x) { out.textContent = x.message; }
-    };
-    $('#auF').onsubmit = (e) => { e.preventDefault(); save(Object.fromEntries(new FormData(e.target))); };
-    $$('[data-aoff]').forEach((b) => (b.onclick = confirmTwice(() => save({ clear: b.dataset.aoff }), 'Нажмите ещё раз — кнопка пропадёт с сайта')));
-  };
-  const loadAdThemes = async () => {
-    const { themes } = await api('/admin/themes');
-    for (const x of themes) CG.add({ ...x, mine: x.mine });
-    $('#adThemes').innerHTML = themes.map((x) => `<div class="item adm-u"><span class="tm-mini" style="${CG.styleAttr(CG.get(x.id))}">${x.photo ? `<img src="${esc(x.photo)}" alt="">` : ''}</span>
-      <span style="min-width:0"><b>${esc(x.name)}</b> <span class="pill ${x.status === 'public' ? 'accent' : ''}">${T_STATUS[x.status]}</span>
-        <span class="meta" style="display:block">${esc(x.from || '')}${x.cat ? ' · ' + CG.CATS[x.cat] : ''} · косплей @${esc(x.by)}</span>
-        <span class="adm-acts">${x.status === 'pending' ? `<button class="btn sm primary" data-tok="${x.id}">Одобрить</button><button class="btn sm ghost" data-tno="${x.id}">Отклонить</button>` : `<button class="btn sm ghost" data-tno="${x.id}">Убрать из каталога</button>`}
-          ${x.photo ? `<a class="btn sm ghost" href="${esc(x.photo)}" target="_blank" rel="noopener">Фото</a>` : ''}</span></span></div>`).join('') || '<div class="empty"><p>Пока никто не предлагал.</p></div>';
-    $$('[data-tok]').forEach((b) => (b.onclick = async () => { try { await api('/admin/themes/' + b.dataset.tok, { body: { status: 'public' } }); toast('Персонаж в каталоге'); loadAdThemes(); } catch (e) { toast(e.message); } }));
-    $$('[data-tno]').forEach((b) => (b.onclick = async () => { try { await api('/admin/themes/' + b.dataset.tno, { body: { status: 'rejected' } }); toast('Отклонено'); loadAdThemes(); } catch (e) { toast(e.message); } }));
-  };
-  loadAdThemes().catch(() => {});
-  if (dev) {
-    drawSecurityLog($('#secL')).catch((e) => { if ($('#secL')) $('#secL').textContent = e.message; });
-    $('#bkGo').onclick = () => adminBackup().catch((e) => toast(e.message));
-  }
-  if (dev) api('/admin/auth').then(drawAuth).catch((x) => { const b = $('#authAdm'); if (b) b.textContent = x.message; });
-  let tq;
-  const loadUsers = async () => drawUsers((await api('/admin/users?q=' + encodeURIComponent($('#auQ').value.trim()))).users);
-  $('#auQ').oninput = () => { clearTimeout(tq); tq = setTimeout(loadUsers, 250); };
-  loadUsers();
-  adminSafety($('#modQ')).catch((e) => { $('#modQ').textContent = e.message; });
-  await loadChars(true);
-  let target = null;
-  const drawAd = () => {
-    $('#adChars').innerHTML = CG.THEMES.filter((t) => t.cat).map((t) => `<div class="stack" style="gap:6px">${charCard(t, false)}
-      <div class="row" style="gap:6px"><button class="btn sm" data-up="${t.id}">${ic.image}Фото</button>${charData.site[t.id]?.cover ? `<button class="btn sm ghost danger" data-rmc="${t.id}" aria-label="Убрать обложку">${ic.trash}</button>` : ''}</div></div>`).join('');
-    $$('[data-up]').forEach((b) => (b.onclick = () => { target = b.dataset.up; $('#adFile').click(); }));
-    $$('[data-rmc]').forEach((b) => (b.onclick = async () => { await api(`/admin/characters/${b.dataset.rmc}/photo`, { method: 'DELETE' }); await loadChars(true); drawAd(); toast('Обложка убрана'); }));
-  };
-  drawAd();
-  // Перед загрузкой обложки модератор подтверждает происхождение фото
-  $('#adFile').onchange = (e) => {
-    const file = e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    const t = CG.get(target);
-    const o = openOverlay(sheet(`Обложка: ${t.name}`, `<form id="cvMeta" class="stack">
-      <label class="check"><input type="checkbox" name="cosplay" required> Это фото косплея, а не официальный арт, кадр или скриншот</label>
-      <div class="field"><label for="cvA">Автор фото</label><input class="input" id="cvA" name="author" required maxlength="120"></div>
-      <div class="field"><label for="cvL">Лицензия или разрешение</label><input class="input" id="cvL" name="license" required maxlength="60" placeholder="CC BY-SA 4.0 или «С разрешения автора»"></div>
-      <div class="field"><label for="cvS">Ссылка на источник или разрешение</label><input class="input" id="cvS" name="sourceUrl" type="url" required placeholder="https://"></div>
-      <button class="btn primary block" type="submit">Загрузить обложку</button></form>`));
-    $('#cvMeta', o).onsubmit = async (ev) => {
-      ev.preventDefault();
-      const f = new FormData(ev.target);
-      try {
-        const image = await readImage(file, 900);
-        await api(`/admin/characters/${target}/photo`, { body: { image, kind: f.get('cosplay') ? 'cosplay' : '', author: f.get('author'), license: f.get('license'), sourceUrl: f.get('sourceUrl') } });
-        closeOverlay();
-        await loadChars(true);
-        drawAd();
-        toast('Обложка загружена');
-      } catch (err) { toast(err.message); }
-    };
-  };
+  await loadAdmin();
+  return pageAdmin(params);
 }
 
 /* ================= авторы фото ================= */
@@ -3718,18 +3624,14 @@ function openPhotoReport(charId) {
 }
 
 /* ================= подписки ================= */
-// Подписки. Онлайн-оплаты пока нет: честно показываем, что работает сейчас, а что появится с её запуском.
-// now — уже работает; later — будет только после запуска оплаты. Цены — предварительные.
-// Кнопку оплаты добавим вместе с платёжной системой: цена в ней должна совпадать с суммой в счёте.
-const PLANS = [
-  { id: 'free', name: 'Бесплатный', price: 0, tag: 'Для всех. Работает сейчас',
-    now: ['Лента, публикации, истории и процесс по шагам', `${CG.THEMES.filter((t) => t.cat && !t.custom).length} персонажей в каталоге, 2 стиля Cosplaygram и свой стиль по фото косплея`, 'Мероприятия, форум, чаты и личные сообщения', 'Заказы и до 20 услуг для мастеров и фотографов'], later: [] },
-  { id: 'pro', name: 'Про', price: 1990, tag: 'Для активных косплееров и мастеров',
-    now: ['Значок «Про» рядом с именем (сейчас включает модератор)'], later: ['Статистика просмотров профиля и работ', 'Выше в поиске мастеров'] },
-  { id: 'max', name: 'Макс', price: 4990, tag: 'Для мастеров, которые живут заказами',
-    now: ['Значок «Макс» рядом с именем (сейчас включает модератор)'], later: ['Первые места в поиске мастеров', 'Работа на главной раз в неделю', 'Приоритетная поддержка'] },
-];
-const planOf = (u) => PLANS.find((x) => x.id === (u?.plan || 'free')) || PLANS[0];
+// Подписки. Тарифы приходят с сервера: их меняют в админ-панели. Онлайн-оплаты пока нет — честно показываем,
+// что работает сейчас (now), а что появится с её запуском (later). Кнопку оплаты добавим вместе с платёжным сервисом.
+const FREE_PLAN = { id: 'free', name: 'Бесплатный', price: 0, period: 'month', tag: '', now: [], later: [] };
+const plansList = () => (state.site?.plans?.length ? state.site.plans : [FREE_PLAN]);
+const planName = (id) => state.site?.planNames?.[id] || (id === 'free' || !id ? FREE_PLAN.name : 'Подписка');
+const dateLong = (ts) => new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
+const PERIOD_NAME = { month: 'в месяц', year: 'в год', once: 'один раз' };
+const planLine = (t) => esc(t).replace('{персонажей}', CG.THEMES.filter((x) => x.cat && !x.custom).length);
 const tenge = (n) => n.toLocaleString('ru-RU').replace(/\u00a0|,/g, ' ') + ' ₸';
 function planAction(p, cur) {
   if (cur === p.id) return '<p class="plan-state" role="status">Ваша подписка</p>';
@@ -3737,15 +3639,17 @@ function planAction(p, cur) {
   return '<p class="plan-state soon">Скоро. Оплата ещё не запущена, купить подписку пока нельзя.</p>';
 }
 function pagePlans() {
-  const cur = state.me ? planOf(state.me).id : null;
+  const cur = state.me ? state.me.plan || 'free' : null;
+  const until = state.me?.planUntil;
+  const paid = plansList().filter((p) => p.id !== 'free').map((p) => `«${esc(p.name)}»`);
   view().innerHTML = `<div class="plans-page"><div class="page-head"><div><h1>Подписки</h1>
-    <p class="muted">Всё, что есть на Cosplaygram сейчас, бесплатно. Платные подписки «Про» и «Макс» появятся, когда запустим онлайн-оплату.</p></div></div>
-    <div class="plans">${PLANS.map((p) => `<article class="plan ${p.id}${cur === p.id ? ' cur' : ''}" aria-labelledby="pl-${p.id}">
-      <div class="plan-h"><h2 id="pl-${p.id}">${p.name}</h2><p class="muted small">${p.tag}</p></div>
-      <p class="plan-p"><b class="num">${p.price ? tenge(p.price) : '0 ₸'}</b><span class="muted">${p.price ? ' в месяц, цена предварительная' : ' навсегда'}</span></p>
-      ${p.now.length ? `<h3 class="plan-sub">${p.id === 'free' ? 'Что входит' : 'Работает сейчас'}</h3><ul>${p.now.map((f) => `<li>${ic.check}<span>${f}</span></li>`).join('')}</ul>` : ''}
-      ${p.later.length ? `<h3 class="plan-sub">Появится с запуском оплаты</h3><ul class="later">${p.later.map((f) => `<li><span class="dash" aria-hidden="true">—</span><span>${f}</span></li>`).join('')}</ul>` : ''}
-      ${planAction(p, cur)}
+    <p class="muted">Всё, что есть на Cosplaygram сейчас, бесплатно.${paid.length ? ` Платные подписки ${paid.join(', ')} появятся, когда запустим онлайн-оплату.` : ''}</p></div></div>
+    <div class="plans">${plansList().map((p) => `<article class="plan ${p.id} ${cur === p.id ? 'cur' : ''}" aria-labelledby="pl-${p.id}">
+      <div class="plan-h"><h2 id="pl-${p.id}">${esc(p.name)}</h2><p class="muted small">${esc(p.tag)}</p></div>
+      <p class="plan-p"><b class="num">${p.price ? tenge(p.price) : '0 ₸'}</b><span class="muted">${p.price ? ` ${PERIOD_NAME[p.period]}, цена предварительная` : ' навсегда'}</span></p>
+      ${p.now.length ? `<h3 class="plan-sub">${p.id === 'free' ? 'Что входит' : 'Работает сейчас'}</h3><ul>${p.now.map((f) => `<li>${ic.check}<span>${planLine(f)}</span></li>`).join('')}</ul>` : ''}
+      ${p.later.length ? `<h3 class="plan-sub">Появится с запуском оплаты</h3><ul class="later">${p.later.map((f) => `<li><span class="dash" aria-hidden="true">—</span><span>${planLine(f)}</span></li>`).join('')}</ul>` : ''}
+      ${cur === p.id && until ? `<p class="plan-state" role="status">Ваша подписка, действует до ${dateLong(until)}</p>` : planAction(p, cur)}
     </article>`).join('')}</div>
     <section class="plans-note"><h2>Перед запуском оплаты</h2>
       <p class="muted">Покажем окончательную цену в тенге, период списания, автопродление и как его отключить, правила отмены и возврата. Деньги не будут списываться без вашего подтверждения.</p></section></div>`;
@@ -3831,8 +3735,9 @@ async function draw() {
     if (!auth && next) history.replaceState(history.state, '', '#/login?next=' + encodeURIComponent(next));
     state.authNext = next;
     document.body.classList.add('welcome');
+    const shut = parts[0] === 'register' && state.site?.signup === false;
     await pageWelcome(parts[0] === 'register' ? 'register' : 'login',
-      { mail: params.get('by') === 'mail', notice: next ? 'Эта страница доступна после входа. Войдите или зарегистрируйтесь — потом откроем её.' : '' });
+      { mail: params.get('by') === 'mail', notice: shut ? 'Регистрация временно закрыта. Если у вас уже есть профиль, просто войдите.' : next ? 'Эта страница доступна после входа. Войдите или зарегистрируйтесь — потом откроем её.' : '' });
     document.title = parts[0] === 'register' ? 'Регистрация — Cosplaygram' : 'Вход — Cosplaygram';
     return;
   }
@@ -3843,12 +3748,12 @@ async function draw() {
     u: () => pageProfile(decodeURIComponent(parts[1] || '')), p: () => pagePost(parts[1]), saved: pageSaved, settings: pageSettings,
     notifications: pageNotifications, messages: () => pageMessages(parts[1] ? decodeURIComponent(parts[1]) : '', params),
     forum: () => (parts[1] ? pageThread(parts[1]) : pageForum(params)), events: () => (parts[1] ? pageEvent(parts[1]) : pageEvents(params)), e: () => pageEvent(parts[1]),
-    places: () => (parts[1] ? pagePlace(parts[1]) : pagePlaces(params)), market: () => (parts[1] ? pageListing(parts[1]) : pageMarket(params)), chat: () => pageChat(params), admin: pageAdmin, orders: () => pageOrders(params), safety: pageSafety,
+    places: () => (parts[1] ? pagePlace(parts[1]) : pagePlaces(params)), market: () => (parts[1] ? pageListing(parts[1]) : pageMarket(params)), chat: () => pageChat(params), admin: () => openAdmin(params), orders: () => pageOrders(params), safety: pageSafety,
   };
-  const fn = pages[parts[0] || ''];
+  const fn = sectionOff(PAGE_SECTION[parts[0]]) ? () => { view().innerHTML = '<div class="empty"><h2>Раздел временно закрыт</h2><p>Администрация закрыла его на время. Остальной сайт работает.</p><a class="btn" href="#/">На главную</a></div>'; } : pages[parts[0] || ''];
   if (fn) { await fn(); afterRender(parts[0] || 'feed'); }
   else view().innerHTML = '<div class="empty"><h2>Такой страницы нет</h2><p>Проверьте адрес или вернитесь в ленту.</p><a class="btn" href="#/">В ленту</a></div>';
-  const titles = { places: 'Локации для съёмок', market: params.get('k') === 'rent' ? 'Прокат' : 'Барахолка', orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Сообщения', admin: 'Модерация', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
+  const titles = { places: 'Локации для съёмок', market: params.get('k') === 'rent' ? 'Прокат' : 'Барахолка', orders: 'Заказы', process: 'Мастерская', search: 'Поиск', people: 'Люди', saved: 'Сохранённое', settings: 'Настройки', notifications: 'Уведомления', messages: 'Сообщения', forum: 'Форум', events: 'Мероприятия', chat: 'Сообщения', admin: 'Админ-панель', safety: 'Безопасность', p: 'Публикация', u: '@' + decodeURIComponent(parts[1] || '') };
   document.title = parts[0] ? `${titles[parts[0]] || ''} — Cosplaygram` : 'Cosplaygram';
 }
 

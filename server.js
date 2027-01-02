@@ -11,6 +11,7 @@ const installSafety = require('./safety');
 const thumbs = require('./thumbs');
 const installMedia = require('./media');
 const installCatalog = require('./catalog');
+const installAdmin = require('./admin');
 const { sha256, sidOf, openRange, parseJson, parseList, groupBy } = require('./util');
 const security = require('./security');
 const createMail = require('./mail');
@@ -266,7 +267,7 @@ async function main() {
       id: g('id'), username: g('username'), name: g('name'), city: g('city_visible') === false ? '' : g('city'), specialty: open ? g('specialty') : '',
       bio: open ? g('bio') : '', avatar: imgUrl(g('avatar_id')), cover: open ? imgUrl(g('cover_id')) : null, color: g('color'), role: g('role'), demo: g('demo'),
       createdAt: g('created_at'), theme: g('theme') || '', country: g('country') || '', verified: !!g('verified'),
-      kind, ordersOpen: !!g('orders_open') && SELLERS.includes(kind), plan: ['pro', 'max'].includes(g('plan')) ? g('plan') : 'free',
+      kind, ordersOpen: !!g('orders_open') && SELLERS.includes(kind), plan: site.planIds().includes(g('plan')) ? g('plan') : 'free',
       socials: open ? parseJson(g('socials'), {}) : {},
     };
   };
@@ -333,6 +334,7 @@ async function main() {
 
   // ---------- приложение ----------
   let safety; // блокировки, приватность и модерация (safety.js) — подключаются ниже, после проверки входа
+  let site; // тарифы, объявление и закрытые разделы (admin.js)
   let media; // видео о создании косплея, музыка, просмотры и хэштеги (media.js)
   const app = express();
   app.set('trust proxy', 1);
@@ -475,6 +477,7 @@ async function main() {
     next(ok ? undefined : Object.assign(new HttpError(403, 'Подтвердите, что это вы: введите свой пароль'), { code: 'confirm' }));
   };
   safety = installSafety({ app, q, one, auth, admin, wrap, HttpError, newId, now, clean, userView, userCols, authorCols, tooMany, remember, removePost: (id) => removePost(id) });
+  site = installAdmin({ app, q, one, auth, admin, dev, confirmed, isAdmin, wrap, HttpError, newId, now, clean, updateRow, userView, userCols, authorCols, imgUrl, safeHttpUrl, settings, setSetting, safety, tooMany, remember });
   media = installMedia({ app, express, q, one, auth, admin, wrap, HttpError, newId, now, clean, storage, safeHttpUrl, isMedia: security.isMedia, visiblePost: (req) => visiblePost(req) });
   installCatalog({ app, q, one, insertRow, updateRow, auth, isAdmin, wrap, HttpError, newId, now, clean, userView, authorCols, saveImage, imgUrl, safeHttpUrl, safety, COUNTRIES });
 
@@ -493,8 +496,8 @@ async function main() {
   }
   // Свой профиль: публичные поля + приватные настройки (город, кто может писать, ограничения)
   const meView = async (id) => {
-    const r = await one(`SELECT ${userCols}, ${safety.PRIVATE_COLS} FROM users u WHERE u.id = $1`, [id]);
-    return { ...userView(r, '', true), ...(await safety.privateView(id, r)) };
+    const r = await one(`SELECT ${userCols}, u.plan_until, ${safety.PRIVATE_COLS} FROM users u WHERE u.id = $1`, [id]);
+    return { ...userView(r, '', true), planUntil: r.plan_until || 0, ...(await safety.privateView(id, r)) };
   };
 
   // ----- аккаунт -----
@@ -514,6 +517,8 @@ async function main() {
   const assertUsername = (name) => { if (!/^[a-z0-9_.]{3,30}$/.test(name)) throw new HttpError(400, 'Ник: от 3 до 30 символов — латиница, цифры, точка или _'); };
   const assertUsernameFree = async (name) => { if (await one('SELECT 1 FROM users WHERE username = $1', [name])) throw new HttpError(409, 'Этот ник уже занят'); };
   // Создаёт профиль и возвращает его id. Первый участник становится модератором; own — ник, имя, пароль и почта
+  // Регистрацию закрывает разработчик в админ-панели; вход для тех, кто уже зарегистрирован, работает
+  const assertSignupOpen = () => { if (!site.signupOpen()) throw new HttpError(403, 'Регистрация временно закрыта. Если у вас уже есть профиль, просто войдите.'); };
   async function createUser(body, own) {
     const { n } = await one('SELECT count(*)::int AS n FROM users WHERE demo = FALSE');
     if (n > 0 && RESERVED.has(own.username)) throw new HttpError(409, 'Этот ник уже занят');
@@ -525,6 +530,7 @@ async function main() {
   }
 
   app.post('/api/register', wrap(async (req, res) => {
+    assertSignupOpen();
     assertRegLimit(req);
     const username = clean(req.body.username, 30).toLowerCase();
     const password = String(req.body.password || '');
@@ -631,7 +637,7 @@ ${link}
   }));
 
   app.get('/api/me', wrap(async (req, res) => {
-    if (!req.user) return res.json({ user: null, unread: 0, unreadDm: 0 });
+    if (!req.user) return res.json({ user: null, unread: 0, unreadDm: 0, site: site.publicSite(false) });
     // непрочитанные личные: без скрытых (от заблокированных), удалённых и от тех, кому включён «без звука»
     const counts = one(
       `SELECT (SELECT count(*)::int FROM notifications WHERE user_id = $1 AND read = FALSE) AS n,
@@ -643,7 +649,7 @@ ${link}
                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = $1 AND b.blocked_id = d.from_id)) AS rq`, [req.user.id]);
     // запросы не попадают в общий счётчик: их количество видно на вкладке «Запросы»
     const [r, user] = await Promise.all([counts, meView(req.user.id)]);
-    res.json({ user, unread: r.n, unreadDm: r.d, requests: r.rq });
+    res.json({ user, unread: r.n, unreadDm: r.d, requests: r.rq, site: site.publicSite(true) });
   }));
 
   app.patch('/api/me', auth, wrap(async (req, res) => {
@@ -877,6 +883,7 @@ ${link}
     const t = readTicket(req.body.ticket);
     if (!PROVIDERS[t.provider]) throw new HttpError(400, 'Начните вход заново');
     requireConsent(req.body);
+    assertSignupOpen();
     assertRegLimit(req);
     const username = clean(req.body.username, 30).toLowerCase().replace(/^@/, '');
     assertUsername(username);
@@ -2134,33 +2141,6 @@ ${link}
     }
     res.setHeader('Content-Disposition', `attachment; filename="cosplaygram-backup-${out.createdAt.slice(0, 10)}.json"`);
     res.json(out);
-  }));
-  app.get('/api/admin/users', auth, admin, wrap(async (req, res) => {
-    const term = clean(req.query.q, 60).toLowerCase();
-    const like = `%${term.replace(/[%_\\]/g, '\\$&')}%`;
-    const rows = await q(
-      `SELECT ${userCols}, (SELECT count(*)::int FROM posts p WHERE p.author_id = u.id) AS posts FROM users u
-       ${term ? 'WHERE lower(u.username) LIKE $1 OR lower(u.name) LIKE $1' : ''} ORDER BY u.created_at DESC LIMIT 200`, term ? [like] : []);
-    res.json({ users: rows.map((r) => ({ ...userView(r, '', true), posts: r.posts })) });
-  }));
-  app.post('/api/admin/users/:id', auth, admin, (req, res, next) => ('role' in req.body ? confirmed(req, res, next) : next()), wrap(async (req, res) => {
-    const b = req.body;
-    const t = await one('SELECT id, role FROM users WHERE id = $1', [req.params.id]);
-    if (!t) throw new HttpError(404, 'Участник не найден');
-    if (t.role === 'dev' && req.user.role !== 'dev') throw new HttpError(403, 'Разработчика может менять только разработчик');
-    // Подписка (Бесплатный / Про / Макс): пока оплаты нет, её включает модератор
-    if ('plan' in b && !['free', 'pro', 'max'].includes(b.plan)) throw new HttpError(400, 'Неизвестная подписка');
-    if ('role' in b) {
-      if (req.user.role !== 'dev') throw new HttpError(403, 'Роли назначает только разработчик');
-      if (t.id === req.user.id) throw new HttpError(400, 'Свою роль менять нельзя');
-      if (!['user', 'admin', 'dev'].includes(b.role)) throw new HttpError(400, 'Неизвестная роль');
-    }
-    // каждое изменение попадает в журнал модераторов
-    const set = async (col, value, action) => { await updateRow('users', t.id, { [col]: value }); await safety.logAction(req.user.id, action, { userId: t.id }); };
-    if ('verified' in b) await set('verified', !!b.verified, b.verified ? 'verify' : 'unverify');
-    if ('plan' in b) await set('plan', b.plan, 'plan_' + b.plan);
-    if ('role' in b) await set('role', b.role, 'role_' + b.role);
-    res.json({ user: userView(await one(`SELECT ${userCols} FROM users u WHERE u.id = $1`, [t.id]), '', true) });
   }));
   app.delete('/api/admin/users/:id', auth, admin, confirmed, wrap(async (req, res) => {
     const t = await one('SELECT id, role FROM users WHERE id = $1', [req.params.id]);

@@ -250,6 +250,40 @@ async function seed(api) {
     check(await p.locator('.bubble').first().getAttribute('translate') === 'no', 'личные сообщения не отправляются в переводчик');
     await c.close();
 
+    // ---- админ-панель: разделы открываются на телефоне и компьютере, карточка участника, тариф со сроком
+    for (const [w, h] of [[390, 844], [1280, 900]]) {
+      c = await ctxFor({ width: w, height: h });
+      p = await c.newPage();
+      const aerr = [];
+      p.on('pageerror', (e) => aerr.push(e.message));
+      await p.goto(U + '/');
+      await p.evaluate(() => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'site.admin', password: 'kitsune-mask-7' }) }));
+      await p.goto(U + '/#/admin');
+      await p.reload();
+      await p.waitForSelector('.adm-tiles');
+      const links = await p.locator('.adm-nav a').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
+      for (const l of links) {
+        await p.goto(U + '/' + l);
+        await p.waitForFunction(() => !document.querySelector('#admB > .skel'));
+        if (await p.locator('#admB [role=alert]').count() || await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) aerr.push(l);
+      }
+      check(links.length >= 5 && !aerr.length, `${w}px: все разделы админ-панели открываются без ошибок и прокрутки вбок ${aerr.join('; ')}`);
+      await p.goto(U + '/#/admin?s=users');
+      await p.fill('#auQ', 'timur.foto');
+      await p.waitForFunction(() => document.querySelectorAll('[data-uid]').length === 1);
+      await p.click('[data-uid]');
+      await p.waitForSelector('#ucP');
+      await p.selectOption('#ucT', 'pro');
+      await p.selectOption('#ucD', '30');
+      await p.click('#ucP button.primary');
+      check(await p.waitForFunction(() => /«Про» до/.test(document.querySelector('#ucP .hint')?.textContent || '')).then(() => true, () => false), `${w}px: подписка со сроком включается из карточки участника`);
+      await p.waitForTimeout(200);
+      await p.selectOption('#ucT', 'free');
+      await p.click('#ucP button.primary');
+      check(await p.waitForFunction(() => /бесплатный/.test(document.querySelector('#ucP .hint')?.textContent || '')).then(() => true, () => false), `${w}px: и выключается`);
+      await c.close();
+    }
+
     // ---- безопасность в интерфейсе: блокировка из профиля, меню сообщения, жалоба, страница настроек
     await api('dana.cos', '/me', { theme: 'classic' }, 'PATCH'); // без выбранного стиля сначала открылся бы выбор персонажа
     for (const [w, h] of [[390, 844], [1280, 900]]) {

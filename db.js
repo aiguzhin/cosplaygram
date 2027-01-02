@@ -181,6 +181,18 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS cover_id TEXT;
 UPDATE users SET kind = CASE WHEN orders_open THEN 'master' ELSE 'cosplayer' END WHERE kind = '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'free';
+-- До какого момента действует подписка; 0 — без срока. plan_log — история: что, до когда, кто и почему включил
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until DOUBLE PRECISION NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS plan_log (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL,
+  until DOUBLE PRECISION NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  by_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plan_log_user ON plan_log(user_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email);
 CREATE TABLE IF NOT EXISTS services (
   id TEXT PRIMARY KEY,
@@ -619,7 +631,7 @@ async function connect() {
 const TABLES = ['users', 'sessions', 'images', 'voices', 'posts', 'post_images', 'likes', 'saves', 'comments', 'follows', 'stories', 'story_likes',
   'threads', 'replies', 'events', 'event_going', 'event_watch', 'event_results', 'achievements', 'messages', 'notifications', 'reports',
   'dms', 'msg_reactions', 'chat_themes', 'char_covers', 'services', 'orders', 'reviews', 'identities', 'settings', 'custom_themes',
-  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks', 'places', 'listings'];
+  'blocks', 'mutes', 'restrictions', 'mod_log', 'appeals', 'dm_accepted', 'dm_cleared', 'media', 'post_views', 'tracks', 'places', 'listings', 'plan_log'];
 async function copyAll(src, dst, log = console.log) {
   for (const t of TABLES) {
     const [ex] = await src.query('SELECT to_regclass($1) AS r', ['public.' + t]);

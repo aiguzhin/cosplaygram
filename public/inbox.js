@@ -17,6 +17,7 @@ const roomRow = (k, active) => `<a class="conv room-row ${k === active ? 'on' : 
     <span class="ava room-ava" style="--s:56px" aria-hidden="true">${roomIcon(k)}</span><span class="t"><b><span class="nm">${esc(roomName(k))}</span></b><span class="ln"><span class="lst">${esc(roomNote(k))}</span></span></span></a>`;
 // Общие чаты: мировой, своя страна, срочная помощь и выбор другой страны
 function roomsHtml(active) {
+  if (sectionOff('chat')) return '';
   const mine = state.me?.country?.toLowerCase();
   const keys = [...new Set(['general', mine, active, 'help'].filter((k) => ROOMS[k]))];
   return `<div class="cv-h"><h2>Общие чаты</h2></div>${keys.map((k) => roomRow(k, active)).join('')}
@@ -46,7 +47,7 @@ function startInbox({ username, room, folder }) {
   const foundHtml = () => {
     const has = (...s) => s.some((x) => String(x).toLowerCase().includes(term));
     const mine = convs.filter((c) => has(c.user.name, c.user.username));
-    const rooms = Object.keys(ROOMS).filter((k) => has(roomName(k))).slice(0, 4);
+    const rooms = sectionOff('chat') ? [] : Object.keys(ROOMS).filter((k) => has(roomName(k))).slice(0, 4);
     const others = (people || []).filter((u) => u.id !== state.me.id && !mine.some((c) => c.user.id === u.id));
     const part = (title, rows) => (rows.length ? `<div class="cv-h"><h2>${title}</h2></div>${rows.join('')}` : '');
     return part('Переписки', mine.map((c) => convRow(c, username))) + part('Общие чаты', rooms.map((k) => roomRow(k, room)))
