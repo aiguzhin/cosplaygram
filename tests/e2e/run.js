@@ -273,6 +273,17 @@ async function seed(api) {
       await p.click('#unbHere');
       await p.waitForTimeout(300);
       check(!(await api('dana.cos', '/blocks')).json.users.length, `${tag}: «Разблокировать» снимает блокировку`);
+      // список переписок: поиск, запросы, пустая правая часть с кнопкой
+      await p.goto(U + '/#/messages');
+      await p.waitForSelector('#cvList a.conv');
+      check(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), `${tag}: «Сообщения» занимают экран без лишней прокрутки`);
+      if (w > 860) check(await p.locator('.th-empty [data-new-dm]').isVisible() && await p.evaluate(() => { const r = document.querySelector('.th-ic').getBoundingClientRect(); return r.width === r.height && getComputedStyle(document.querySelector('.th-ic')).borderRadius === '50%'; }), `${tag}: пока переписка не выбрана — круглый значок и «Отправить сообщение»`);
+      await p.fill('#cvQ', 'timur');
+      check(await p.locator('#cvList a.conv[href="#/messages/timur.foto"]').waitFor().then(() => true, () => false), `${tag}: поиск находит переписку по нику`);
+      await p.fill('#cvQ', '');
+      await p.click('[data-folder=requests]');
+      check(await p.locator('.cv-h.back h2').innerText() === 'Запросы', `${tag}: «Запросы» открываются из списка`);
+      await p.click('[data-folder=chats]');
       await p.goto(U + '/#/messages/timur.foto');
       await p.waitForSelector('.msg:not(.mine)');
       await p.locator('.msg:not(.mine)').first().evaluate((el) => openReactPick(el));

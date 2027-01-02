@@ -318,7 +318,7 @@ const charStats = (id) => charData.site[id] || { cosplays: 0, fans: 0 };
 // Изображение самого персонажа (арт из chars/art, у 122 из 125). Права — у правообладателей произведения
 const charPic = (t) => (charData.art.has(t.id) ? `/chars/art/${t.id}.jpg` : '');
 const charIcon = (t, cls = '') => (charPic(t) ? `<img class="ch-art ${cls}" src="${charPic(t)}" alt="${esc(charName(t))}" loading="lazy" decoding="async">`
-  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=67" alt="Cosplaygram">' : emblem(t));
+  : isBaseTheme(t.id) ? '<img class="ch-logo" src="/favicon.svg?v=68" alt="Cosplaygram">' : emblem(t));
 // Запасной вариант для персонажа без изображения: первая буква имени шрифтом и цветом его темы
 const emblem = (t) => `<b aria-hidden="true">${esc((charName(t) || '?').trim().charAt(0).toUpperCase())}</b>`;
 
@@ -2035,84 +2035,25 @@ async function pageSaved() {
 // и личные переписки в одном списке. Две папки — «Чаты» и «Запросы»: в запросы попадают сообщения
 // от тех, кого вы ещё не приняли. Написать можно любому пользователю — кнопка «Написать».
 async function pageMessages(username, params = new URLSearchParams(), room = '') {
-  let folder = params.get('f') === 'requests' && !room ? 'requests' : 'chats';
-  view().innerHTML = `<h1 class="sr-only">${room ? 'Чат: ' + esc(roomName(room)) : 'Сообщения'}</h1><div class="msgr ${username || room ? 'in-thread' : ''}"><div class="convs" id="convs"><div class="skel" style="height:60px;margin:12px"></div></div>
-    <section class="thread" id="thr">${username || room ? '' : `<div class="empty" style="margin:auto"><h2>Выберите переписку</h2><p>Откройте общий чат или личный диалог слева. Написать можно любому участнику — кнопка «Написать» над списком.</p></div>`}</section></div>`;
-  let friendsHtml = '';
-  const loadFriends = async () => {
-    try {
-      const { friends } = await api('/friends');
-      friendsHtml = `<div class="friends"><div class="fr-head"><b>Друзья</b><span class="muted">взаимные подписки</span></div>
-        ${friends.length ? `<div class="fr-row">${friends.map((f) => `<a class="fr ${f.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(f.username)}" title="Написать ${esc(f.name)}">${ava(f, 52)}<span>${esc(f.name.split(' ')[0])}</span></a>`).join('')}</div>`
-          : '<p class="muted fr-empty">Подпишитесь на других пользователей. Когда они подпишутся в ответ, они появятся здесь и им можно будет сразу написать.</p>'}</div>`;
-    } catch {}
-  };
-  // запросы не ждут друг друга; данные собеседника берём сразу, пока грузится список
+  view().innerHTML = `<h1 class="sr-only">${room ? 'Чат: ' + esc(roomName(room)) : 'Сообщения'}</h1><div class="msgr ${username || room ? 'in-thread' : ''}"><div class="convs" id="convs"></div>
+    <section class="thread" id="thr">${username || room ? '' : noThreadYet()}</section></div>`;
+  $('.msgr').addEventListener('click', (e) => { if (e.target.closest('[data-new-dm]')) openNewMessage(); });
+  // запросы не ждут друг друга: данные собеседника берём сразу, пока грузится список
   const infoP = username && !room ? api(`/dm/${encodeURIComponent(username)}?after=${Date.now()}`) : null;
   infoP?.catch(() => {});
-  let convs = [], shown = '';
-  const convHtml = (c) => `<a class="conv ${c.user.username === username ? 'on' : ''}" href="#/messages/${encodeURIComponent(c.user.username)}${c.request ? '?f=requests' : ''}">${ava(c.user, 44)}
-    <span class="t"><b>${esc(c.user.name)}${c.muted ? ` <span class="muted" aria-label="без звука">${ic.bell}</span>` : ''}<span>${ago(c.createdAt)}</span></b><p>${c.mine ? 'Вы: ' : ''}<span class="notranslate" translate="no">${esc(c.last)}</span></p></span>${(c.unread || c.unreadRequest) && c.user.username !== username ? `<span class="dotn">${c.unread || c.unreadRequest}</span>` : ''}</a>`;
-  const drawConvs = () => {
-    const box = $('#convs');
-    if (!box) return;
-    const chats = convs.filter((c) => !c.request), reqs = convs.filter((c) => c.request);
-    const nReq = reqs.filter((c) => c.unreadRequest).length;
-    const head = `<div class="cv-top"><b>Сообщения</b><button type="button" class="btn sm primary" data-new-dm>${ic.edit}Написать</button></div>`;
-    const tabs = head + `<div class="dm-tabs" role="tablist" aria-label="Папки сообщений">
-      <button type="button" role="tab" data-folder="chats" aria-selected="${folder === 'chats'}">Чаты</button>
-      <button type="button" role="tab" data-folder="requests" aria-selected="${folder === 'requests'}">Запросы${reqs.length ? ` <span class="${nReq ? 'rq-n new' : 'rq-n'}">${reqs.length}</span>` : ''}</button></div>`;
-    const body = folder === 'requests'
-      ? `<p class="rq-note">Сообщения от тех, кого вы ещё не приняли. Пока вы не примете запрос, человек не узнает, что вы прочитали сообщение, и не сможет написать ещё.</p>
-        ${reqs.map(convHtml).join('') || '<div class="empty"><h2>Запросов нет</h2><p>Если вам напишет человек, с которым вы не подписаны друг на друга, сообщение появится здесь.</p></div>'}
-        <a class="rq-set" href="#/safety">Кто может вам писать</a>`
-      : friendsHtml + roomsHtml(room) + `<h2 class="cv-h">Личные</h2>` + (chats.map(convHtml).join('')
-        || `<div class="empty cv-empty"><p>Личных переписок пока нет. Написать можно любому участнику — кнопка «Написать» над списком.</p></div>`);
-    const keep = box.querySelector('.conv-scroll')?.scrollTop || 0;
-    box.innerHTML = tabs + `<div class="conv-scroll">${body}</div>`;
-    box.querySelector('.conv-scroll').scrollTop = keep;
-  };
-  const loadConvs = async () => {
-    if (shown && document.hidden) return;
-    try {
-      ({ conversations: convs } = await api('/dm'));
-      // список перерисовываем, только если в нём что-то изменилось (время «5 мин назад» обновляем раз в минуту)
-      const now = JSON.stringify(convs) + Math.floor(Date.now() / 60000);
-      if (now !== shown) { shown = now; drawConvs(); }
-    } catch (e) {
-      if (shown || !$('#convs')) return;
-      $('#convs').innerHTML = `<div class="cv-top"><b>Сообщения</b></div><div class="conv-scroll">${errorBox(e, 'cvRetry')}</div>`;
-      $('#cvRetry').onclick = () => route();
-    }
-  };
-  $('.msgr').addEventListener('click', (e) => { if (e.target.closest('[data-new-dm]')) openNewMessage(); });
-  $('#convs').addEventListener('change', (e) => { if (e.target.id === 'roomPick' && e.target.value) location.hash = '#/chat?r=' + e.target.value; });
-  $('#convs').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-folder]');
-    if (!t || t.dataset.folder === folder) return;
-    folder = t.dataset.folder;
-    history.replaceState(history.state, '', '#/messages' + (folder === 'requests' ? '?f=requests' : ''));
-    if (username) location.hash = '#/messages' + (folder === 'requests' ? '?f=requests' : '');
-    else drawConvs();
-  });
-  $('#convs').addEventListener('keydown', (e) => {
-    const t = e.target.closest('[data-folder]');
-    if (!t || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const other = $('#convs').querySelector(`[data-folder="${t.dataset.folder === 'chats' ? 'requests' : 'chats'}"]`);
-    other.focus(); other.click();
-  });
-  await Promise.all([loadFriends(), loadConvs()]).then(() => { if (shown) drawConvs(); });
-  state.timers.convs = setInterval(loadConvs, 12000);
-  $('#convs .conv.on')?.scrollIntoView({ block: 'nearest' });
+  const folder = params.get('f') === 'requests' && !room ? 'requests' : 'chats';
+  const inbox = startInbox({ username, room, folder });
+  await inbox.ready;
   if (room) return openRoom(room);
   if (!username) return;
+  const back = '<a class="btn" href="#/messages">К сообщениям</a>';
   let other, info;
   try { info = await infoP; other = info.user; }
   catch (e) {
     if (!isGone(e)) { $('#thr').innerHTML = `<div style="margin:auto">${errorBox(e, 'thRetry')}</div>`; $('#thRetry').onclick = () => route(); return; }
-    $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Такого пользователя нет</h2><p>Возможно, он сменил ник или удалил профиль.</p></div>'; return; }
-  if (other.id === state.me.id) { $('#thr').innerHTML = '<div class="empty" style="margin:auto"><h2>Это вы</h2><p>Себе написать нельзя.</p></div>'; return; }
-  if (info.request && folder !== 'requests') { folder = 'requests'; drawConvs(); }
+    $('#thr').innerHTML = threadEmpty(ic.user, 'Такого пользователя нет', 'Возможно, он сменил ник или удалил профиль.', back); return; }
+  if (other.id === state.me.id) { $('#thr').innerHTML = threadEmpty(ic.user, 'Это вы', 'Себе написать нельзя.', back); return; }
+  if (info.request && folder !== 'requests') inbox.showRequests();
   const rel = info.relation || {};
   // Почему нельзя написать — показываем вместо поля ввода, а не после неудачной отправки
   const blockedNote = rel.blocked ? `<div class="notice">Вы заблокировали этого человека. <button type="button" class="link-btn" id="unbHere">Разблокировать</button></div>` : '';
@@ -2598,7 +2539,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr, draf
     ml.dataset.init = 1;
     return true;
   };
-  const quiet = () => `<div class="empty" id="mEmpty" style="margin:auto"><p>${$('#mf')?.hidden || !state.me ? 'Сообщений пока нет.' : 'Здесь пока тихо. Напишите сообщение или запишите голосовое — кнопка справа внизу.'}</p></div>`;
+  const quiet = () => `<div id="mEmpty">${$('#mf')?.hidden || !state.me ? threadEmpty(ic.mail, 'Сообщений пока нет', '') : threadEmpty(ic.mail, 'Здесь пока тихо', 'Напишите первое сообщение или запишите голосовое')}</div>`;
   let busy = false, loaded = false;
   const poll = async () => {
     // прошлый запрос ещё идёт или вкладка не видна — лишний не отправляем
@@ -2646,7 +2587,7 @@ async function threadLoop({ kind, load, send, mineOf, authorOf, after, thr, draf
   bindReacts(ml);
   await poll();
   if (!last && loaded) ml.innerHTML = quiet();
-  if (!loaded) ml.innerHTML = '<div class="empty" id="mEmpty" role="status" style="margin:auto"><p>Сообщения не загрузились. Пробуем ещё раз…</p></div>';
+  if (!loaded) ml.innerHTML = `<div id="mEmpty" role="status">${threadEmpty(ic.mail, 'Сообщения не загрузились', 'Пробуем ещё раз…')}</div>`;
   clearInterval(state.timers.thread);
   state.timers.thread = setInterval(poll, 3000);
 }
@@ -2658,14 +2599,6 @@ const roomName = (k) => (ROOMS[k] || '').replace(/^[^\p{L}\s]+\s/u, ''); // бе
 const roomIcon = (k) => (k === 'help' ? '#' : k === 'general' ? ic.globe : C.flag(k.toUpperCase()));
 const ROOM_NOTE = { general: 'Все участники со всего мира', help: 'Срочно: найти мастера, материалы, помощь с костюмом' };
 const roomNote = (k) => ROOM_NOTE[k] || 'Участники из этой страны';
-// Общие чаты в списке сообщений: мировой, своя страна, срочная помощь и выбор другой страны
-function roomsHtml(active) {
-  const mine = state.me?.country?.toLowerCase();
-  const keys = [...new Set(['general', mine, active, 'help'].filter((k) => ROOMS[k]))];
-  return `<h2 class="cv-h">Общие чаты</h2>${keys.map((k) => `<a class="conv room-row ${k === active ? 'on' : ''}" href="#/chat?r=${k}"${k === active ? ' aria-current="page"' : ''}>
-      <span class="ava room-ava" style="--s:44px" aria-hidden="true">${roomIcon(k)}</span><span class="t"><b>${esc(roomName(k))}</b><p>${esc(roomNote(k))}</p></span></a>`).join('')}
-    <label class="sr-only" for="roomPick">Чат другой страны</label><select class="input room-pick" id="roomPick"><option value="">Чат другой страны…</option>${C.sorted().map(([c, n]) => `<option value="${c.toLowerCase()}">${C.flag(c)} ${n}</option>`).join('')}</select>`;
-}
 // Общий чат в правой части раздела «Сообщения»
 async function openRoom(room) {
   try { localStorage.setItem('cg-room', room); } catch {}

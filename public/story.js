@@ -24,9 +24,11 @@ async function storiesRow() {
 }
 function bindStories(root) {
   $$('[data-story]', root).forEach((b) => (b.onclick = () => openStory(+b.dataset.story)));
-  const row = $('.st-row', root), go = $('.st-go', root);
-  if (!row) return;
-  // стрелка нужна, только когда круги не поместились и дальше что-то есть
+  bindRowArrow($('.st-row', root), $('.st-go', root));
+}
+// Ряд кругов с прокруткой вбок. Стрелка нужна, только когда круги не поместились и дальше что-то есть
+function bindRowArrow(row, go) {
+  if (!row || !go) return;
   const draw = () => { go.hidden = row.scrollWidth - row.clientWidth - Math.abs(row.scrollLeft) < 8; };
   row.addEventListener('scroll', draw, { passive: true });
   go.onclick = () => row.scrollBy({ left: row.clientWidth * 0.8, behavior: reducedMotion() ? 'auto' : 'smooth' });
